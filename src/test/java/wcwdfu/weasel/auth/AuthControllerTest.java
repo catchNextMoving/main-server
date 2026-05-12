@@ -11,6 +11,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import wcwdfu.weasel.auth.api.AuthController;
+import wcwdfu.weasel.auth.api.response.AuthMeResponse;
 import wcwdfu.weasel.auth.service.UserAccountService;
 import wcwdfu.weasel.user.domain.UserAccount;
 
@@ -42,12 +43,12 @@ class AuthControllerTest {
                 java.time.Instant.parse("2026-05-08T00:00:00Z")
             ));
 
-        Map<String, Object> result = authController.me(user);
+        AuthMeResponse result = authController.me(user);
 
-        assertThat(result.get("provider")).isEqualTo("google");
-        assertThat(result.get("sub")).isEqualTo("google-sub-123");
-        assertThat(result.get("email")).isEqualTo("user@example.com");
-        assertThat(result.get("emailVerified")).isEqualTo(true);
-        assertThat(result.get("nickname")).isEqualTo("User");
+        assertThat(result.provider()).isEqualTo("google");
+        assertThat(result.sub()).isEqualTo("google-sub-123");
+        assertThat(result.email()).isEqualTo("user@example.com");
+        assertThat(result.emailVerified()).isTrue();
+        assertThat(result.nickname()).isEqualTo("User");
     }
 }
