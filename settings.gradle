@@ -1,1 +1,4 @@
 rootProject.name = 'weasel'
+include 'weasel-core'
+include 'weasel-api'
+include 'weasel-batch'

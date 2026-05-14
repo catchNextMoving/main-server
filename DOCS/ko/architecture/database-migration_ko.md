@@ -1,0 +1,22 @@
+# 데이터베이스 마이그레이션
+
+## 도구
+DB 스키마 변경은 Flyway로 관리한다.
+
+## 위치
+공통 애플리케이션 테이블 migration은 아래에 둔다.
+
+```text
+weasel-core/src/main/resources/db/migration
+```
+
+`weasel-api`와 `weasel-batch`가 모두 `weasel-core`에 의존하므로, 공통 migration은 두 실행 애플리케이션의 classpath에 포함된다.
+
+## 정책
+- 공통 도메인 테이블은 `weasel-core`에 둔다.
+- 특정 실행 서버에서만 쓰는 metadata table은 다른 서버가 알 필요 없을 때만 해당 모듈에 둔다.
+- 가능한 additive migration을 선호한다.
+- 공유 환경에 적용된 migration은 수정하지 않는다.
+
+## 마켓 데이터 테이블
+마켓과 캔들 테이블은 현재 사용자 도메인 migration 이후의 새 migration으로 추가한다.
