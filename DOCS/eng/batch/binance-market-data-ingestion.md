@@ -20,6 +20,23 @@ Market symbols, import file records, and candle entities belong to `weasel-core`
 8. Insert or upsert candles into the normalized candle table.
 9. Mark the source file row as imported or failed.
 
+## Current MVP Execution
+The current batch implementation supports one Binance kline ZIP file per run.
+
+Example:
+
+```text
+./gradlew :weasel-batch:bootRun --args="--binance.ingestion.enabled=true --binance.ingestion.market-type=SPOT --binance.ingestion.symbol=BTCUSDT --binance.ingestion.interval=1h --binance.ingestion.period-type=DAILY --binance.ingestion.period-start=2024-01-01"
+```
+
+The verified MVP run imported:
+
+```text
+SPOT / BTCUSDT / 1h / DAILY / 2024-01-01
+parsedRowCount=24
+affectedRowCount=24
+```
+
 ## Batch Policy
 - Use Spring Batch for job and step orchestration.
 - Prefer JDBC batch writing for large candle inserts.

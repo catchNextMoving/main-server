@@ -23,7 +23,7 @@ Binance kline CSV 필드는 아래 컬럼으로 매핑한다.
 - `quote_asset_volume`
 - `trade_count`
 - `taker_buy_base_volume`
-- `taker_buy_quote_volume`
+- `taker_buy_quote_volume`ㄷ
 
 Binance가 unused로 표시한 필드는 사용하지 않는다.
 
@@ -31,3 +31,4 @@ Binance가 unused로 표시한 필드는 사용하지 않는다.
 - timestamp는 UTC instant로 저장한다.
 - `open_time`을 candle 시작 시각의 기준값으로 사용한다.
 - `close_time`은 원본 metadata와 검증 보조값으로 사용한다.
+- Binance 원본 데이터가 millisecond 또는 microsecond일 수 있으므로 `source_open_time`, `source_close_time`, `source_time_unit`을 보존한다.

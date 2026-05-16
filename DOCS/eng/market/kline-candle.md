@@ -31,3 +31,4 @@ Ignore fields that Binance marks as unused.
 - Store timestamps as UTC instants.
 - Treat `open_time` as the canonical candle start time.
 - Use `close_time` only as source metadata and validation support.
+- Keep `source_open_time`, `source_close_time`, and `source_time_unit` so Binance millisecond and microsecond source data can both be audited.

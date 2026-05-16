@@ -20,6 +20,23 @@ Binance public ZIP 파일에서 과거 차트 데이터를 수집하고 정규�
 8. 정규화된 candle table에 insert 또는 upsert한다.
 9. source file row를 imported 또는 failed로 마킹한다.
 
+## 현재 MVP 실행
+현재 batch 구현은 실행당 Binance kline ZIP 파일 하나를 처리한다.
+
+예시:
+
+```text
+./gradlew :weasel-batch:bootRun --args="--binance.ingestion.enabled=true --binance.ingestion.market-type=SPOT --binance.ingestion.symbol=BTCUSDT --binance.ingestion.interval=1h --binance.ingestion.period-type=DAILY --binance.ingestion.period-start=2024-01-01"
+```
+
+검증한 MVP 실행 결과:
+
+```text
+SPOT / BTCUSDT / 1h / DAILY / 2024-01-01
+parsedRowCount=24
+affectedRowCount=24
+```
+
 ## 배치 정책
 - job과 step orchestration은 Spring Batch를 사용한다.
 - 대량 candle insert는 JDBC batch writing을 우선한다.

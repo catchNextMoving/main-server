@@ -1,0 +1,139 @@
+package wcwdfu.weasel.market.candle.domain;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.EmbeddedId;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
+import jakarta.persistence.Table;
+import java.math.BigDecimal;
+import java.time.Instant;
+import wcwdfu.weasel.market.datafile.domain.MarketDataFile;
+
+@Entity
+@Table(name = "kline_candle")
+public class KlineCandle {
+
+    @EmbeddedId
+    private KlineCandleId id;
+
+    @Column(name = "close_time", nullable = false)
+    private Instant closeTime;
+
+    @Column(name = "source_open_time", nullable = false)
+    private long sourceOpenTime;
+
+    @Column(name = "source_close_time", nullable = false)
+    private long sourceCloseTime;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "source_time_unit", nullable = false, length = 20)
+    private SourceTimeUnit sourceTimeUnit;
+
+    @Column(name = "open_price", nullable = false, precision = 38, scale = 18)
+    private BigDecimal openPrice;
+
+    @Column(name = "high_price", nullable = false, precision = 38, scale = 18)
+    private BigDecimal highPrice;
+
+    @Column(name = "low_price", nullable = false, precision = 38, scale = 18)
+    private BigDecimal lowPrice;
+
+    @Column(name = "close_price", nullable = false, precision = 38, scale = 18)
+    private BigDecimal closePrice;
+
+    @Column(nullable = false, precision = 38, scale = 18)
+    private BigDecimal volume;
+
+    @Column(name = "quote_asset_volume", precision = 38, scale = 18)
+    private BigDecimal quoteAssetVolume;
+
+    @Column(name = "trade_count")
+    private Integer tradeCount;
+
+    @Column(name = "taker_buy_base_volume", precision = 38, scale = 18)
+    private BigDecimal takerBuyBaseVolume;
+
+    @Column(name = "taker_buy_quote_volume", precision = 38, scale = 18)
+    private BigDecimal takerBuyQuoteVolume;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "source_file_id")
+    private MarketDataFile sourceFile;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
+
+    protected KlineCandle() {
+    }
+
+    public KlineCandle(
+        KlineCandleId id,
+        Instant closeTime,
+        long sourceOpenTime,
+        long sourceCloseTime,
+        SourceTimeUnit sourceTimeUnit,
+        BigDecimal openPrice,
+        BigDecimal highPrice,
+        BigDecimal lowPrice,
+        BigDecimal closePrice,
+        BigDecimal volume,
+        BigDecimal quoteAssetVolume,
+        Integer tradeCount,
+        BigDecimal takerBuyBaseVolume,
+        BigDecimal takerBuyQuoteVolume,
+        MarketDataFile sourceFile
+    ) {
+        this.id = id;
+        this.closeTime = closeTime;
+        this.sourceOpenTime = sourceOpenTime;
+        this.sourceCloseTime = sourceCloseTime;
+        this.sourceTimeUnit = sourceTimeUnit;
+        this.openPrice = openPrice;
+        this.highPrice = highPrice;
+        this.lowPrice = lowPrice;
+        this.closePrice = closePrice;
+        this.volume = volume;
+        this.quoteAssetVolume = quoteAssetVolume;
+        this.tradeCount = tradeCount;
+        this.takerBuyBaseVolume = takerBuyBaseVolume;
+        this.takerBuyQuoteVolume = takerBuyQuoteVolume;
+        this.sourceFile = sourceFile;
+    }
+
+    public KlineCandleId getId() {
+        return id;
+    }
+
+    public Instant getCloseTime() {
+        return closeTime;
+    }
+
+    public BigDecimal getClosePrice() {
+        return closePrice;
+    }
+
+    public MarketDataFile getSourceFile() {
+        return sourceFile;
+    }
+
+    @PrePersist
+    void onCreate() {
+        Instant now = Instant.now();
+        this.createdAt = now;
+        this.updatedAt = now;
+    }
+
+    @PreUpdate
+    void onUpdate() {
+        this.updatedAt = Instant.now();
+    }
+}

@@ -1,0 +1,23 @@
+package wcwdfu.weasel.batch.binance.service;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import wcwdfu.weasel.market.candle.domain.SourceTimeUnit;
+
+public record ParsedKlineCandle(
+    Instant openTime,
+    Instant closeTime,
+    long sourceOpenTime,
+    long sourceCloseTime,
+    SourceTimeUnit sourceTimeUnit,
+    BigDecimal openPrice,
+    BigDecimal highPrice,
+    BigDecimal lowPrice,
+    BigDecimal closePrice,
+    BigDecimal volume,
+    BigDecimal quoteAssetVolume,
+    Integer tradeCount,
+    BigDecimal takerBuyBaseVolume,
+    BigDecimal takerBuyQuoteVolume
+) {
+}
