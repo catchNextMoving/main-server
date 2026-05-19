@@ -7,10 +7,14 @@ import org.springframework.stereotype.Service;
 import wcwdfu.weasel.batch.binance.infra.BinancePublicDataUrlBuilder;
 import wcwdfu.weasel.batch.binance.infra.BinanceZipDownloader;
 import wcwdfu.weasel.batch.binance.infra.DownloadedBinanceFile;
+import wcwdfu.weasel.market.candle.infra.KlineIntervalRepository;
 import wcwdfu.weasel.market.datafile.domain.MarketDataFile;
 import wcwdfu.weasel.market.datafile.domain.MarketDataType;
 import wcwdfu.weasel.market.datafile.infra.MarketDataFileRepository;
 import wcwdfu.weasel.market.symbol.domain.Exchange;
+import wcwdfu.weasel.market.symbol.domain.MarketSymbol;
+import wcwdfu.weasel.market.symbol.domain.MarketSymbolStatus;
+import wcwdfu.weasel.market.symbol.infra.MarketSymbolRepository;
 
 @Service
 public class BinanceKlineIngestionService {
@@ -21,6 +25,9 @@ public class BinanceKlineIngestionService {
     private final BinanceZipDownloader downloader;
     private final BinanceKlineZipParser parser;
     private final BinanceKlineCandleWriter candleWriter;
+    private final KlineCandlePartitionManager partitionManager;
+    private final MarketSymbolRepository marketSymbolRepository;
+    private final KlineIntervalRepository intervalRepository;
     private final MarketDataFileRepository dataFileRepository;
 
     public BinanceKlineIngestionService(
@@ -28,33 +35,37 @@ public class BinanceKlineIngestionService {
         BinanceZipDownloader downloader,
         BinanceKlineZipParser parser,
         BinanceKlineCandleWriter candleWriter,
+        KlineCandlePartitionManager partitionManager,
+        MarketSymbolRepository marketSymbolRepository,
+        KlineIntervalRepository intervalRepository,
         MarketDataFileRepository dataFileRepository
     ) {
         this.urlBuilder = urlBuilder;
         this.downloader = downloader;
         this.parser = parser;
         this.candleWriter = candleWriter;
+        this.partitionManager = partitionManager;
+        this.marketSymbolRepository = marketSymbolRepository;
+        this.intervalRepository = intervalRepository;
         this.dataFileRepository = dataFileRepository;
     }
 
     public BinanceKlineIngestionResult ingest(BinanceKlineIngestionRequest request) {
+        validateInterval(request.interval());
+        MarketSymbol marketSymbol = findOrCreateMarketSymbol(request);
         String sourceUrl = urlBuilder.buildKlineZipUrl(request);
         log.info("Starting Binance kline ingestion. sourceUrl={}", sourceUrl);
         MarketDataFile dataFile = dataFileRepository
-            .findByExchangeAndMarketTypeAndDataTypeAndSymbolAndIntervalAndPeriodTypeAndPeriodStart(
-                Exchange.BINANCE,
-                request.marketType(),
+            .findByMarketSymbolIdAndDataTypeAndIntervalAndPeriodTypeAndPeriodStart(
+                marketSymbol.getId(),
                 MarketDataType.KLINES,
-                request.symbol(),
                 request.interval(),
                 request.periodType(),
                 request.periodStart()
             )
             .orElseGet(() -> new MarketDataFile(
-                Exchange.BINANCE,
-                request.marketType(),
+                marketSymbol,
                 MarketDataType.KLINES,
-                request.symbol(),
                 request.interval(),
                 request.periodType(),
                 request.periodStart(),
@@ -69,10 +80,9 @@ public class BinanceKlineIngestionService {
             dataFile = dataFileRepository.saveAndFlush(dataFile);
 
             List<ParsedKlineCandle> candles = parser.parse(downloadedFile.path());
+            partitionManager.ensureMonthlyPartitions(candles);
             int affectedRows = candleWriter.upsertAll(
-                Exchange.BINANCE,
-                request.marketType(),
-                request.symbol(),
+                marketSymbol.getId(),
                 request.interval(),
                 dataFile.getId(),
                 candles
@@ -93,5 +103,24 @@ public class BinanceKlineIngestionService {
             log.warn("Failed Binance kline ingestion. sourceUrl={}, error={}", sourceUrl, e.getMessage());
             throw e;
         }
+    }
+
+    private void validateInterval(String interval) {
+        if (!intervalRepository.existsById(interval)) {
+            throw new IllegalArgumentException("Unsupported kline interval: " + interval);
+        }
+    }
+
+    private MarketSymbol findOrCreateMarketSymbol(BinanceKlineIngestionRequest request) {
+        return marketSymbolRepository
+            .findByExchangeAndMarketTypeAndSymbol(Exchange.BINANCE, request.marketType(), request.symbol())
+            .orElseGet(() -> marketSymbolRepository.saveAndFlush(new MarketSymbol(
+                Exchange.BINANCE,
+                request.marketType(),
+                request.symbol(),
+                null,
+                null,
+                MarketSymbolStatus.UNKNOWN
+            )));
     }
 }

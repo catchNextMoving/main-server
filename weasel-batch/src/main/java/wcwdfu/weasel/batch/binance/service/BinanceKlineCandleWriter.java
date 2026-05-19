@@ -7,8 +7,6 @@ import java.util.List;
 import org.springframework.jdbc.core.BatchPreparedStatementSetter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
-import wcwdfu.weasel.market.symbol.domain.Exchange;
-import wcwdfu.weasel.market.symbol.domain.MarketType;
 
 @Component
 public class BinanceKlineCandleWriter {
@@ -20,9 +18,7 @@ public class BinanceKlineCandleWriter {
     }
 
     public int upsertAll(
-        Exchange exchange,
-        MarketType marketType,
-        String symbol,
+        Long marketSymbolId,
         String interval,
         Long sourceFileId,
         List<ParsedKlineCandle> candles
@@ -33,9 +29,7 @@ public class BinanceKlineCandleWriter {
 
         int[] results = jdbcTemplate.batchUpdate("""
             insert into kline_candle (
-                exchange,
-                market_type,
-                symbol,
+                market_symbol_id,
                 interval_code,
                 open_time,
                 close_time,
@@ -55,9 +49,9 @@ public class BinanceKlineCandleWriter {
                 created_at,
                 updated_at
             ) values (
-                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, current_timestamp, current_timestamp
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, current_timestamp, current_timestamp
             )
-            on conflict (exchange, market_type, symbol, interval_code, open_time)
+            on conflict (market_symbol_id, interval_code, open_time)
             do update set
                 close_time = excluded.close_time,
                 source_open_time = excluded.source_open_time,
@@ -79,25 +73,23 @@ public class BinanceKlineCandleWriter {
             @Override
             public void setValues(PreparedStatement ps, int i) throws SQLException {
                 ParsedKlineCandle candle = candles.get(i);
-                ps.setString(1, exchange.name());
-                ps.setString(2, marketType.name());
-                ps.setString(3, symbol);
-                ps.setString(4, interval);
-                ps.setTimestamp(5, Timestamp.from(candle.openTime()));
-                ps.setTimestamp(6, Timestamp.from(candle.closeTime()));
-                ps.setLong(7, candle.sourceOpenTime());
-                ps.setLong(8, candle.sourceCloseTime());
-                ps.setString(9, candle.sourceTimeUnit().name());
-                ps.setBigDecimal(10, candle.openPrice());
-                ps.setBigDecimal(11, candle.highPrice());
-                ps.setBigDecimal(12, candle.lowPrice());
-                ps.setBigDecimal(13, candle.closePrice());
-                ps.setBigDecimal(14, candle.volume());
-                ps.setBigDecimal(15, candle.quoteAssetVolume());
-                ps.setObject(16, candle.tradeCount());
-                ps.setBigDecimal(17, candle.takerBuyBaseVolume());
-                ps.setBigDecimal(18, candle.takerBuyQuoteVolume());
-                ps.setObject(19, sourceFileId);
+                ps.setLong(1, marketSymbolId);
+                ps.setString(2, interval);
+                ps.setTimestamp(3, Timestamp.from(candle.openTime()));
+                ps.setTimestamp(4, Timestamp.from(candle.closeTime()));
+                ps.setLong(5, candle.sourceOpenTime());
+                ps.setLong(6, candle.sourceCloseTime());
+                ps.setString(7, candle.sourceTimeUnit().name());
+                ps.setBigDecimal(8, candle.openPrice());
+                ps.setBigDecimal(9, candle.highPrice());
+                ps.setBigDecimal(10, candle.lowPrice());
+                ps.setBigDecimal(11, candle.closePrice());
+                ps.setBigDecimal(12, candle.volume());
+                ps.setBigDecimal(13, candle.quoteAssetVolume());
+                ps.setObject(14, candle.tradeCount());
+                ps.setBigDecimal(15, candle.takerBuyBaseVolume());
+                ps.setBigDecimal(16, candle.takerBuyQuoteVolume());
+                ps.setObject(17, sourceFileId);
             }
 
             @Override

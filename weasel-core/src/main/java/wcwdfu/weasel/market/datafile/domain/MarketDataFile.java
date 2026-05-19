@@ -7,14 +7,16 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.time.Instant;
 import java.time.LocalDate;
-import wcwdfu.weasel.market.symbol.domain.Exchange;
-import wcwdfu.weasel.market.symbol.domain.MarketType;
+import wcwdfu.weasel.market.symbol.domain.MarketSymbol;
 
 @Entity
 @Table(
@@ -23,10 +25,8 @@ import wcwdfu.weasel.market.symbol.domain.MarketType;
         @UniqueConstraint(
             name = "uk_market_data_file_source",
             columnNames = {
-                "exchange",
-                "market_type",
+                "market_symbol_id",
                 "data_type",
-                "symbol",
                 "interval_code",
                 "period_type",
                 "period_start"
@@ -40,20 +40,13 @@ public class MarketDataFile {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 30)
-    private Exchange exchange;
-
-    @Enumerated(EnumType.STRING)
-    @Column(name = "market_type", nullable = false, length = 30)
-    private MarketType marketType;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "market_symbol_id", nullable = false)
+    private MarketSymbol marketSymbol;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "data_type", nullable = false, length = 30)
     private MarketDataType dataType;
-
-    @Column(nullable = false, length = 40)
-    private String symbol;
 
     @Column(name = "interval_code", nullable = false, length = 10)
     private String interval;
@@ -112,19 +105,15 @@ public class MarketDataFile {
     }
 
     public MarketDataFile(
-        Exchange exchange,
-        MarketType marketType,
+        MarketSymbol marketSymbol,
         MarketDataType dataType,
-        String symbol,
         String interval,
         MarketDataPeriodType periodType,
         LocalDate periodStart,
         String sourceUrl
     ) {
-        this.exchange = exchange;
-        this.marketType = marketType;
+        this.marketSymbol = marketSymbol;
         this.dataType = dataType;
-        this.symbol = symbol;
         this.interval = interval;
         this.periodType = periodType;
         this.periodStart = periodStart;
@@ -135,6 +124,10 @@ public class MarketDataFile {
 
     public Long getId() {
         return id;
+    }
+
+    public MarketSymbol getMarketSymbol() {
+        return marketSymbol;
     }
 
     public MarketDataFileStatus getStatus() {

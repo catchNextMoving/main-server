@@ -2,27 +2,15 @@ package wcwdfu.weasel.market.candle.domain;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
 import java.io.Serializable;
 import java.time.Instant;
 import java.util.Objects;
-import wcwdfu.weasel.market.symbol.domain.Exchange;
-import wcwdfu.weasel.market.symbol.domain.MarketType;
 
 @Embeddable
 public class KlineCandleId implements Serializable {
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 30)
-    private Exchange exchange;
-
-    @Enumerated(EnumType.STRING)
-    @Column(name = "market_type", nullable = false, length = 30)
-    private MarketType marketType;
-
-    @Column(nullable = false, length = 40)
-    private String symbol;
+    @Column(name = "market_symbol_id", nullable = false)
+    private Long marketSymbolId;
 
     @Column(name = "interval_code", nullable = false, length = 10)
     private String interval;
@@ -33,30 +21,14 @@ public class KlineCandleId implements Serializable {
     protected KlineCandleId() {
     }
 
-    public KlineCandleId(
-        Exchange exchange,
-        MarketType marketType,
-        String symbol,
-        String interval,
-        Instant openTime
-    ) {
-        this.exchange = exchange;
-        this.marketType = marketType;
-        this.symbol = symbol;
+    public KlineCandleId(Long marketSymbolId, String interval, Instant openTime) {
+        this.marketSymbolId = marketSymbolId;
         this.interval = interval;
         this.openTime = openTime;
     }
 
-    public Exchange getExchange() {
-        return exchange;
-    }
-
-    public MarketType getMarketType() {
-        return marketType;
-    }
-
-    public String getSymbol() {
-        return symbol;
+    public Long getMarketSymbolId() {
+        return marketSymbolId;
     }
 
     public String getInterval() {
@@ -75,15 +47,13 @@ public class KlineCandleId implements Serializable {
         if (!(o instanceof KlineCandleId that)) {
             return false;
         }
-        return exchange == that.exchange
-            && marketType == that.marketType
-            && Objects.equals(symbol, that.symbol)
+        return Objects.equals(marketSymbolId, that.marketSymbolId)
             && Objects.equals(interval, that.interval)
             && Objects.equals(openTime, that.openTime);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(exchange, marketType, symbol, interval, openTime);
+        return Objects.hash(marketSymbolId, interval, openTime);
     }
 }

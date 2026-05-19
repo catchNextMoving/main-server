@@ -8,12 +8,14 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.MapsId;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.Instant;
 import wcwdfu.weasel.market.datafile.domain.MarketDataFile;
+import wcwdfu.weasel.market.symbol.domain.MarketSymbol;
 
 @Entity
 @Table(name = "kline_candle")
@@ -21,6 +23,11 @@ public class KlineCandle {
 
     @EmbeddedId
     private KlineCandleId id;
+
+    @MapsId("marketSymbolId")
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "market_symbol_id", nullable = false)
+    private MarketSymbol marketSymbol;
 
     @Column(name = "close_time", nullable = false)
     private Instant closeTime;
@@ -77,6 +84,7 @@ public class KlineCandle {
 
     public KlineCandle(
         KlineCandleId id,
+        MarketSymbol marketSymbol,
         Instant closeTime,
         long sourceOpenTime,
         long sourceCloseTime,
@@ -93,6 +101,7 @@ public class KlineCandle {
         MarketDataFile sourceFile
     ) {
         this.id = id;
+        this.marketSymbol = marketSymbol;
         this.closeTime = closeTime;
         this.sourceOpenTime = sourceOpenTime;
         this.sourceCloseTime = sourceCloseTime;
@@ -111,6 +120,10 @@ public class KlineCandle {
 
     public KlineCandleId getId() {
         return id;
+    }
+
+    public MarketSymbol getMarketSymbol() {
+        return marketSymbol;
     }
 
     public Instant getCloseTime() {
