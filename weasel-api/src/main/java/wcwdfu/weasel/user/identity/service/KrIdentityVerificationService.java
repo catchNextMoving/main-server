@@ -1,6 +1,7 @@
 package wcwdfu.weasel.user.identity.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -27,6 +28,7 @@ import wcwdfu.weasel.user.identity.infra.UserIdentityVerificationRepository;
 public class KrIdentityVerificationService {
 
     private static final long TRIAL_TOKEN_AMOUNT = 3L;
+    private static final Duration VERIFICATION_TTL = Duration.ofMinutes(30);
     private static final String PROVIDER_PORTONE = "PORTONE";
     private static final String JURISDICTION_KR = "KR";
 
@@ -64,12 +66,24 @@ public class KrIdentityVerificationService {
 
     public PortOneIdentityVerificationPrepareResponse preparePortOneVerification(String googleSub) {
         portOneProperties.validateReady();
-        userAccountService.getByGoogleSubOrThrow(googleSub);
+        UserAccount user = userAccountService.getByGoogleSubOrThrow(googleSub);
+        String identityVerificationId = "identity-verification-" + UUID.randomUUID();
+
+        identityVerificationRepository.save(new UserIdentityVerification(
+            user,
+            JURISDICTION_KR,
+            IdentityVerificationType.IDENTITY,
+            IdentityVerificationStatus.PENDING,
+            PROVIDER_PORTONE,
+            identityVerificationId,
+            null,
+            Instant.now().plus(VERIFICATION_TTL)
+        ));
 
         return new PortOneIdentityVerificationPrepareResponse(
             portOneProperties.storeId(),
             portOneProperties.identityChannelKey(),
-            "identity-verification-" + UUID.randomUUID()
+            identityVerificationId
         );
     }
 
@@ -97,16 +111,35 @@ public class KrIdentityVerificationService {
         UserAccount user = userAccountService.getByGoogleSubOrThrow(googleSub);
         UserCreditWallet wallet = walletRepository.findByUserAccountId(user.getId())
             .orElseThrow(() -> new IllegalStateException("Credit wallet not found for user: " + user.getId()));
+        UserIdentityVerification pendingVerification = identityVerificationRepository
+            .findByProviderAndProviderRef(PROVIDER_PORTONE, identityVerificationId)
+            .orElseThrow(() -> new IllegalArgumentException("Prepared identity verification not found."));
 
-        if (!"VERIFIED".equals(textValue(verification, "status"))) {
+        if (!pendingVerification.belongsTo(user)) {
+            throw new IllegalArgumentException("Identity verification does not belong to current user.");
+        }
+
+        if (pendingVerification.getStatus() == IdentityVerificationStatus.VERIFIED) {
+            return new PortOneIdentityVerificationResultResponse(true, false, false, wallet.getTokenBalance());
+        }
+
+        Instant now = Instant.now();
+        if (pendingVerification.isExpired(now)) {
+            pendingVerification.markExpired();
             return new PortOneIdentityVerificationResultResponse(false, false, false, wallet.getTokenBalance());
         }
-        if (identityVerificationRepository.findByProviderAndProviderRef(PROVIDER_PORTONE, identityVerificationId).isPresent()) {
-            return new PortOneIdentityVerificationResultResponse(true, false, false, wallet.getTokenBalance());
+
+        String portOneStatus = textValue(verification, "status");
+        if (!"VERIFIED".equals(portOneStatus)) {
+            if ("FAILED".equals(portOneStatus)) {
+                pendingVerification.markFailed();
+            }
+            return new PortOneIdentityVerificationResultResponse(false, false, false, wallet.getTokenBalance());
         }
 
         String ciHash = identityHashService.hmacSha256(requiredTextValue(verification, "ci"));
         if (detailKrRepository.findByCiHash(ciHash).isPresent()) {
+            pendingVerification.markVerified(now);
             return new PortOneIdentityVerificationResultResponse(true, false, true, wallet.getTokenBalance());
         }
         String phoneE164 = normalizeKrPhone(requiredTextValue(verification, "phoneNumber"));
@@ -115,18 +148,9 @@ public class KrIdentityVerificationService {
         String diHash = di == null ? null : identityHashService.hmacSha256(di);
         String carrier = textValue(verification, "operator");
 
-        UserIdentityVerification savedVerification = identityVerificationRepository.save(new UserIdentityVerification(
-            user,
-            JURISDICTION_KR,
-            IdentityVerificationType.IDENTITY,
-            IdentityVerificationStatus.VERIFIED,
-            PROVIDER_PORTONE,
-            identityVerificationId,
-            Instant.now(),
-            null
-        ));
+        pendingVerification.markVerified(now);
         detailKrRepository.save(new IdentityVerificationDetailKr(
-            savedVerification,
+            pendingVerification,
             phoneE164,
             phoneHash,
             ciHash,

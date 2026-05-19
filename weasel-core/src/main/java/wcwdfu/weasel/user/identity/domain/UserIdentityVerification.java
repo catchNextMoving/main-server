@@ -15,6 +15,7 @@ import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.time.Instant;
+import java.util.Objects;
 import wcwdfu.weasel.user.account.domain.UserAccount;
 
 @Entity
@@ -103,6 +104,27 @@ public class UserIdentityVerification {
 
     public String getProviderRef() {
         return providerRef;
+    }
+
+    public boolean belongsTo(UserAccount userAccount) {
+        return userAccount != null && Objects.equals(this.userAccount.getId(), userAccount.getId());
+    }
+
+    public boolean isExpired(Instant now) {
+        return expiresAt != null && expiresAt.isBefore(now);
+    }
+
+    public void markVerified(Instant verifiedAt) {
+        this.status = IdentityVerificationStatus.VERIFIED;
+        this.verifiedAt = verifiedAt;
+    }
+
+    public void markFailed() {
+        this.status = IdentityVerificationStatus.FAILED;
+    }
+
+    public void markExpired() {
+        this.status = IdentityVerificationStatus.EXPIRED;
     }
 
     @PrePersist

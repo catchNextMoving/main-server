@@ -38,8 +38,10 @@ Key constraints:
 ## Korean Identity Policy
 - Identity matching is based on `ci_hash`.
 - Free-trial duplicate prevention is also based on `ci_hash`.
+- Trial tokens are granted only once per CI.
 - `phone_hash` is an auxiliary lookup/audit value and is not unique.
 - The backend does not trust the frontend success result. It fetches the verification result from PortOne directly.
+- The prepare step creates a `PENDING` verification record, and the complete step checks that the record belongs to the current logged-in user.
 
 ## APIs
 ### Prepare Verification

@@ -17,8 +17,11 @@ Define authentication and free-trial rules for similarity search, including abus
 ## Free-Trial Grant Rules
 - Base rule: 3 trial tokens per eligible user after verification.
 - Trial grant decision must consider multiple signals, not account ID only.
+- For Korean identity verification, the free-trial uniqueness key is `ci_hash`.
+- Even if the same person creates multiple Google accounts, trial tokens are granted only once per CI.
 - At minimum, evaluate:
   - account identity (`google_sub`)
+  - verified identity key (`ci_hash`)
   - device fingerprint (best-effort, privacy-aware hash)
   - IP/ASN velocity and sign-up/search frequency
 
@@ -36,7 +39,8 @@ Define authentication and free-trial rules for similarity search, including abus
 
 4. Strong verification controls
   - Require phone verification to claim trial tokens.
-   - Recommended trial uniqueness unit: one verified phone number -> one trial grant.
+   - Confirmed Korean trial uniqueness unit: one CI -> one trial grant.
+   - Phone number is used only as an auxiliary lookup/audit signal because it can change or be recycled.
    - Use anti-VOIP / disposable-number checks when provider supports it.
 
 ## Risk-Based Decision Policy
@@ -53,7 +57,7 @@ Define authentication and free-trial rules for similarity search, including abus
 
 ### Phase 2 (Hardening)
 - Phone verification required to receive 3 trial tokens.
-- Trial grant uniqueness anchored to verified phone number.
+- Trial grant uniqueness anchored to verified CI.
 - Stronger ASN/device risk scoring and automated trial-grant suppression.
 
 ### Phase 3 (Optional Advanced Control)

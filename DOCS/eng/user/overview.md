@@ -21,5 +21,6 @@ This is the index document for the user domain.
 - New users start with `tokenBalance = 0`.
 - The 3 free trial tokens are not granted immediately on sign-up.
 - For Korea, `TRIAL_GRANT +3` is granted only when `identity_verification_detail_kr.ci_hash` is new.
+- The trial grant policy is confirmed as one grant per CI.
 - `phone_hash` is an auxiliary lookup/audit value, not the identity matching key.
 - Payment transaction records and token ledger records are separate.
