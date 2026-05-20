@@ -1,4 +1,4 @@
-package wcwdfu.weasel.batch.binance.service;
+package wcwdfu.weasel.batch.binance.ingestion;
 
 import java.time.LocalDate;
 import java.time.YearMonth;

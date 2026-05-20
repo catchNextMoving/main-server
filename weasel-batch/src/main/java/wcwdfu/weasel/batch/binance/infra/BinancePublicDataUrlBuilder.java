@@ -2,31 +2,65 @@ package wcwdfu.weasel.batch.binance.infra;
 
 import java.time.format.DateTimeFormatter;
 import org.springframework.stereotype.Component;
-import wcwdfu.weasel.batch.binance.service.BinanceKlineIngestionRequest;
+import wcwdfu.weasel.batch.binance.dto.BinanceKlineIngestionRequest;
 import wcwdfu.weasel.market.datafile.domain.MarketDataPeriodType;
 import wcwdfu.weasel.market.symbol.domain.MarketType;
 
 @Component
 public class BinancePublicDataUrlBuilder {
 
-    private static final String BASE_URL = "https://data.binance.vision/data";
+    private static final String HOST_URL = "https://data.binance.vision";
+    private static final String DATA_BASE_URL = HOST_URL + "/data";
+    private static final String S3_LISTING_URL = "https://s3-ap-northeast-1.amazonaws.com/data.binance.vision";
     private static final DateTimeFormatter MONTH_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM");
 
     public String buildKlineZipUrl(BinanceKlineIngestionRequest request) {
-        String periodPath = request.periodType().name().toLowerCase();
-        String tradingTypePath = tradingTypePath(request.marketType());
         String periodToken = periodToken(request);
 
-        return "%s/%s/%s/klines/%s/%s/%s-%s-%s.zip".formatted(
-            BASE_URL,
-            tradingTypePath,
-            periodPath,
-            request.symbol(),
-            request.interval(),
+        return "%s/%s-%s-%s.zip".formatted(
+            buildKlineDirectoryUrl(
+                request.marketType(),
+                request.periodType(),
+                request.symbol(),
+                request.interval()
+            ),
             request.symbol(),
             request.interval(),
             periodToken
         );
+    }
+
+    public String buildKlineDirectoryUrl(
+        MarketType marketType,
+        MarketDataPeriodType periodType,
+        String symbol,
+        String interval
+    ) {
+        String periodPath = periodType.name().toLowerCase();
+        String tradingTypePath = tradingTypePath(marketType);
+
+        return "%s/%s/%s/klines/%s/%s".formatted(
+            DATA_BASE_URL,
+            tradingTypePath,
+            periodPath,
+            symbol,
+            interval
+        );
+    }
+
+    public String buildKlineListingUrl(
+        MarketType marketType,
+        MarketDataPeriodType periodType,
+        String symbol,
+        String interval
+    ) {
+        String prefix = "data/%s/%s/klines/%s/%s/".formatted(
+            tradingTypePath(marketType),
+            periodType.name().toLowerCase(),
+            symbol,
+            interval
+        );
+        return "%s?prefix=%s".formatted(S3_LISTING_URL, prefix);
     }
 
     private String tradingTypePath(MarketType marketType) {

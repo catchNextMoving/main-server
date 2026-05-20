@@ -1,4 +1,4 @@
-package wcwdfu.weasel.batch.binance.service;
+package wcwdfu.weasel.batch.binance.ingestion;
 
 import java.io.BufferedReader;
 import java.io.IOException;

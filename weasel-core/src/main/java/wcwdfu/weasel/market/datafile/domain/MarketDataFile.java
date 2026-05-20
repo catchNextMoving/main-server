@@ -130,6 +130,26 @@ public class MarketDataFile {
         return marketSymbol;
     }
 
+    public MarketDataType getDataType() {
+        return dataType;
+    }
+
+    public String getInterval() {
+        return interval;
+    }
+
+    public MarketDataPeriodType getPeriodType() {
+        return periodType;
+    }
+
+    public LocalDate getPeriodStart() {
+        return periodStart;
+    }
+
+    public String getSourceUrl() {
+        return sourceUrl;
+    }
+
     public MarketDataFileStatus getStatus() {
         return status;
     }

@@ -6,8 +6,8 @@ create table market_symbol (
     base_asset varchar(30),
     quote_asset varchar(30),
     status varchar(30) not null,
-    created_at timestamp not null,
-    updated_at timestamp not null,
+    created_at timestamptz not null,
+    updated_at timestamptz not null,
     constraint uk_market_symbol_exchange_market_type_symbol
         unique (exchange, market_type, symbol),
     constraint ck_market_symbol_exchange
@@ -22,8 +22,8 @@ create table kline_interval (
     code varchar(10) primary key,
     duration_minutes integer not null,
     enabled boolean not null,
-    created_at timestamp not null,
-    updated_at timestamp not null
+    created_at timestamptz not null,
+    updated_at timestamptz not null
 );
 
 insert into kline_interval (code, duration_minutes, enabled, created_at, updated_at)
@@ -57,11 +57,11 @@ create table market_data_file (
     row_count integer,
     imported_row_count integer,
     error_message text,
-    discovered_at timestamp not null,
-    downloaded_at timestamp,
-    imported_at timestamp,
-    created_at timestamp not null,
-    updated_at timestamp not null,
+    discovered_at timestamptz not null,
+    downloaded_at timestamptz,
+    imported_at timestamptz,
+    created_at timestamptz not null,
+    updated_at timestamptz not null,
     constraint fk_market_data_file_market_symbol_id
         foreign key (market_symbol_id) references market_symbol(id),
     constraint fk_market_data_file_interval_code
@@ -79,8 +79,8 @@ create table market_data_file (
 create table kline_candle (
     market_symbol_id bigint not null,
     interval_code varchar(10) not null,
-    open_time timestamp not null,
-    close_time timestamp not null,
+    open_time timestamptz not null,
+    close_time timestamptz not null,
     source_open_time bigint not null,
     source_close_time bigint not null,
     source_time_unit varchar(20) not null,
@@ -94,8 +94,8 @@ create table kline_candle (
     taker_buy_base_volume numeric(38, 18),
     taker_buy_quote_volume numeric(38, 18),
     source_file_id bigint,
-    created_at timestamp not null,
-    updated_at timestamp not null,
+    created_at timestamptz not null,
+    updated_at timestamptz not null,
     primary key (market_symbol_id, interval_code, open_time),
     constraint fk_kline_candle_market_symbol_id
         foreign key (market_symbol_id) references market_symbol(id),

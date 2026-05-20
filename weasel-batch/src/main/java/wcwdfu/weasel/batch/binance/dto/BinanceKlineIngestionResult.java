@@ -1,4 +1,4 @@
-package wcwdfu.weasel.batch.binance.service;
+package wcwdfu.weasel.batch.binance.dto;
 
 public record BinanceKlineIngestionResult(
     String sourceUrl,

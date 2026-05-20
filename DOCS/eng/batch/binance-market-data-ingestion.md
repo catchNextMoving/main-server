@@ -1,50 +1,153 @@
 # Binance Market Data Ingestion
 
 ## Purpose
-Collect historical Binance chart data from public ZIP files, normalize it, and store it for chart similarity search.
+Collect historical Binance kline/candle data from public ZIP files, normalize it, and store it for chart similarity search.
+
+The current priority is ZIP-based historical backfill, not realtime WebSocket ingestion.
 
 ## Runtime Owner
 The ingestion pipeline belongs to `weasel-batch`.
 
-## Shared Data Owner
-Market symbols, import file records, and candle entities belong to `weasel-core` when they are queried by both API and batch.
+Market symbols, source file records, candle entities, and repositories live in `weasel-core` because they are shared by the API and batch modules.
 
-## Initial Flow
-1. Decide target market type, symbol, interval, and period.
-2. Build the Binance public data ZIP URL.
-3. Record or update the source file row as discovered.
-4. Download the ZIP file to file storage.
-5. Validate checksum when available.
-6. Extract the CSV.
-7. Parse rows into a staging representation.
-8. Insert or upsert candles into the normalized candle table.
-9. Mark the source file row as imported or failed.
-
-## Current MVP Execution
-The current batch implementation supports one Binance kline ZIP file per run.
+## Work Unit
+One `market_data_file` row represents one Binance ZIP file ingestion work item.
 
 Example:
 
 ```text
-./gradlew :weasel-batch:bootRun --args="--binance.ingestion.enabled=true --binance.ingestion.market-type=SPOT --binance.ingestion.symbol=BTCUSDT --binance.ingestion.interval=1h --binance.ingestion.period-type=DAILY --binance.ingestion.period-start=2024-01-01"
+BINANCE / SPOT / BTCUSDT / KLINES / 1h / MONTHLY / 2024-01-01
 ```
 
-The verified MVP run imported:
+The row moves through these statuses.
 
 ```text
-SPOT / BTCUSDT / 1h / DAILY / 2024-01-01
-parsedRowCount=24
-affectedRowCount=24
+DISCOVERED -> DOWNLOADED -> IMPORTING -> IMPORTED
+                                      -> FAILED
 ```
 
-## Batch Policy
-- Use Spring Batch for job and step orchestration.
-- Prefer JDBC batch writing for large candle inserts.
-- Avoid per-row JPA writes for historical candle ingestion.
-- Make imports idempotent by using a unique key on exchange, market type, symbol, interval, and open time.
-- Keep downloaded ZIP files outside the database. Store only source URL, storage path, checksum, status, and row count in the database.
+`market_data_file` acts as both the discovery result and the ingestion queue. Duplicate file work items are prevented by the unique key on `market_symbol_id + data_type + interval_code + period_type + period_start`.
 
-## Failure Handling
-- Failed files should be retryable without duplicating candle rows.
-- Import status and error message should be recorded per source file.
-- A partially imported file should be detectable and recoverable.
+## Current Job Structure
+Binance kline ingestion is split into three Spring Batch Jobs.
+
+```text
+discoverMonthlyKlineJob
+ingestPendingKlineJob
+ingestSingleKlineFileJob
+discoverAndIngestKlineJob
+```
+
+The existing CLI aliases are kept.
+
+```text
+--job=discover-monthly  -> discoverMonthlyKlineJob
+--job=ingest-pending    -> ingestPendingKlineJob
+--job=ingest-one        -> ingestSingleKlineFileJob
+--job=discover-and-ingest -> discoverAndIngestKlineJob
+```
+
+Each run is recorded in Spring Batch metadata under the actual Job name. Important inputs such as `requestedJob`, `marketType`, `symbol(s)`, `interval(s)`, and `limit` are also stored as JobParameters.
+
+## Job Responsibilities
+### discoverMonthlyKlineJob
+Given `market_type + symbols + intervals`, this job reads Binance monthly kline directory listings and discovers existing ZIP files.
+
+Directory listing uses the Binance public data S3 XML listing endpoint, `https://s3-ap-northeast-1.amazonaws.com/data.binance.vision?prefix=data/...`, while actual downloads use `https://data.binance.vision/data/.../*.zip` URLs.
+
+Files that do not already exist in `market_data_file` are inserted with `DISCOVERED` status.
+
+Example:
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=discover-monthly --market-type=SPOT --symbols=BTCUSDT,ETHUSDT --intervals=5m,1h"
+```
+
+`symbols=ALL` and `intervals=ALL` are not supported yet.
+
+### ingestPendingKlineJob
+This job selects up to `limit` rows where `market_data_file.status = DISCOVERED` and processes them one file at a time.
+
+Single-file flow:
+
+```text
+1. Download ZIP
+2. Mark market_data_file as DOWNLOADED
+3. Parse CSV
+4. Create required monthly kline_candle partitions
+5. Upsert candles with JDBC batch
+6. Mark as IMPORTED on success or FAILED on error
+```
+
+Example:
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=ingest-pending --limit=100"
+```
+
+The initial implementation assumes a single worker. Parallel workers should be added later using a `FOR UPDATE SKIP LOCKED` claim flow.
+
+### ingestSingleKlineFileJob
+This job imports one specific ZIP file. It is intended for debugging, verification, and manual recovery.
+
+Example:
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=ingest-one --market-type=SPOT --symbol=BTCUSDT --interval=1h --period-type=DAILY --period-start=2024-01-01"
+```
+
+The older `binance.ingestion.*` prefixed arguments remain compatible.
+
+### discoverAndIngestKlineJob
+Convenience Job for CLI usage. It runs `discoverMonthlyKlineStep` first, then runs `ingestPendingKlineStep`.
+
+Given symbols and intervals, it discovers available monthly ZIP files and immediately ingests up to `limit` pending files.
+
+Example:
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=discover-and-ingest --market-type=SPOT --symbols=BTCUSDT --intervals=3d --limit=1"
+```
+
+Note: `ingestPendingKlineStep` currently reads the global `DISCOVERED` queue oldest-first. If other pending files already exist, they may be processed before the files discovered in the same run.
+
+## Package Structure
+Binance batch code in `weasel-batch` is separated by responsibility.
+
+```text
+wcwdfu.weasel.batch.binance.job
+  Spring Batch Job/Step configuration, runner, CLI property helper
+
+wcwdfu.weasel.batch.binance.dto
+  Job request/result records and discovery result records
+
+wcwdfu.weasel.batch.binance.discovery
+  Binance monthly ZIP discovery logic
+
+wcwdfu.weasel.batch.binance.ingestion
+  ZIP import, pending queue processing, CSV parsing, candle upsert, partition creation
+
+wcwdfu.weasel.batch.binance.infra
+  Binance public data URL builder, directory listing HTTP client, ZIP downloader
+```
+
+## Storage Policy
+- Avoid per-row JPA writes for historical candle ingestion. Use JDBC batch upsert.
+- `kline_candle` is idempotent through the primary key on `market_symbol_id + interval_code + open_time`.
+- `kline_candle` is a monthly range partitioned table by `open_time`.
+- Required monthly partitions are created before batch insert.
+- Downloaded ZIP bytes are not stored in the database. The database stores source URL, storage path, checksum, status, and row counts.
+
+## Current Limits
+- `ingestPendingKlineJob` currently processes only `DISCOVERED` files.
+- There is no dedicated failed-file retry job yet.
+- `symbols=ALL` and `intervals=ALL` are not implemented yet.
+- ZIP CSV rows are not streamed through a Spring Batch row chunk step yet. The current implementation parses the file inside file-level processing and writes candles with JDBC batch.
+- Parallel worker duplicate prevention has not been implemented yet.
+
+## Next Improvements
+1. Decide between `retryFailedKlineJob` and `ingest-pending --status=FAILED`.
+2. Add file claiming with `FOR UPDATE SKIP LOCKED`.
+3. Add `symbols=ALL` and `intervals=ALL` discovery.
+4. Add optional `startMonth` and `endMonth` discovery filters.
+5. If needed, move ZIP CSV import to row-level chunk processing.

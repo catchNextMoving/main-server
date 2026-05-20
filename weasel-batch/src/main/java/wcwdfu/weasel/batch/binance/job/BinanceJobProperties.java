@@ -1,0 +1,66 @@
+package wcwdfu.weasel.batch.binance.job;
+
+import java.util.Arrays;
+import java.util.List;
+import org.springframework.core.env.Environment;
+
+public final class BinanceJobProperties {
+
+    private BinanceJobProperties() {
+    }
+
+    public static String getRequired(Environment environment, String key) {
+        String value = get(environment, key);
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("Missing required property: " + key);
+        }
+        return value.trim();
+    }
+
+    public static String get(Environment environment, String key) {
+        String value = environment.getProperty(key);
+        if (value != null) {
+            return value;
+        }
+        return environment.getProperty("binance.ingestion." + key);
+    }
+
+    public static String get(Environment environment, String key, String defaultValue) {
+        String value = get(environment, key);
+        if (value == null || value.isBlank()) {
+            return defaultValue;
+        }
+        return value.trim();
+    }
+
+    public static int getInt(Environment environment, String key, int defaultValue) {
+        String value = get(environment, key);
+        if (value == null || value.isBlank()) {
+            return defaultValue;
+        }
+        return Integer.parseInt(value.trim());
+    }
+
+    public static <T extends Enum<T>> T getEnum(Environment environment, String key, Class<T> enumType) {
+        return Enum.valueOf(enumType, getRequired(environment, key).toUpperCase().replace('-', '_'));
+    }
+
+    public static List<String> getCsv(Environment environment, String pluralKey, String singularKey) {
+        return getCsv(environment, pluralKey, singularKey, false);
+    }
+
+    public static List<String> getCsv(Environment environment, String pluralKey, String singularKey, boolean uppercase) {
+        String value = get(environment, pluralKey);
+        if (value == null || value.isBlank()) {
+            value = get(environment, singularKey);
+        }
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("Missing required property: " + pluralKey);
+        }
+        return Arrays.stream(value.split(","))
+            .map(String::trim)
+            .filter(item -> !item.isBlank())
+            .map(item -> uppercase ? item.toUpperCase() : item)
+            .toList();
+    }
+}

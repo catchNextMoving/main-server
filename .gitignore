@@ -38,6 +38,3 @@ out/
 
 # Local environment variables
 .env
-
-# Local deployment notes and server setup scratch files
-deploy/

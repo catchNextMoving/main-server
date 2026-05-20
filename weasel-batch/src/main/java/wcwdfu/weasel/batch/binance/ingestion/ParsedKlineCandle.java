@@ -1,4 +1,4 @@
-package wcwdfu.weasel.batch.binance.service;
+package wcwdfu.weasel.batch.binance.ingestion;
 
 import java.math.BigDecimal;
 import java.time.Instant;

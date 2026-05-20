@@ -3,7 +3,7 @@
 ## 목적
 Binance 과거 차트 데이터를 대규모로 수집하기 위한 현재 작업 방향을 정리한다.
 
-이 문서는 구현 상세보다 우선순위와 운영 방식을 정리한다. 세부 스키마와 candle 정책은 `DOCS/ko/market` 문서를 따른다.
+이 문서는 구현 상세보다 우선순위와 운영 방식을 정리한다. 세부 스키마와 candle 정책은 `DOCS/ko/market` 문서를 따르고, batch 구현 상세는 `DOCS/ko/batch/binance-market-data-ingestion_ko.md`를 따른다.
 
 ## 현재 결정 사항
 - WebSocket 기반 실시간 수집은 후순위로 둔다.
@@ -13,6 +13,7 @@ Binance 과거 차트 데이터를 대규모로 수집하기 위한 현재 작�
 - 전체 과거 데이터를 `daily` ZIP만으로 받는 방식은 파일 수가 너무 많으므로 피한다.
 - 사용자가 매번 기간을 지정하지 않아도 되게 만든다.
 - 내부적으로는 Binance ZIP 파일 단위에 맞춰 월별 또는 일별 수집 계획을 생성한다.
+- `market_data_file`을 수집 계획과 작업 큐로 사용한다.
 
 ## 저장 대상 interval
 초기 저장 대상 interval은 아래로 고정한다.
@@ -40,43 +41,30 @@ market_symbol_id + interval_code + open_time
 - `kline_candle`에는 별도 bigint surrogate id를 두지 않는다.
 - `market_data_file`은 `market_symbol_id`를 참조하고, ZIP 파일 단위 수집 상태를 기록한다.
 
-## 구현 단계
-### 1단계: 단건 ZIP 수집 유지
-현재 구현된 단건 수집은 유지한다.
+## 현재 구현 상태
+### 단건 ZIP 수집
+특정 `market_type + symbol + interval + period_type + period_start` ZIP 하나를 다운로드하고 `kline_candle`에 upsert하는 흐름은 구현되어 있다.
 
-역할:
-- 특정 `market_type + symbol + interval + period_type + period_start` ZIP 하나를 다운로드한다.
-- CSV를 파싱한다.
-- 필요한 월별 파티션을 생성한다.
-- `kline_candle`에 upsert한다.
-- `market_data_file` 상태를 기록한다.
+이 흐름은 현재 `ingestSingleKlineFileJob`으로 분리되어 있으며, CLI에서는 `--job=ingest-one`으로 실행한다.
 
-### 2단계: Monthly Discovery Job
-다음 우선순위는 monthly 수집 계획 생성이다.
+### Monthly Discovery
+`market_type + symbols + intervals`만 입력하면 Binance monthly kline directory listing을 읽고, 존재하는 ZIP 파일 목록을 `market_data_file`에 `DISCOVERED` 상태로 생성한다.
 
-목표:
-- 사용자는 `market_type + symbol + interval`만 입력한다.
-- batch는 해당 조합에 대해 수집 가능한 과거 monthly ZIP 목록을 계산한다.
-- 계산된 파일 목록을 `market_data_file`에 `DISCOVERED` 상태로 생성한다.
+이 흐름은 `discoverMonthlyKlineJob`으로 분리되어 있으며, CLI에서는 `--job=discover-monthly`로 실행한다.
 
 예상 실행 형태:
 
 ```text
 --job=discover-monthly
 --market-type=SPOT
---symbol=BTCUSDT
---interval=1h
+--symbols=BTCUSDT,ETHUSDT
+--intervals=5m,1h
 ```
 
-기간을 명시하지 않으면 시스템이 가능한 범위를 계산한다.
+### Pending Ingestion
+`market_data_file.status = DISCOVERED`인 수집 계획을 `limit`만큼 가져와 실제로 다운로드, 파싱, upsert한다.
 
-### 3단계: Pending Ingestion Job
-`market_data_file`에 쌓인 수집 계획을 실제로 처리한다.
-
-목표:
-- `DISCOVERED` 또는 재시도 가능한 `FAILED` row를 일정 개수만큼 가져온다.
-- 각 파일을 다운로드, 파싱, upsert한다.
-- 성공 시 `IMPORTED`, 실패 시 `FAILED`로 기록한다.
+이 흐름은 `ingestPendingKlineJob`으로 분리되어 있으며, CLI에서는 `--job=ingest-pending`으로 실행한다.
 
 예상 실행 형태:
 
@@ -85,33 +73,32 @@ market_symbol_id + interval_code + open_time
 --limit=100
 ```
 
-### 4단계: 전체 대상 확장
-monthly discovery와 pending ingestion이 안정화된 뒤 전체 대상으로 확장한다.
-
-대상:
-- 모든 현물 심볼
-- 모든 USD-M futures 심볼
-- 모든 COIN-M futures 심볼
-- 저장 대상 interval 전체
-
-이 단계에서는 동시성, limit, 실패 재시도 정책을 보수적으로 설정한다.
-
-### 5단계: Recent Daily 보정
-monthly backfill이 안정화된 뒤 daily 보정 job을 별도로 추가한다.
-
-역할:
-- 현재 월 데이터
-- 최근 N일 데이터
-- 누락되었거나 실패한 파일
-- Binance monthly 파일 반영 전 임시 보정
-
-예상 실행 형태:
+## 현재 Batch Job 구조
+현재 Binance kline batch는 하나의 tasklet switch가 아니라 실제 Spring Batch Job 세 개로 분리되어 있다.
 
 ```text
---job=discover-recent-daily
---market-type=SPOT
---days=7
+discoverMonthlyKlineJob
+ingestPendingKlineJob
+ingestSingleKlineFileJob
+discoverAndIngestKlineJob
 ```
+
+각 Job은 Batch metadata에 별도 Job 이름으로 기록된다. 실행 인자는 JobParameters에 함께 기록한다.
+
+`discoverAndIngestKlineJob`은 CLI 편의용 통합 Job이다. discovery step 후 pending ingestion step을 이어서 실행한다.
+
+## 현재 패키지 구조
+`weasel-batch`의 Binance 패키지는 아래 역할로 나뉜다.
+
+```text
+binance.job
+binance.dto
+binance.discovery
+binance.ingestion
+binance.infra
+```
+
+`dto`에는 request/result record를 둔다. `discovery`는 수집 계획 생성, `ingestion`은 ZIP import와 pending 처리, `infra`는 Binance public data HTTP 접근과 URL 생성을 담당한다.
 
 ## WebSocket 수집 위치
 WebSocket 기반 실시간 수집은 현재 단계에서는 구현하지 않는다.
@@ -136,8 +123,9 @@ WebSocket 기반 실시간 수집은 현재 단계에서는 구현하지 않는�
 ## 다음 작업
 가장 가까운 다음 작업은 아래 순서다.
 
-1. `discover-monthly` job 추가
-2. `ingest-pending` job 추가
-3. `market_data_file` 상태 기반 재시도 흐름 정리
-4. 전체 심볼 discovery 방식 결정
+1. 실패 파일 재시도 흐름 정리
+2. 병렬 worker를 위한 `FOR UPDATE SKIP LOCKED` 기반 파일 claim 추가
+3. `symbols=ALL`, `intervals=ALL` 지원
+4. `startMonth`, `endMonth` optional filter 추가
 5. recent daily 보정 job 추가
+6. 필요 시 ZIP 내부 CSV row 단위 chunk 처리로 import 구조 개선
