@@ -91,6 +91,14 @@ public class MarketSymbol {
         return symbol;
     }
 
+    public String getBaseAsset() {
+        return baseAsset;
+    }
+
+    public String getQuoteAsset() {
+        return quoteAsset;
+    }
+
     public MarketSymbolStatus getStatus() {
         return status;
     }

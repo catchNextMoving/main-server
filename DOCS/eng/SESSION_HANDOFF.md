@@ -7,7 +7,7 @@ The backend is a Spring Boot multi-module application. The executable runtimes a
 
 Google OAuth login, user account creation, token wallet/ledger foundations, and Korean PortOne identity verification scaffolding are in place.
 
-PortOne identity verification requires business registration and a PortOne channel contract, so real integration verification is on hold. The next priority is the Binance historical chart data schema and batch ingestion job.
+PortOne identity verification requires business registration and a PortOne channel contract, so real integration verification is on hold. Recent backend work focused on Binance historical candle ingestion and the market data read APIs used by the frontend chart page.
 
 ## Completed Work
 - Google OAuth2 login integration.
@@ -43,6 +43,11 @@ PortOne identity verification requires business registration and a PortOne chann
 - `.env` loading:
   - `spring-dotenv`
   - `META-INF/spring.factories` registers `DotenvApplicationInitializer`.
+- Market data read APIs:
+  - `GET /api/v1/market/catalog`
+  - `GET /api/v1/market/candles`
+  - Candle lookup uses `listingId + timeframe + startTime + endTime`.
+  - Candle time values use UTC epoch seconds in API payloads.
 
 ## Main APIs
 ### Start Login
@@ -91,6 +96,7 @@ POST /api/v1/identity-verifications/kr/portone/complete
 - `DOCS/eng/batch/binance-market-data-ingestion.md`
 - `DOCS/eng/market/market-data-schema.md`
 - `DOCS/eng/market/kline-candle.md`
+- `DOCS/eng/market/market-data-api.md`
 - `DOCS/eng/user/overview.md`
 - `DOCS/eng/user/account.md`
 - `DOCS/eng/user/identity.md`
@@ -103,9 +109,11 @@ POST /api/v1/identity-verifications/kr/portone/complete
 - Full tests depend on local PostgreSQL connection information and DB state.
 
 ## Remaining Work
-- Add Binance historical chart data schema migrations.
-- Add market/candle entities and repositories to `weasel-core`.
-- Add Binance ZIP download, CSV parsing, and candle import jobs to `weasel-batch`.
+- Add failed-file retry flow for Binance ingestion.
+- Add file claiming with `FOR UPDATE SKIP LOCKED` for parallel batch workers.
+- Add `symbols=ALL`, `intervals=ALL`, and optional date filters to Binance discovery.
+- Add max candle count guard for `GET /api/v1/market/candles` range queries.
+- Optionally filter market catalog symbols/timeframes by actual imported candle availability.
 - Design chart image input, analysis-server integration, and similar-section search APIs.
 - Confirm PortOne response fields with real credentials. This is on hold until business registration and channel contracting are available.
 - Implement token debit service for search execution.

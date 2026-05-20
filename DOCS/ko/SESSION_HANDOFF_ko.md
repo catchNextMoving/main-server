@@ -1,106 +1,177 @@
 # SESSION_HANDOFF
 
-## 현재 프로젝트 상태
+## 현재 상태
 프로젝트: `catchnexttrading` / 백엔드 코드베이스: `weasel`
 
-백엔드는 Spring Boot 멀티모듈 구조다. 현재 실행 서버는 API 서버(`weasel-api`)와 batch 서버(`weasel-batch`)이며, 공통 도메인과 영속성 코드는 `weasel-core`에 둔다.
-
-Google OAuth 로그인, 사용자 계정 생성, 토큰 지갑/원장 기반, 한국 PortOne 본인인증 기반은 구현되어 있다.
-
-PortOne 본인인증은 사업자 등록과 PortOne 채널 계약이 필요하므로 실제 연동 검증은 보류 상태다. 다음 우선순위는 Binance 과거 차트 데이터 수집 스키마와 batch job 구현이다.
-
-## 완료된 주요 작업
-- Google OAuth2 로그인 연동.
-- Google `sub` 기준 사용자 upsert.
-- Google OIDC 로그인 흐름에서도 upsert가 실행되도록 `CustomOidcUserService` 추가.
-- 로그인 성공 후 프론트엔드 `/auth/callback`으로 redirect.
-- 현재 사용자 조회 API 추가: `GET /api/v1/auth/me`.
-- 로그아웃 API 추가: `POST /api/v1/auth/logout`.
-- 로그아웃 성공 응답은 `204 No Content`.
-- CORS는 `app.frontend.base-url` 기준 origin과 credentials를 허용한다.
-- 계정 도메인 기반:
-  - `UserAccount`
-  - `UserRole`
-  - `UserStatus`
-  - `UserAccountService`
-- 크레딧 지갑/원장 기반:
-  - `UserCreditWallet`
-  - `UserCreditLedger`
-  - `UserCreditLedgerType`
-- 본인인증 기반:
-  - `UserIdentityVerification`
-  - `IdentityVerificationDetailKr`
-  - PortOne 본인인증 prepare/complete API.
-- 토큰 모델:
-  - 신규 회원은 `tokenBalance = 0`으로 시작한다.
-  - 한국 본인인증 완료 후 `ci_hash`가 최초인 경우에만 `TRIAL_GRANT +3`을 지급한다.
-- Flyway migration:
-  - `V1__create_user_domain_tables.sql`
-- 멀티모듈 구조:
-  - `weasel-api`
-  - `weasel-batch`
-  - `weasel-core`
-
-## 주요 API
-### 로그인 시작
-```text
-GET /oauth2/authorization/google
-```
-
-### Google OAuth callback
-```text
-/login/oauth2/code/google
-```
-
-로컬 redirect URI 예시:
+백엔드는 멀티모듈 구조다.
 
 ```text
-http://localhost:8080/login/oauth2/code/google
+weasel-api
+weasel-batch
+weasel-core
 ```
 
-### 현재 사용자 조회
-```text
-GET /api/v1/auth/me
-```
+최근 백엔드 작업은 Binance 과거 kline/candle 데이터 수집 배치다.
 
-세션 쿠키 기반이므로 프론트엔드 요청에는 credentials가 포함되어야 한다.
-
-### 로그아웃
-```text
-POST /api/v1/auth/logout
-```
-
-성공:
+최신 커밋:
 
 ```text
-204 No Content
+2b89964 feat: Binance 월별 캔들 discovery와 큐 기반 적재 추가
 ```
 
-### 한국 PortOne 본인인증
+이 커밋은 `origin/main`에 push되어 있다.
+
+## Binance 배치 현재 구현
+월별 ZIP 기반 backfill 기본 구조는 구현되어 있다.
+
+핵심 구조:
+- `market_data_file` row 하나 = Binance ZIP 파일 하나의 작업 단위.
+- monthly ZIP 목록은 Binance S3 XML listing endpoint에서 조회한다.
+- 발견된 ZIP 파일은 `market_data_file`에 `DISCOVERED` 상태로 생성한다.
+- pending ingestion은 `DISCOVERED` 파일을 limit만큼 가져와 다운로드, 파싱, candle upsert를 수행한다.
+- 성공 시 `IMPORTED`, 실패 시 `FAILED`로 기록한다.
+
+현재 Batch Job:
+
 ```text
-POST /api/v1/identity-verifications/kr/portone/prepare
-POST /api/v1/identity-verifications/kr/portone/complete
+discoverMonthlyKlineJob
+ingestPendingKlineJob
+ingestSingleKlineFileJob
+discoverAndIngestKlineJob
 ```
+
+CLI alias:
+
+```text
+--job=discover-monthly
+--job=ingest-pending
+--job=ingest-one
+--job=discover-and-ingest
+```
+
+패키지 구조:
+
+```text
+wcwdfu.weasel.batch.binance.job
+wcwdfu.weasel.batch.binance.dto
+wcwdfu.weasel.batch.binance.discovery
+wcwdfu.weasel.batch.binance.ingestion
+wcwdfu.weasel.batch.binance.infra
+```
+
+## 검증된 실행
+아래 명령으로 실제 로컬 DB와 Binance public data를 사용해 검증했다.
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=discover-and-ingest --market-type=SPOT --symbols=BTCUSDT --intervals=3d --limit=1"
+```
+
+검증 결과:
+
+```text
+fileCount=105
+createdFileCount=105
+selectedFileCount=1
+importedFileCount=1
+parsedRowCount=5
+affectedRowCount=5
+```
+
+import된 첫 파일:
+
+```text
+https://data.binance.vision/data/spot/monthly/klines/BTCUSDT/3d/BTCUSDT-3d-2017-08.zip
+```
+
+목록 조회는 아래 S3 XML endpoint를 사용해야 한다.
+
+```text
+https://s3-ap-northeast-1.amazonaws.com/data.binance.vision?prefix=data/spot/monthly/klines/BTCUSDT/3d/
+```
+
+`https://data.binance.vision/?prefix=...`는 브라우저용 HTML shell만 내려주므로 Java HTTP client에서 파일 목록 파싱에 사용하면 안 된다.
+
+## 현재 V2 스키마 정책
+- 시간 컬럼은 PostgreSQL `timestamptz`를 사용한다.
+- Java entity에서는 `Instant`를 사용한다.
+- `market_symbol`
+  - `exchange + market_type + symbol` unique.
+- `kline_interval`
+  - 저장 허용 interval 기준 테이블.
+  - 초기 interval:
+
+```text
+5m, 15m, 30m
+1h, 2h, 4h, 6h, 8h, 12h
+1d, 3d
+1w
+```
+
+- `market_data_file`
+  - `market_symbol_id`를 참조한다.
+  - ZIP 파일 단위 수집 상태를 기록한다.
+  - unique: `market_symbol_id + data_type + interval_code + period_type + period_start`.
+- `kline_candle`
+  - PK: `market_symbol_id + interval_code + open_time`.
+  - 별도 bigint id는 두지 않는다.
+  - `open_time` 기준 월별 range partition table.
+  - `source_file_id`로 적재 원본 `market_data_file`을 참조한다.
+
+## 남은 배치 작업
+다음 우선순위는 실패 재시도와 대상 필터링이다.
+
+1. `ingestPendingKlineJob`에 필터 추가
+   - `status`
+   - `symbols`
+   - `intervals`
+   - `startMonth`
+   - `endMonth`
+2. 실패 파일 재시도 흐름
+   - `retryFailedKlineJob` 또는 `ingest-pending --status=FAILED` 중 결정.
+3. 병렬 worker 대비
+   - `FOR UPDATE SKIP LOCKED` 기반 file claim.
+4. 전체 대상 확장
+   - `symbols=ALL`
+   - `intervals=ALL`
+5. recent daily 보정 job
+   - 현재 월, 최근 N일, 누락/실패 구간 보정.
+6. 필요 시 ZIP 내부 CSV row 단위 chunk 처리.
+
+## 프론트 차트 작업과 관련된 백엔드 메모
+프론트 차트 화면(`/charts`)에서 사용할 market data 조회 API가 구현되어 있다.
+
+현재 API:
+
+```text
+GET /api/v1/market/catalog
+GET /api/v1/market/candles?listingId=binance-spot-btcusdt&timeframe=1h&startTime=...&endTime=...
+```
+
+`catalog`는 프론트 선택지(자산군, 거래소, 상품 유형, 심볼, 지원 timeframe)를 내려준다.
+
+`candles`는 최신 N개 방식이 아니라 `startTime/endTime` UTC epoch seconds 구간 기준으로 조회한다. 응답 candle은 시간 오름차순이다.
+
+지원 timeframe에는 `6h`가 포함된다.
+
+유사도 검색 결과를 차트에 표시하려면 이후 검색 결과 구간 API도 별도로 설계해야 한다.
 
 ## 관련 문서
-- `DOCS/ko/architecture/module-structure_ko.md`
-- `DOCS/ko/architecture/database-migration_ko.md`
+- `DOCS/ko/batch/market-data-ingestion-work-plan_ko.md`
 - `DOCS/ko/batch/binance-market-data-ingestion_ko.md`
 - `DOCS/ko/market/market-data-schema_ko.md`
 - `DOCS/ko/market/kline-candle_ko.md`
-- `DOCS/ko/user/overview_ko.md`
-- `DOCS/ko/auth/AUTH_AND_TRIAL_POLICY_ko.md`
-- `DOCS/ko/front/FRONTEND_AUTH_INTEGRATION_ko.md`
+- `DOCS/ko/market/market-data-api_ko.md`
+- `DOCS/eng/batch/market-data-ingestion-work-plan.md`
+- `DOCS/eng/batch/binance-market-data-ingestion.md`
+- `DOCS/eng/market/market-data-schema.md`
+- `DOCS/eng/market/kline-candle.md`
+- `DOCS/eng/market/market-data-api.md`
 
 ## 검증 상태
-- `.\gradlew.bat assemble -x test` 통과.
-- 전체 테스트는 로컬 PostgreSQL 테스트 DB 설정과 DB 상태에 의존한다.
+최근 변경 후 아래 명령은 통과했다.
 
-## 남은 작업
-- Binance 과거 차트 데이터 스키마 migration 추가.
-- `weasel-core`에 market/candle entity와 repository 추가.
-- `weasel-batch`에 Binance ZIP 다운로드, CSV 파싱, candle 적재 job 추가.
-- 차트 이미지 입력, 분석 서버 연동, 유사 구간 검색 API 설계.
-- 검색 실행 시 토큰 차감 서비스 구현.
-- 검색 차감 idempotency key 설계.
-- 결제/충전 도메인 구현.
+```text
+.\gradlew.bat assemble -x test
+```
+
+실제 batch bootRun도 `BTCUSDT / 3d / limit=1` 기준 통과했다.

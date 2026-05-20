@@ -1,0 +1,18 @@
+package wcwdfu.weasel.market.api.response;
+
+import java.util.List;
+
+public record MarketListingResponse(
+    String id,
+    String assetClass,
+    String exchange,
+    String instrumentType,
+    String market,
+    String symbol,
+    String displayName,
+    String baseSymbol,
+    String quoteSymbol,
+    String dataProvider,
+    List<String> supportedTimeframes
+) {
+}

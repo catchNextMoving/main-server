@@ -130,8 +130,24 @@ public class KlineCandle {
         return closeTime;
     }
 
+    public BigDecimal getOpenPrice() {
+        return openPrice;
+    }
+
+    public BigDecimal getHighPrice() {
+        return highPrice;
+    }
+
+    public BigDecimal getLowPrice() {
+        return lowPrice;
+    }
+
     public BigDecimal getClosePrice() {
         return closePrice;
+    }
+
+    public BigDecimal getVolume() {
+        return volume;
     }
 
     public MarketDataFile getSourceFile() {
