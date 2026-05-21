@@ -48,7 +48,7 @@ The flow for downloading one specific `market_type + symbol + interval + period_
 This flow is now separated as `ingestSingleKlineFileJob`, and it is executed from CLI with `--job=ingest-one`.
 
 ### Monthly Discovery
-Given only `market_type + symbols + intervals`, the batch reads Binance monthly kline directory listings and inserts existing ZIP files into `market_data_file` with `DISCOVERED` status.
+Given `market_types + symbols + intervals`, the batch reads Binance monthly kline directory listings and inserts existing ZIP files into `market_data_file` with `DISCOVERED` status.
 
 This flow is separated as `discoverMonthlyKlineJob`, and it is executed from CLI with `--job=discover-monthly`.
 
@@ -60,6 +60,22 @@ Expected execution shape:
 --symbols=BTCUSDT,ETHUSDT
 --intervals=5m,1h
 ```
+
+The discovery input can also resolve a large target universe:
+
+```text
+--job=discover-monthly
+--market-types=SPOT,USD_M_FUTURES
+--symbols=ALL
+--quote-assets=USDT
+--intervals=TARGET
+```
+
+- `symbols=ALL` resolves currently tradable symbols from Binance `exchangeInfo`.
+- `quote-assets` filters the resolved symbols and defaults to `USDT`.
+- `intervals=TARGET` resolves all rows where `kline_interval.enabled=true`.
+- `max-symbols` can be used as a guard for small verification runs.
+- Automatic `symbols=ALL` currently supports `SPOT` and `USD_M_FUTURES`; `COIN_M_FUTURES` remains a later extension.
 
 ### Pending Ingestion
 The batch reads up to `limit` ingestion plans where `market_data_file.status = DISCOVERED`, then downloads, parses, and upserts each file.
@@ -74,7 +90,7 @@ Expected execution shape:
 ```
 
 ## Current Batch Job Structure
-The Binance kline batch is no longer a single tasklet switch. It is split into three real Spring Batch Jobs.
+The Binance kline batch is no longer a single tasklet switch. It is split into four real Spring Batch Jobs.
 
 ```text
 discoverMonthlyKlineJob
@@ -125,7 +141,8 @@ Nearest next work:
 
 1. Define failed-file retry flow.
 2. Add file claiming with `FOR UPDATE SKIP LOCKED` for parallel workers.
-3. Add `symbols=ALL` and `intervals=ALL` support.
-4. Add optional `startMonth` and `endMonth` filters.
-5. Add recent daily correction job.
-6. If needed, move ZIP CSV import to row-level chunk processing.
+3. Add optional `startMonth` and `endMonth` filters.
+4. Decide whether pending ingestion should support scoped selection by market type, symbol, interval, and status.
+5. Add `COIN_M_FUTURES symbols=ALL` support.
+6. Add recent daily correction job.
+7. If needed, move ZIP CSV import to row-level chunk processing.

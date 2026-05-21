@@ -41,8 +41,27 @@ public final class BinanceJobProperties {
         return Integer.parseInt(value.trim());
     }
 
+    public static Integer getInteger(Environment environment, String key) {
+        String value = get(environment, key);
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return Integer.parseInt(value.trim());
+    }
+
     public static <T extends Enum<T>> T getEnum(Environment environment, String key, Class<T> enumType) {
         return Enum.valueOf(enumType, getRequired(environment, key).toUpperCase().replace('-', '_'));
+    }
+
+    public static <T extends Enum<T>> List<T> getEnumCsv(
+        Environment environment,
+        String pluralKey,
+        String singularKey,
+        Class<T> enumType
+    ) {
+        return getCsv(environment, pluralKey, singularKey, true).stream()
+            .map(item -> Enum.valueOf(enumType, item.replace('-', '_')))
+            .toList();
     }
 
     public static List<String> getCsv(Environment environment, String pluralKey, String singularKey) {
@@ -50,11 +69,24 @@ public final class BinanceJobProperties {
     }
 
     public static List<String> getCsv(Environment environment, String pluralKey, String singularKey, boolean uppercase) {
+        return getCsv(environment, pluralKey, singularKey, uppercase, null);
+    }
+
+    public static List<String> getCsv(
+        Environment environment,
+        String pluralKey,
+        String singularKey,
+        boolean uppercase,
+        List<String> defaultValue
+    ) {
         String value = get(environment, pluralKey);
         if (value == null || value.isBlank()) {
             value = get(environment, singularKey);
         }
         if (value == null || value.isBlank()) {
+            if (defaultValue != null) {
+                return defaultValue;
+            }
             throw new IllegalArgumentException("Missing required property: " + pluralKey);
         }
         return Arrays.stream(value.split(","))

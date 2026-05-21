@@ -29,7 +29,7 @@ DISCOVERED -> DOWNLOADED -> IMPORTING -> IMPORTED
 `market_data_file` acts as both the discovery result and the ingestion queue. Duplicate file work items are prevented by the unique key on `market_symbol_id + data_type + interval_code + period_type + period_start`.
 
 ## Current Job Structure
-Binance kline ingestion is split into three Spring Batch Jobs.
+Binance kline ingestion is split into four Spring Batch Jobs.
 
 ```text
 discoverMonthlyKlineJob
@@ -63,7 +63,27 @@ Example:
 .\gradlew.bat :weasel-batch:bootRun --args="--job=discover-monthly --market-type=SPOT --symbols=BTCUSDT,ETHUSDT --intervals=5m,1h"
 ```
 
-`symbols=ALL` and `intervals=ALL` are not supported yet.
+Multiple market types are also supported.
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=discover-monthly --market-types=SPOT,USD_M_FUTURES --symbols=BTCUSDT,ETHUSDT --intervals=5m,1h"
+```
+
+`symbols=ALL` resolves tradable symbols from Binance `exchangeInfo`. Automatic symbol discovery currently supports `SPOT` and `USD_M_FUTURES`; `COIN_M_FUTURES` is not supported yet.
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=discover-monthly --market-types=SPOT,USD_M_FUTURES --symbols=ALL --quote-assets=USDT --intervals=3d"
+```
+
+When `quote-assets` is omitted, the default is `USDT`.
+
+`intervals=TARGET` means every interval where `kline_interval.enabled=true`.
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=discover-monthly --market-types=SPOT --symbols=ALL --quote-assets=USDT --intervals=TARGET"
+```
+
+Before large discovery runs, use a guard such as `--max-symbols=1` to verify the exchangeInfo and listing paths.
 
 ### ingestPendingKlineJob
 This job selects up to `limit` rows where `market_data_file.status = DISCOVERED` and processes them one file at a time.
@@ -109,6 +129,12 @@ Example:
 .\gradlew.bat :weasel-batch:bootRun --args="--job=discover-and-ingest --market-type=SPOT --symbols=BTCUSDT --intervals=3d --limit=1"
 ```
 
+Automatic symbol discovery and target intervals can be used together.
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=discover-and-ingest --market-types=SPOT --symbols=ALL --quote-assets=USDT --intervals=TARGET --max-symbols=1 --limit=1"
+```
+
 Note: `ingestPendingKlineStep` currently reads the global `DISCOVERED` queue oldest-first. If other pending files already exist, they may be processed before the files discovered in the same run.
 
 ## Package Structure
@@ -128,7 +154,7 @@ wcwdfu.weasel.batch.binance.ingestion
   ZIP import, pending queue processing, CSV parsing, candle upsert, partition creation
 
 wcwdfu.weasel.batch.binance.infra
-  Binance public data URL builder, directory listing HTTP client, ZIP downloader
+  Binance public data URL builder, directory listing HTTP client, ZIP downloader, exchangeInfo client
 ```
 
 ## Storage Policy
@@ -141,13 +167,14 @@ wcwdfu.weasel.batch.binance.infra
 ## Current Limits
 - `ingestPendingKlineJob` currently processes only `DISCOVERED` files.
 - There is no dedicated failed-file retry job yet.
-- `symbols=ALL` and `intervals=ALL` are not implemented yet.
+- `symbols=ALL` supports only `SPOT` and `USD_M_FUTURES`. `COIN_M_FUTURES` is not implemented yet.
+- `intervals=TARGET` is supported. `intervals=ALL` is intentionally not used because the batch should ingest only target storage intervals.
 - ZIP CSV rows are not streamed through a Spring Batch row chunk step yet. The current implementation parses the file inside file-level processing and writes candles with JDBC batch.
 - Parallel worker duplicate prevention has not been implemented yet.
 
 ## Next Improvements
 1. Decide between `retryFailedKlineJob` and `ingest-pending --status=FAILED`.
 2. Add file claiming with `FOR UPDATE SKIP LOCKED`.
-3. Add `symbols=ALL` and `intervals=ALL` discovery.
+3. Add `COIN_M_FUTURES symbols=ALL` support.
 4. Add optional `startMonth` and `endMonth` discovery filters.
 5. If needed, move ZIP CSV import to row-level chunk processing.

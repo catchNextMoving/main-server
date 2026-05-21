@@ -48,7 +48,7 @@ market_symbol_id + interval_code + open_time
 이 흐름은 현재 `ingestSingleKlineFileJob`으로 분리되어 있으며, CLI에서는 `--job=ingest-one`으로 실행한다.
 
 ### Monthly Discovery
-`market_type + symbols + intervals`만 입력하면 Binance monthly kline directory listing을 읽고, 존재하는 ZIP 파일 목록을 `market_data_file`에 `DISCOVERED` 상태로 생성한다.
+`market_types + symbols + intervals`를 입력하면 Binance monthly kline directory listing을 읽고, 존재하는 ZIP 파일 목록을 `market_data_file`에 `DISCOVERED` 상태로 생성한다.
 
 이 흐름은 `discoverMonthlyKlineJob`으로 분리되어 있으며, CLI에서는 `--job=discover-monthly`로 실행한다.
 
@@ -60,6 +60,22 @@ market_symbol_id + interval_code + open_time
 --symbols=BTCUSDT,ETHUSDT
 --intervals=5m,1h
 ```
+
+대상 universe도 자동으로 해석할 수 있다.
+
+```text
+--job=discover-monthly
+--market-types=SPOT,USD_M_FUTURES
+--symbols=ALL
+--quote-assets=USDT
+--intervals=TARGET
+```
+
+- `symbols=ALL`은 Binance `exchangeInfo`에서 현재 거래 가능한 심볼을 가져온다.
+- `quote-assets`는 가져온 심볼을 quote asset 기준으로 필터링하며 기본값은 `USDT`다.
+- `intervals=TARGET`은 `kline_interval.enabled=true`인 저장 대상 interval 전체를 의미한다.
+- `max-symbols`는 대량 실행 전 작은 검증 실행에 사용할 수 있는 안전 제한이다.
+- 자동 `symbols=ALL`은 현재 `SPOT`, `USD_M_FUTURES`를 지원한다. `COIN_M_FUTURES`는 추후 확장 대상이다.
 
 ### Pending Ingestion
 `market_data_file.status = DISCOVERED`인 수집 계획을 `limit`만큼 가져와 실제로 다운로드, 파싱, upsert한다.
@@ -74,7 +90,7 @@ market_symbol_id + interval_code + open_time
 ```
 
 ## 현재 Batch Job 구조
-현재 Binance kline batch는 하나의 tasklet switch가 아니라 실제 Spring Batch Job 세 개로 분리되어 있다.
+현재 Binance kline batch는 하나의 tasklet switch가 아니라 실제 Spring Batch Job 네 개로 분리되어 있다.
 
 ```text
 discoverMonthlyKlineJob
@@ -125,7 +141,8 @@ WebSocket 기반 실시간 수집은 현재 단계에서는 구현하지 않는�
 
 1. 실패 파일 재시도 흐름 정리
 2. 병렬 worker를 위한 `FOR UPDATE SKIP LOCKED` 기반 파일 claim 추가
-3. `symbols=ALL`, `intervals=ALL` 지원
-4. `startMonth`, `endMonth` optional filter 추가
-5. recent daily 보정 job 추가
-6. 필요 시 ZIP 내부 CSV row 단위 chunk 처리로 import 구조 개선
+3. `startMonth`, `endMonth` optional filter 추가
+4. pending ingestion을 market type, symbol, interval, status 기준으로 좁혀 실행할지 결정
+5. `COIN_M_FUTURES symbols=ALL` 지원
+6. recent daily 보정 job 추가
+7. 필요 시 ZIP 내부 CSV row 단위 chunk 처리로 import 구조 개선

@@ -103,6 +103,12 @@ public class MarketSymbol {
         return status;
     }
 
+    public void updateMetadata(String baseAsset, String quoteAsset, MarketSymbolStatus status) {
+        this.baseAsset = baseAsset;
+        this.quoteAsset = quoteAsset;
+        this.status = status;
+    }
+
     @PrePersist
     void onCreate() {
         Instant now = Instant.now();

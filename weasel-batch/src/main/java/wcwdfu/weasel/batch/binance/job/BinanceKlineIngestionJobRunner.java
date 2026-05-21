@@ -75,13 +75,17 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner {
 
     private JobParametersBuilder addOptionalParameters(JobParametersBuilder builder) {
         addOptionalString(builder, "marketType", BinanceJobProperties.get(environment, "market-type"));
+        addOptionalString(builder, "marketTypes", BinanceJobProperties.get(environment, "market-types"));
         addOptionalString(builder, "symbol", BinanceJobProperties.get(environment, "symbol"));
         addOptionalString(builder, "symbols", BinanceJobProperties.get(environment, "symbols"));
+        addOptionalString(builder, "quoteAsset", BinanceJobProperties.get(environment, "quote-asset"));
+        addOptionalString(builder, "quoteAssets", BinanceJobProperties.get(environment, "quote-assets"));
         addOptionalString(builder, "interval", BinanceJobProperties.get(environment, "interval"));
         addOptionalString(builder, "intervals", BinanceJobProperties.get(environment, "intervals"));
         addOptionalString(builder, "periodType", BinanceJobProperties.get(environment, "period-type"));
         addOptionalString(builder, "periodStart", BinanceJobProperties.get(environment, "period-start"));
         addOptionalString(builder, "limit", BinanceJobProperties.get(environment, "limit"));
+        addOptionalString(builder, "maxSymbols", BinanceJobProperties.get(environment, "max-symbols"));
         return builder;
     }
 

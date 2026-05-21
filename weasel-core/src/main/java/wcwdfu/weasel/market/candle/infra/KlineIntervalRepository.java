@@ -8,4 +8,6 @@ import wcwdfu.weasel.market.candle.domain.KlineInterval;
 public interface KlineIntervalRepository extends JpaRepository<KlineInterval, String> {
 
     List<KlineInterval> findByCodeInAndEnabledTrue(Collection<String> codes);
+
+    List<KlineInterval> findByEnabledTrueOrderByDurationMinutesAsc();
 }

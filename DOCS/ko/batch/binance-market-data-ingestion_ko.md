@@ -29,7 +29,7 @@ DISCOVERED -> DOWNLOADED -> IMPORTING -> IMPORTED
 `market_data_file`은 수집 계획이자 작업 큐 역할을 한다. 동일 파일은 `market_symbol_id + data_type + interval_code + period_type + period_start` unique key로 중복 생성하지 않는다.
 
 ## 현재 Job 구조
-Binance kline 수집은 Spring Batch Job 세 개로 분리되어 있다.
+Binance kline 수집은 Spring Batch Job 네 개로 분리되어 있다.
 
 ```text
 discoverMonthlyKlineJob
@@ -63,7 +63,27 @@ discoverAndIngestKlineJob
 .\gradlew.bat :weasel-batch:bootRun --args="--job=discover-monthly --market-type=SPOT --symbols=BTCUSDT,ETHUSDT --intervals=5m,1h"
 ```
 
-현재 `symbols=ALL`, `intervals=ALL`은 아직 지원하지 않는다.
+여러 market type도 지원한다.
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=discover-monthly --market-types=SPOT,USD_M_FUTURES --symbols=BTCUSDT,ETHUSDT --intervals=5m,1h"
+```
+
+`symbols=ALL`은 Binance `exchangeInfo`에서 거래 가능한 심볼을 조회한다. 현재 자동 심볼 조회는 `SPOT`, `USD_M_FUTURES`를 지원하고, `COIN_M_FUTURES`는 아직 지원하지 않는다.
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=discover-monthly --market-types=SPOT,USD_M_FUTURES --symbols=ALL --quote-assets=USDT --intervals=3d"
+```
+
+`quote-assets`를 생략하면 기본값은 `USDT`다.
+
+`intervals=TARGET`은 `kline_interval.enabled=true`인 interval 전체를 의미한다.
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=discover-monthly --market-types=SPOT --symbols=ALL --quote-assets=USDT --intervals=TARGET"
+```
+
+대량 discovery 전에는 `--max-symbols=1` 같은 제한으로 exchangeInfo와 listing 경로를 먼저 검증할 수 있다.
 
 ### ingestPendingKlineJob
 `market_data_file.status = DISCOVERED`인 row를 `limit`만큼 조회해 파일 단위로 처리한다.
@@ -109,6 +129,12 @@ discoverAndIngestKlineJob
 .\gradlew.bat :weasel-batch:bootRun --args="--job=discover-and-ingest --market-type=SPOT --symbols=BTCUSDT --intervals=3d --limit=1"
 ```
 
+자동 심볼 조회와 target interval도 함께 사용할 수 있다.
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=discover-and-ingest --market-types=SPOT --symbols=ALL --quote-assets=USDT --intervals=TARGET --max-symbols=1 --limit=1"
+```
+
 주의: 현재 `ingestPendingKlineStep`은 전체 `DISCOVERED` queue에서 오래된 순서로 가져온다. 다른 pending 파일이 이미 쌓여 있다면 방금 발견한 파일보다 먼저 처리될 수 있다.
 
 ## 패키지 구조
@@ -128,7 +154,7 @@ wcwdfu.weasel.batch.binance.ingestion
   ZIP import, pending queue 처리, CSV parsing, candle upsert, partition 생성
 
 wcwdfu.weasel.batch.binance.infra
-  Binance public data URL 생성, directory listing HTTP client, ZIP downloader
+  Binance public data URL 생성, directory listing HTTP client, ZIP downloader, exchangeInfo client
 ```
 
 ## 저장 정책
@@ -141,13 +167,14 @@ wcwdfu.weasel.batch.binance.infra
 ## 현재 구현 한계
 - `ingestPendingKlineJob`은 현재 `DISCOVERED` 파일만 처리한다.
 - 실패 파일 재시도 전용 job은 아직 없다.
-- `symbols=ALL`, `intervals=ALL`은 아직 없다.
+- `symbols=ALL`은 `SPOT`, `USD_M_FUTURES`만 지원한다. `COIN_M_FUTURES`는 아직 없다.
+- `intervals=TARGET`은 지원한다. Binance 전체 interval을 뜻하는 `intervals=ALL`은 사용하지 않는다.
 - ZIP 내부 CSV row를 Spring Batch row chunk로 streaming 처리하지는 않는다. 현재는 파일 단위 처리 안에서 CSV를 파싱하고 JDBC batch upsert한다.
 - 병렬 worker 중복 방지를 위한 row claim은 아직 없다.
 
 ## 다음 개선
 1. `retryFailedKlineJob` 또는 `ingest-pending --status=FAILED` 형태 결정
 2. `FOR UPDATE SKIP LOCKED` 기반 파일 claim 추가
-3. `symbols=ALL`, `intervals=ALL` discovery 지원
+3. `COIN_M_FUTURES symbols=ALL` 지원
 4. `startMonth`, `endMonth` optional discovery filter 추가
 5. 필요 시 ZIP 내부 CSV row 단위 chunk 처리로 import step 개선

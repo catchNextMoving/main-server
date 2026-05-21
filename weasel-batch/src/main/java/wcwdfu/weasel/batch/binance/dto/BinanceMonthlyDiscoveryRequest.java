@@ -6,22 +6,30 @@ import wcwdfu.weasel.batch.binance.job.BinanceJobProperties;
 import wcwdfu.weasel.market.symbol.domain.MarketType;
 
 public record BinanceMonthlyDiscoveryRequest(
-    MarketType marketType,
+    List<MarketType> marketTypes,
     List<String> symbols,
-    List<String> intervals
+    List<String> quoteAssets,
+    List<String> intervals,
+    Integer maxSymbols
 ) {
 
     public static BinanceMonthlyDiscoveryRequest from(Environment environment) {
         BinanceMonthlyDiscoveryRequest request = new BinanceMonthlyDiscoveryRequest(
-            BinanceJobProperties.getEnum(environment, "market-type", MarketType.class),
+            BinanceJobProperties.getEnumCsv(environment, "market-types", "market-type", MarketType.class),
             BinanceJobProperties.getCsv(environment, "symbols", "symbol", true),
-            BinanceJobProperties.getCsv(environment, "intervals", "interval")
+            BinanceJobProperties.getCsv(environment, "quote-assets", "quote-asset", true, List.of("USDT")),
+            BinanceJobProperties.getCsv(environment, "intervals", "interval"),
+            BinanceJobProperties.getInteger(environment, "max-symbols")
         );
-        if (request.symbols().contains("ALL")) {
-            throw new IllegalArgumentException("symbols=ALL is not supported yet.");
+        if (request.symbols().contains("ALL") && request.symbols().size() > 1) {
+            throw new IllegalArgumentException("symbols=ALL cannot be combined with explicit symbols.");
         }
-        if (request.intervals().stream().anyMatch("ALL"::equalsIgnoreCase)) {
-            throw new IllegalArgumentException("intervals=ALL is not supported yet.");
+        boolean hasTargetIntervals = request.intervals().stream().anyMatch("TARGET"::equalsIgnoreCase);
+        if (hasTargetIntervals && request.intervals().size() > 1) {
+            throw new IllegalArgumentException("intervals=TARGET cannot be combined with explicit intervals.");
+        }
+        if (request.maxSymbols() != null && request.maxSymbols() < 1) {
+            throw new IllegalArgumentException("max-symbols must be greater than zero.");
         }
         return request;
     }
