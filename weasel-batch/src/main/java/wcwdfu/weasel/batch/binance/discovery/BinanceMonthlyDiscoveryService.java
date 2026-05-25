@@ -12,7 +12,7 @@ import wcwdfu.weasel.batch.binance.dto.BinanceSymbolInfo;
 import wcwdfu.weasel.batch.binance.infra.BinanceExchangeInfoClient;
 import wcwdfu.weasel.batch.binance.infra.BinancePublicDataClient;
 import wcwdfu.weasel.batch.binance.ingestion.BinanceMarketSymbolResolver;
-import wcwdfu.weasel.market.candle.domain.KlineInterval;
+import wcwdfu.weasel.batch.binance.job.BinanceJobProperties;
 import wcwdfu.weasel.market.candle.infra.KlineIntervalRepository;
 import wcwdfu.weasel.market.datafile.domain.MarketDataFile;
 import wcwdfu.weasel.market.datafile.domain.MarketDataPeriodType;
@@ -143,9 +143,7 @@ public class BinanceMonthlyDiscoveryService {
 
     private List<String> resolveIntervals(BinanceMonthlyDiscoveryRequest request) {
         if (request.intervals().size() == 1 && "TARGET".equalsIgnoreCase(request.intervals().get(0))) {
-            return intervalRepository.findByEnabledTrueOrderByDurationMinutesAsc().stream()
-                .map(KlineInterval::getCode)
-                .toList();
+            return BinanceJobProperties.TARGET_INTERVALS;
         }
 
         List<String> intervals = new ArrayList<>();

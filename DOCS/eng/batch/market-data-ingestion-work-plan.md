@@ -14,6 +14,7 @@ This document focuses on priority and operation strategy rather than implementat
 - Users should not have to provide a date range every time.
 - Internally, ingestion plans are created at the Binance ZIP file level, monthly or daily.
 - `market_data_file` is used as both the ingestion plan table and the work queue.
+- Monthly `kline_candle` partitions are prepared by a dedicated single-process partition job before multi-process ingestion.
 
 ## Target Intervals
 The initial stored intervals are fixed to:
@@ -29,6 +30,24 @@ The minimum stored minute interval is `5m`. `1m` is not currently a target.
 
 Intervals are managed through the `kline_interval` reference table so more intervals can be added later.
 
+For batch backfill, `intervals=TARGET` currently resolves only to:
+
+```text
+5m, 1h, 1d
+```
+
+Other intervals remain supported by the backend schema, but the ingestion target set is intentionally smaller so derived intervals can be built from base data later.
+
+Derived interval policy:
+
+```text
+5m -> 15m, 30m
+1h -> 2h, 4h, 6h, 8h, 12h
+1d -> 3d, 1w
+```
+
+Derived intervals should be built directly from the stored base interval, not from another derived interval. For example, `30m` should be generated from `5m`, not from `15m`.
+
 ## Storage Policy
 - `kline_candle` is monthly partitioned by `open_time`.
 - Each monthly partition stores all market types, symbols, and intervals together.
@@ -42,6 +61,17 @@ market_symbol_id + interval_code + open_time
 - `market_data_file` references `market_symbol_id` and records ingestion status at ZIP file granularity.
 
 ## Current Implementation State
+### Candle Aggregation
+The first derived-candle job is implemented as `aggregateKlineCandlesJob`, exposed through `--job=aggregate-candles`.
+
+Current supported operation:
+
+```text
+5m -> 15m,30m
+```
+
+The job writes only complete buckets and upserts into `kline_candle`, so reruns are idempotent.
+
 ### Single ZIP Ingestion
 The flow for downloading one specific `market_type + symbol + interval + period_type + period_start` ZIP and upserting it into `kline_candle` is implemented.
 
@@ -73,12 +103,14 @@ The discovery input can also resolve a large target universe:
 
 - `symbols=ALL` resolves currently tradable symbols from Binance `exchangeInfo`.
 - `quote-assets` filters the resolved symbols and defaults to `USDT`.
-- `intervals=TARGET` resolves all rows where `kline_interval.enabled=true`.
+- `intervals=TARGET` resolves the batch target set: `5m,1h,1d`.
 - `max-symbols` can be used as a guard for small verification runs.
 - Automatic `symbols=ALL` currently supports `SPOT` and `USD_M_FUTURES`; `COIN_M_FUTURES` remains a later extension.
 
 ### Pending Ingestion
 The batch reads up to `limit` ingestion plans where `market_data_file.status = DISCOVERED`, then downloads, parses, and upserts each file.
+
+Before multi-process ingestion, run `ensure-candle-partitions` for the required month range. Import workers do not create partitions during file import.
 
 This flow is separated as `ingestPendingKlineJob`, and it is executed from CLI with `--job=ingest-pending`.
 
@@ -89,14 +121,20 @@ Expected execution shape:
 --limit=100
 ```
 
+Pending selection can now be scoped by `market-types`, `symbols`, `quote-assets`, `intervals`, and `statuses`. The default `statuses` value is `DISCOVERED`, and failed files are retried through `--statuses=FAILED` rather than a separate Job.
+
+`ingest-pending` uses `FOR UPDATE SKIP LOCKED` claiming, so multiple processes running the same command claim different `market_data_file` rows. For large ingestion, the default operation shape is to create the queue with `discover-monthly` first, then run multiple `ingest-pending` workers. `limit` is the process-wide processing cap, while `claim-size` is the per-claim batch size.
+
 ## Current Batch Job Structure
-The Binance kline batch is no longer a single tasklet switch. It is split into four real Spring Batch Jobs.
+The Binance kline batch is no longer a single tasklet switch. It is split into six real Spring Batch Jobs.
 
 ```text
 discoverMonthlyKlineJob
 ingestPendingKlineJob
 ingestSingleKlineFileJob
 discoverAndIngestKlineJob
+ensureCandlePartitionsJob
+aggregateKlineCandlesJob
 ```
 
 Each Job is recorded in Spring Batch metadata under its own Job name. Key CLI inputs are also recorded as JobParameters.
@@ -109,12 +147,13 @@ The Binance package in `weasel-batch` is separated by responsibility.
 ```text
 binance.job
 binance.dto
+binance.aggregation
 binance.discovery
 binance.ingestion
 binance.infra
 ```
 
-`dto` contains request/result records. `discovery` creates ingestion plans, `ingestion` imports ZIP files and handles pending files, and `infra` handles Binance public data HTTP access and URL construction.
+`dto` contains request/result records. `aggregation` creates derived candles from stored base candles, `discovery` creates ingestion plans, `ingestion` imports ZIP files and handles pending files, and `infra` handles Binance public data HTTP access and URL construction.
 
 ## WebSocket Position
 WebSocket-based realtime ingestion is not implemented at the current stage.
@@ -139,10 +178,7 @@ An admin page should be added later when failure management and operation freque
 ## Next Work
 Nearest next work:
 
-1. Define failed-file retry flow.
-2. Add file claiming with `FOR UPDATE SKIP LOCKED` for parallel workers.
-3. Add optional `startMonth` and `endMonth` filters.
-4. Decide whether pending ingestion should support scoped selection by market type, symbol, interval, and status.
-5. Add `COIN_M_FUTURES symbols=ALL` support.
-6. Add recent daily correction job.
-7. If needed, move ZIP CSV import to row-level chunk processing.
+1. Add optional `startMonth` and `endMonth` filters.
+2. Add `COIN_M_FUTURES symbols=ALL` support.
+3. Add recent daily correction job.
+4. If needed, move ZIP CSV import to row-level chunk processing.

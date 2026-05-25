@@ -4,6 +4,8 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import wcwdfu.weasel.batch.binance.dto.BinanceKlineIngestionRequest;
 import wcwdfu.weasel.batch.binance.dto.BinanceKlineIngestionResult;
 import wcwdfu.weasel.batch.binance.infra.BinancePublicDataUrlBuilder;
@@ -24,7 +26,6 @@ public class BinanceKlineIngestionService {
     private final BinanceZipDownloader downloader;
     private final BinanceKlineZipParser parser;
     private final BinanceKlineCandleWriter candleWriter;
-    private final KlineCandlePartitionManager partitionManager;
     private final BinanceMarketSymbolResolver marketSymbolResolver;
     private final KlineIntervalRepository intervalRepository;
     private final MarketDataFileRepository dataFileRepository;
@@ -34,7 +35,6 @@ public class BinanceKlineIngestionService {
         BinanceZipDownloader downloader,
         BinanceKlineZipParser parser,
         BinanceKlineCandleWriter candleWriter,
-        KlineCandlePartitionManager partitionManager,
         BinanceMarketSymbolResolver marketSymbolResolver,
         KlineIntervalRepository intervalRepository,
         MarketDataFileRepository dataFileRepository
@@ -43,12 +43,12 @@ public class BinanceKlineIngestionService {
         this.downloader = downloader;
         this.parser = parser;
         this.candleWriter = candleWriter;
-        this.partitionManager = partitionManager;
         this.marketSymbolResolver = marketSymbolResolver;
         this.intervalRepository = intervalRepository;
         this.dataFileRepository = dataFileRepository;
     }
 
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public BinanceKlineIngestionResult ingest(BinanceKlineIngestionRequest request) {
         validateInterval(request.interval());
         MarketSymbol marketSymbol = marketSymbolResolver.findOrCreate(request.marketType(), request.symbol());
@@ -73,6 +73,7 @@ public class BinanceKlineIngestionService {
         return ingest(dataFile);
     }
 
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public BinanceKlineIngestionResult ingest(MarketDataFile dataFile) {
         BinanceKlineIngestionRequest request = BinanceKlineIngestionRequest.from(dataFile);
         validateInterval(request.interval());
@@ -87,7 +88,6 @@ public class BinanceKlineIngestionService {
             dataFile = dataFileRepository.saveAndFlush(dataFile);
 
             List<ParsedKlineCandle> candles = parser.parse(downloadedFile.path());
-            partitionManager.ensureMonthlyPartitions(candles);
             int affectedRows = candleWriter.upsertAll(
                 dataFile.getMarketSymbol().getId(),
                 request.interval(),

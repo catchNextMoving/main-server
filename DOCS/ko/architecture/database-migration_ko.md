@@ -19,4 +19,13 @@ weasel-core/src/main/resources/db/migration
 - 공유 환경에 적용된 migration은 수정하지 않는다.
 
 ## 마켓 데이터 테이블
-마켓과 캔들 테이블은 현재 사용자 도메인 migration 이후의 새 migration으로 추가한다.
+현재 공통 migration:
+
+```text
+V1__create_user_domain_tables.sql
+V2__create_market_data_tables.sql
+```
+
+`V1`은 사용자 계정, 토큰, 본인인증 테이블을 생성한다. `V2`는 market symbol, kline interval, market data file, kline candle 테이블을 생성한다.
+
+이후 스키마 변경은 기존 적용 migration을 수정하지 않고 `V3+` 새 migration으로 추가한다.

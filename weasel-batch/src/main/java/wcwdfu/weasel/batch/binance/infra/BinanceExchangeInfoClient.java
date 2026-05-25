@@ -54,6 +54,9 @@ public class BinanceExchangeInfoClient {
             if (!"TRADING".equals(status)) {
                 continue;
             }
+            if (marketType == MarketType.USD_M_FUTURES && !isPerpetualContract(symbolNode)) {
+                continue;
+            }
             if (symbol.isBlank() || quoteAsset == null || quoteAsset.isBlank()) {
                 continue;
             }
@@ -69,6 +72,10 @@ public class BinanceExchangeInfoClient {
             ));
         }
         return results;
+    }
+
+    private boolean isPerpetualContract(JsonNode symbolNode) {
+        return "PERPETUAL".equals(symbolNode.path("contractType").asText(""));
     }
 
     private JsonNode fetchExchangeInfo(MarketType marketType) {

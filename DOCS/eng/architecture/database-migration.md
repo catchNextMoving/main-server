@@ -19,4 +19,13 @@ Both `weasel-api` and `weasel-batch` depend on `weasel-core`, so the shared migr
 - Do not modify an already-applied migration after it has been used by a shared environment.
 
 ## Market Data Tables
-Market and candle tables should be added as new migrations after the current user-domain migration.
+Current shared migrations:
+
+```text
+V1__create_user_domain_tables.sql
+V2__create_market_data_tables.sql
+```
+
+`V1` creates the user account, credit, and identity verification tables. `V2` creates the market symbol, kline interval, market data file, and kline candle tables.
+
+Future schema changes should be added as new `V3+` migrations instead of editing the existing applied migrations.

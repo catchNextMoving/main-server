@@ -29,13 +29,15 @@ DISCOVERED -> DOWNLOADED -> IMPORTING -> IMPORTED
 `market_data_file` acts as both the discovery result and the ingestion queue. Duplicate file work items are prevented by the unique key on `market_symbol_id + data_type + interval_code + period_type + period_start`.
 
 ## Current Job Structure
-Binance kline ingestion is split into four Spring Batch Jobs.
+Binance kline ingestion is split into six Spring Batch Jobs.
 
 ```text
 discoverMonthlyKlineJob
 ingestPendingKlineJob
 ingestSingleKlineFileJob
 discoverAndIngestKlineJob
+ensureCandlePartitionsJob
+aggregateKlineCandlesJob
 ```
 
 The existing CLI aliases are kept.
@@ -45,6 +47,8 @@ The existing CLI aliases are kept.
 --job=ingest-pending    -> ingestPendingKlineJob
 --job=ingest-one        -> ingestSingleKlineFileJob
 --job=discover-and-ingest -> discoverAndIngestKlineJob
+--job=ensure-candle-partitions -> ensureCandlePartitionsJob
+--job=aggregate-candles -> aggregateKlineCandlesJob
 ```
 
 Each run is recorded in Spring Batch metadata under the actual Job name. Important inputs such as `requestedJob`, `marketType`, `symbol(s)`, `interval(s)`, and `limit` are also stored as JobParameters.
@@ -71,13 +75,15 @@ Multiple market types are also supported.
 
 `symbols=ALL` resolves tradable symbols from Binance `exchangeInfo`. Automatic symbol discovery currently supports `SPOT` and `USD_M_FUTURES`; `COIN_M_FUTURES` is not supported yet.
 
+For `USD_M_FUTURES`, automatic discovery keeps only `contractType=PERPETUAL`. Quarterly delivery contracts such as `BTCUSDT_260626` are intentionally excluded.
+
 ```text
 .\gradlew.bat :weasel-batch:bootRun --args="--job=discover-monthly --market-types=SPOT,USD_M_FUTURES --symbols=ALL --quote-assets=USDT --intervals=3d"
 ```
 
 When `quote-assets` is omitted, the default is `USDT`.
 
-`intervals=TARGET` means every interval where `kline_interval.enabled=true`.
+`intervals=TARGET` is the batch ingestion target set: `5m,1h,1d`. Other chart intervals should be derived from these base intervals by a later aggregation flow.
 
 ```text
 .\gradlew.bat :weasel-batch:bootRun --args="--job=discover-monthly --market-types=SPOT --symbols=ALL --quote-assets=USDT --intervals=TARGET"
@@ -88,15 +94,18 @@ Before large discovery runs, use a guard such as `--max-symbols=1` to verify the
 ### ingestPendingKlineJob
 This job selects up to `limit` rows where `market_data_file.status = DISCOVERED` and processes them one file at a time.
 
+Before running this job for a date range, prepare the required monthly `kline_candle` partitions with `ensureCandlePartitionsJob`. Ingestion does not create partitions while importing files, so multi-process workers do not compete on partition DDL.
+
+When `statuses` is omitted, the default is `DISCOVERED`. Existing executions therefore keep processing normal pending files.
+
 Single-file flow:
 
 ```text
 1. Download ZIP
 2. Mark market_data_file as DOWNLOADED
 3. Parse CSV
-4. Create required monthly kline_candle partitions
-5. Upsert candles with JDBC batch
-6. Mark as IMPORTED on success or FAILED on error
+4. Upsert candles with JDBC batch
+5. Mark as IMPORTED on success or FAILED on error
 ```
 
 Example:
@@ -105,7 +114,53 @@ Example:
 .\gradlew.bat :weasel-batch:bootRun --args="--job=ingest-pending --limit=100"
 ```
 
-The initial implementation assumes a single worker. Parallel workers should be added later using a `FOR UPDATE SKIP LOCKED` claim flow.
+The queue selection can be scoped by market type, symbol, quote asset, interval, and status.
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=ingest-pending --market-types=SPOT --symbols=BTCUSDT --intervals=3d --statuses=DISCOVERED --limit=10"
+```
+
+Failed files are retried through the same Job by selecting `statuses=FAILED`; no separate retry Job is needed.
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=ingest-pending --market-types=SPOT --symbols=BTCUSDT --intervals=3d --statuses=FAILED --limit=10"
+```
+
+In pending ingestion, `symbols=ALL` means no symbol filter. Use `market-types`, `quote-assets`, `intervals`, and `statuses` to scope that run.
+
+`ingestPendingKlineJob` uses `FOR UPDATE SKIP LOCKED` claiming. When the same command runs in multiple processes, each process skips rows locked by others and claims different work items.
+
+`limit` is the maximum file count for the whole process run, and `claim-size` is the number of files claimed at once. The default `claim-size` is `min(limit, 500)`. Even when `limit` is large, workers repeatedly claim smaller batches so multiple processes can share the queue.
+
+Example:
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=ingest-pending --market-types=SPOT --quote-assets=USDT --intervals=TARGET --statuses=DISCOVERED --limit=5000 --claim-size=500"
+```
+
+For large ingestion, first create the queue with `discover-monthly`, then run the `ingest-pending` command above from multiple terminals or server processes.
+
+### ensureCandlePartitionsJob
+This job prepares monthly `kline_candle` partitions for an inclusive month range. It is intended to run once in a single process before large multi-process ingestion.
+
+Example:
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=ensure-candle-partitions --start-month=2017-01 --end-month=2026-05"
+```
+
+After this job succeeds, ingestion workers can insert candles for that period without running `CREATE TABLE ... PARTITION OF ...` during import.
+
+### aggregateKlineCandlesJob
+This job creates derived candles from already stored base candles. The first supported use case is minute aggregation from `5m` into `15m` and `30m`.
+
+Example:
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=aggregate-candles --market-types=SPOT --quote-assets=USDT --source-interval=5m --target-intervals=15m,30m --start-month=2017-01 --end-month=2026-05"
+```
+
+Aggregation is idempotent through the `kline_candle` primary key. It only writes complete target buckets. For example, a `15m` candle is created only when all three source `5m` candles exist, and a `30m` candle is created only when all six source `5m` candles exist.
 
 ### ingestSingleKlineFileJob
 This job imports one specific ZIP file. It is intended for debugging, verification, and manual recovery.
@@ -135,7 +190,7 @@ Automatic symbol discovery and target intervals can be used together.
 .\gradlew.bat :weasel-batch:bootRun --args="--job=discover-and-ingest --market-types=SPOT --symbols=ALL --quote-assets=USDT --intervals=TARGET --max-symbols=1 --limit=1"
 ```
 
-Note: `ingestPendingKlineStep` currently reads the global `DISCOVERED` queue oldest-first. If other pending files already exist, they may be processed before the files discovered in the same run.
+Note: `ingestPendingKlineStep` reads oldest-first inside the selected filters. Without filters, the whole `DISCOVERED` queue is selected, so older pending files from other targets may be processed first.
 
 ## Package Structure
 Binance batch code in `weasel-batch` is separated by responsibility.
@@ -144,6 +199,9 @@ Binance batch code in `weasel-batch` is separated by responsibility.
 wcwdfu.weasel.batch.binance.job
   Spring Batch Job/Step configuration, runner, CLI property helper
 
+wcwdfu.weasel.batch.binance.aggregation
+  Derived candle aggregation from stored base intervals
+
 wcwdfu.weasel.batch.binance.dto
   Job request/result records and discovery result records
 
@@ -151,7 +209,7 @@ wcwdfu.weasel.batch.binance.discovery
   Binance monthly ZIP discovery logic
 
 wcwdfu.weasel.batch.binance.ingestion
-  ZIP import, pending queue processing, CSV parsing, candle upsert, partition creation
+  ZIP import, pending queue processing, CSV parsing, candle upsert, partition preparation
 
 wcwdfu.weasel.batch.binance.infra
   Binance public data URL builder, directory listing HTTP client, ZIP downloader, exchangeInfo client
@@ -161,20 +219,20 @@ wcwdfu.weasel.batch.binance.infra
 - Avoid per-row JPA writes for historical candle ingestion. Use JDBC batch upsert.
 - `kline_candle` is idempotent through the primary key on `market_symbol_id + interval_code + open_time`.
 - `kline_candle` is a monthly range partitioned table by `open_time`.
-- Required monthly partitions are created before batch insert.
+- Required monthly partitions are prepared by `ensureCandlePartitionsJob` before ingestion workers run.
+- Derived intervals are generated from base intervals by `aggregateKlineCandlesJob`; derived intervals should not be used as the source for another derived interval when base data is available.
 - Downloaded ZIP bytes are not stored in the database. The database stores source URL, storage path, checksum, status, and row counts.
 
 ## Current Limits
-- `ingestPendingKlineJob` currently processes only `DISCOVERED` files.
-- There is no dedicated failed-file retry job yet.
+- `ingestPendingKlineJob` can select file statuses through `statuses`. The default is `DISCOVERED`.
+- Failed-file retry is handled through `--statuses=FAILED` rather than a separate Job.
 - `symbols=ALL` supports only `SPOT` and `USD_M_FUTURES`. `COIN_M_FUTURES` is not implemented yet.
-- `intervals=TARGET` is supported. `intervals=ALL` is intentionally not used because the batch should ingest only target storage intervals.
+- `intervals=TARGET` is supported and resolves to `5m,1h,1d` for batch ingestion. `intervals=ALL` is intentionally not used because the batch should ingest only target storage intervals.
 - ZIP CSV rows are not streamed through a Spring Batch row chunk step yet. The current implementation parses the file inside file-level processing and writes candles with JDBC batch.
-- Parallel worker duplicate prevention has not been implemented yet.
+- Parallel workers avoid duplicate work through DB claiming, but the batch does not use an internal thread pool yet.
+- `aggregateKlineCandlesJob` currently covers fixed-duration interval aggregation such as `5m -> 15m,30m`. Daily-to-weekly boundary policy should be handled separately when implementing `1d -> 3d,1w`.
 
 ## Next Improvements
-1. Decide between `retryFailedKlineJob` and `ingest-pending --status=FAILED`.
-2. Add file claiming with `FOR UPDATE SKIP LOCKED`.
-3. Add `COIN_M_FUTURES symbols=ALL` support.
-4. Add optional `startMonth` and `endMonth` discovery filters.
-5. If needed, move ZIP CSV import to row-level chunk processing.
+1. Add `COIN_M_FUTURES symbols=ALL` support.
+2. Add optional `startMonth` and `endMonth` discovery filters.
+3. If needed, move ZIP CSV import to row-level chunk processing.

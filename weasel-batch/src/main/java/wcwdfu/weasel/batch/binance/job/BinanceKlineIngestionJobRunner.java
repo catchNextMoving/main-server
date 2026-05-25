@@ -18,6 +18,8 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner {
     private final Job ingestPendingKlineJob;
     private final Job ingestSingleKlineFileJob;
     private final Job discoverAndIngestKlineJob;
+    private final Job ensureCandlePartitionsJob;
+    private final Job aggregateKlineCandlesJob;
     private final Environment environment;
 
     public BinanceKlineIngestionJobRunner(
@@ -26,6 +28,8 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner {
         @Qualifier("ingestPendingKlineJob") Job ingestPendingKlineJob,
         @Qualifier("ingestSingleKlineFileJob") Job ingestSingleKlineFileJob,
         @Qualifier("discoverAndIngestKlineJob") Job discoverAndIngestKlineJob,
+        @Qualifier("ensureCandlePartitionsJob") Job ensureCandlePartitionsJob,
+        @Qualifier("aggregateKlineCandlesJob") Job aggregateKlineCandlesJob,
         Environment environment
     ) {
         this.jobOperator = jobOperator;
@@ -33,6 +37,8 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner {
         this.ingestPendingKlineJob = ingestPendingKlineJob;
         this.ingestSingleKlineFileJob = ingestSingleKlineFileJob;
         this.discoverAndIngestKlineJob = discoverAndIngestKlineJob;
+        this.ensureCandlePartitionsJob = ensureCandlePartitionsJob;
+        this.aggregateKlineCandlesJob = aggregateKlineCandlesJob;
         this.environment = environment;
     }
 
@@ -69,6 +75,10 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner {
                 ingestSingleKlineFileJob;
             case "discover-and-ingest", BinanceKlineIngestionJobConfig.DISCOVER_AND_INGEST_JOB_NAME ->
                 discoverAndIngestKlineJob;
+            case "ensure-candle-partitions", BinanceKlineIngestionJobConfig.ENSURE_CANDLE_PARTITIONS_JOB_NAME ->
+                ensureCandlePartitionsJob;
+            case "aggregate-candles", BinanceKlineIngestionJobConfig.AGGREGATE_CANDLES_JOB_NAME ->
+                aggregateKlineCandlesJob;
             default -> throw new IllegalArgumentException("Unsupported Binance ingestion job: " + requestedJob);
         };
     }
@@ -85,7 +95,15 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner {
         addOptionalString(builder, "periodType", BinanceJobProperties.get(environment, "period-type"));
         addOptionalString(builder, "periodStart", BinanceJobProperties.get(environment, "period-start"));
         addOptionalString(builder, "limit", BinanceJobProperties.get(environment, "limit"));
+        addOptionalString(builder, "claimSize", BinanceJobProperties.get(environment, "claim-size"));
         addOptionalString(builder, "maxSymbols", BinanceJobProperties.get(environment, "max-symbols"));
+        addOptionalString(builder, "status", BinanceJobProperties.get(environment, "status"));
+        addOptionalString(builder, "statuses", BinanceJobProperties.get(environment, "statuses"));
+        addOptionalString(builder, "startMonth", BinanceJobProperties.get(environment, "start-month"));
+        addOptionalString(builder, "endMonth", BinanceJobProperties.get(environment, "end-month"));
+        addOptionalString(builder, "sourceInterval", BinanceJobProperties.get(environment, "source-interval"));
+        addOptionalString(builder, "targetInterval", BinanceJobProperties.get(environment, "target-interval"));
+        addOptionalString(builder, "targetIntervals", BinanceJobProperties.get(environment, "target-intervals"));
         return builder;
     }
 

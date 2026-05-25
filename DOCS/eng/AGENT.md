@@ -40,11 +40,17 @@ Service identity: "Historical Crypto Chart Similarity Search"
 
 ## 3) Current Status (Update Regularly)
 - Done:
-  - (e.g., initial project setup)
+  - Backend multi-module structure: `weasel-api`, `weasel-batch`, `weasel-core`.
+  - Google OAuth session login and `/api/v1/auth/me` / `/api/v1/auth/logout`.
+  - User account, credit wallet/ledger, and Korean PortOne identity verification foundations.
+  - Market data schema, Binance historical candle ingestion foundation, and market read APIs.
 - In progress:
-  - (e.g., authentication API implementation)
+  - Binance batch operation hardening and derived candle aggregation expansion.
+  - Frontend chart integration with backend market data APIs.
 - Blocked / Pending:
-  - (e.g., DB migration strategy decision needed)
+  - Real PortOne verification is pending business registration and channel contracting.
+  - Full test execution depends on local PostgreSQL connection information and DB state.
+  - Analysis-server integration and chart similarity search APIs are not implemented yet.
 
 ## 4) Development Rules
 - Prefer existing code style and patterns.

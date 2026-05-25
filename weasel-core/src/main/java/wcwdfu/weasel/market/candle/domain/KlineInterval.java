@@ -41,6 +41,10 @@ public class KlineInterval {
         return code;
     }
 
+    public int getDurationMinutes() {
+        return durationMinutes;
+    }
+
     public boolean isEnabled() {
         return enabled;
     }

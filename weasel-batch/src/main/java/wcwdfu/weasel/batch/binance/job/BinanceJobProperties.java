@@ -6,6 +6,8 @@ import org.springframework.core.env.Environment;
 
 public final class BinanceJobProperties {
 
+    public static final List<String> TARGET_INTERVALS = List.of("5m", "1h", "1d");
+
     private BinanceJobProperties() {
     }
 
@@ -72,6 +74,22 @@ public final class BinanceJobProperties {
         return getCsv(environment, pluralKey, singularKey, uppercase, null);
     }
 
+    public static List<String> getOptionalCsv(
+        Environment environment,
+        String pluralKey,
+        String singularKey,
+        boolean uppercase
+    ) {
+        String value = get(environment, pluralKey);
+        if (value == null || value.isBlank()) {
+            value = get(environment, singularKey);
+        }
+        if (value == null || value.isBlank()) {
+            return List.of();
+        }
+        return splitCsv(value, uppercase);
+    }
+
     public static List<String> getCsv(
         Environment environment,
         String pluralKey,
@@ -89,6 +107,10 @@ public final class BinanceJobProperties {
             }
             throw new IllegalArgumentException("Missing required property: " + pluralKey);
         }
+        return splitCsv(value, uppercase);
+    }
+
+    private static List<String> splitCsv(String value, boolean uppercase) {
         return Arrays.stream(value.split(","))
             .map(String::trim)
             .filter(item -> !item.isBlank())

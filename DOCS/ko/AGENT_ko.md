@@ -26,6 +26,7 @@ Spring Boot batch 서버는 Binance 과거 시장 데이터 수집과 오프라�
 공통 core 모듈은 공통 도메인 모델, 영속성 모델, repository, 공유 Flyway migration을 담는다.
 
 Python 서버는 차트 이미지 분석, 패턴 추출, 데이터 분석, 유사도 계산을 담당한다.
+필요에 따라 OpenCV, NumPy, PyTorch 같은 라이브러리를 사용할 수 있다.
 
 프론트엔드는 React + TypeScript + Vite 기반이며, 차트 업로드, 검색 요청, 결과 시각화, 상호작용 UI를 담당한다.
 
@@ -39,10 +40,16 @@ Python 서버는 차트 이미지 분석, 패턴 추출, 데이터 분석, 유�
 ## 3) 현재 상태
 - 완료:
   - 백엔드 멀티모듈 구조 도입: `weasel-api`, `weasel-batch`, `weasel-core`
+  - Google OAuth 세션 로그인과 `/api/v1/auth/me` / `/api/v1/auth/logout`
+  - 사용자 계정, 토큰 지갑/원장, 한국 PortOne 본인인증 기반 구조
+  - 마켓 데이터 스키마, Binance 과거 캔들 수집 기반, 마켓 조회 API
 - 진행 중:
-  - Binance 과거 차트 데이터 수집 스키마와 batch job 설계
+  - Binance 배치 운영 안정화와 파생 캔들 집계 확장
+  - 프론트 차트 화면과 백엔드 마켓 데이터 API 연동
 - 보류 / 대기:
-  - 테스트 DB 전략 정리
+  - PortOne 실제 본인인증 검증은 사업자 등록 및 채널 계약 전까지 보류
+  - 전체 테스트 실행은 로컬 PostgreSQL 연결 정보와 DB 상태에 의존
+  - 분석 서버 연동과 차트 유사도 검색 API는 아직 미구현
 
 ## 4) 개발 규칙
 - 기존 코드 스타일과 패턴을 우선한다.
