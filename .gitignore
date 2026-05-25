@@ -40,4 +40,4 @@ out/
 .env
 
 # Local uploaded chat attachments
-storage/
+/storage/
