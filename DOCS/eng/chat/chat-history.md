@@ -1,0 +1,165 @@
+# Chat History and Image Attachments
+
+## Purpose
+The chart analysis workspace behaves like a ChatGPT-style conversation UI.
+
+- The left sidebar shows the user's previous analysis sessions ordered by recency.
+- The main area shows the selected session's message timeline.
+- A user can send text and chart images together.
+- When the user leaves and returns later, sessions, messages, and attachments must be restorable.
+
+## Storage Model
+
+```text
+chat_thread
+```
+
+Represents one conversation session. This maps to one row in the left history list.
+
+Key fields:
+
+```text
+id
+user_id
+title
+status
+message_count
+last_message_preview
+last_message_at
+created_at
+updated_at
+```
+
+```text
+chat_message
+```
+
+Represents one message inside a thread. It can store user, assistant, system, and tool messages.
+
+Key fields:
+
+```text
+id
+thread_id
+user_id
+role
+content
+content_json
+created_at
+```
+
+```text
+chat_attachment
+```
+
+Stores image attachment metadata linked to a message. Image bytes are not stored in PostgreSQL.
+
+Key fields:
+
+```text
+id
+message_id
+type
+storage_provider
+storage_key
+original_filename
+mime_type
+file_size_bytes
+width
+height
+sha256
+metadata_json
+created_at
+```
+
+## Attachment Storage Policy
+- Local development stores image files on the local filesystem.
+- Production can switch to S3 or an S3-compatible object storage implementation through `ChatAttachmentStorage`.
+- The database stores only metadata such as `storage_provider`, `storage_key`, file size, image size, and sha256.
+- The frontend should use `contentUrl` and does not need to know the underlying storage provider.
+
+## Send Flow
+Images are not uploaded separately before message submission.
+
+When the user clicks send, text and image files are sent together as one `multipart/form-data` request.
+
+Create a new thread:
+
+```text
+POST /api/v1/chat/threads
+Content-Type: multipart/form-data
+```
+
+Fields:
+
+```text
+title optional
+content optional
+contentJson optional JSON string
+images optional file[]
+```
+
+Append a message to an existing thread:
+
+```text
+POST /api/v1/chat/threads/{threadId}/messages
+Content-Type: multipart/form-data
+```
+
+Fields:
+
+```text
+content optional
+contentJson optional JSON string
+images optional file[]
+```
+
+The request is rejected when both `content` and `images` are empty.
+
+## Read Flow
+Left thread list:
+
+```text
+GET /api/v1/chat/threads?beforeLastMessageAt={epochSeconds}&beforeThreadId={id}&limit={limit}
+```
+
+Ordering:
+
+```text
+last_message_at desc, id desc
+```
+
+Main message timeline:
+
+```text
+GET /api/v1/chat/threads/{threadId}/messages?beforeMessageId={messageId}&limit={limit}
+```
+
+The database query fetches newest messages first, but the API response returns them in ascending order for timeline rendering.
+
+Attachment image content:
+
+```text
+GET /api/v1/chat/attachments/{attachmentId}/content
+```
+
+## Frontend and Backend Responsibilities
+Frontend:
+
+- Disable the send button while selected images are still being prepared.
+- Manage image preview and selected file state.
+- Prevent duplicate sends while a request is in flight.
+- Send text and image files together as `multipart/form-data`.
+
+Backend:
+
+- Validate that submitted files are images.
+- Do not create a message if image storage fails.
+- Store the message and attachment metadata in the same database transaction.
+- If database persistence fails after file storage, delete stored files on a best-effort basis.
+- Only allow users to access their own threads, messages, and attachments.
+
+## Next Integration Work
+- Add `chart_search_request` and link it to `thread_id`, `user_message_id`, and `assistant_message_id`.
+- Store analysis results as `ASSISTANT` role messages.
+- Add `S3ChatAttachmentStorage` when production object storage is chosen.

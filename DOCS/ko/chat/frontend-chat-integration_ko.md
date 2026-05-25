@@ -1,0 +1,204 @@
+# 프론트 채팅 연동
+
+## 모델
+```text
+chat_thread      -> 작업실 대화 1개
+chat_message     -> 타임라인 메시지 1개
+chat_attachment  -> 첨부 이미지
+USER             -> 사용자 메시지
+ASSISTANT        -> 백엔드/검색 응답 메시지
+```
+
+이미지 검색 결과는 같은 thread 안의 `ASSISTANT` 메시지에서 렌더링한다.
+
+## 첫 메시지 전송
+```text
+POST /api/v1/chat/threads
+Content-Type: multipart/form-data
+```
+
+필드:
+
+```text
+title       optional string
+content     optional string
+contentJson required JSON string for search
+images      required file[] for search
+```
+
+## 기존 thread 메시지 전송
+```text
+POST /api/v1/chat/threads/{threadId}/messages
+Content-Type: multipart/form-data
+```
+
+필드:
+
+```text
+content     optional string
+contentJson required JSON string for search
+images      required file[] for search
+```
+
+검색 요청은 이미지가 필수다. `content`는 optional이다.
+
+## 검색 contentJson
+```json
+{
+  "resultLimit": 20,
+  "searchPreferences": {
+    "timeframeMode": "EXACT_TIMEFRAME",
+    "symbolMode": "ANY_SYMBOL",
+    "assetScope": "ANY_ASSET_CLASS",
+    "instrumentTypeScope": "ANY"
+  }
+}
+```
+
+허용값:
+
+```text
+resultLimit: 10 | 20 | 30
+timeframeMode: ANY_TIMEFRAME | EXACT_TIMEFRAME | SAME_TIME_UNIT
+symbolMode: ANY_SYMBOL | SAME_SYMBOL_ONLY
+assetScope: SAME_ASSET_CLASS | ANY_ASSET_CLASS
+instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
+```
+
+`resultLimit: null`은 보내지 않는다. 기본값은 `20`을 보낸다.
+
+## thread 목록 조회
+```text
+GET /api/v1/chat/threads?limit=20
+```
+
+응답 순서 그대로 렌더링한다.
+
+## thread 삭제
+```text
+DELETE /api/v1/chat/threads/{threadId}
+```
+
+응답:
+
+```text
+204 No Content
+```
+
+삭제는 soft delete다. 삭제된 thread는 좌측 목록에서 사라지고 일반 chat API로 조회되지 않는다.
+
+## 메시지 조회
+```text
+GET /api/v1/chat/threads/{threadId}/messages?limit=50
+```
+
+메시지는 시간 오름차순으로 반환된다. 이미지는 `attachments[].contentUrl`을 사용한다.
+
+## 검색 이벤트 구독
+```text
+GET /api/v1/chart-search/stream?threadId={threadId}
+Accept: text/event-stream
+```
+
+이벤트 이름:
+
+```text
+chart-search
+```
+
+이벤트 데이터:
+
+```json
+{
+  "requestId": 100,
+  "threadId": 10,
+  "userMessageId": 101,
+  "assistantMessageId": 102,
+  "status": "SUCCEEDED",
+  "assistantContentJson": {},
+  "completedAt": 1770000012
+}
+```
+
+SSE를 메인 업데이트 경로로 사용한다. `assistantMessageId`로 기존 assistant 메시지를 갱신한다.
+
+## 검색 상태 polling
+```text
+GET /api/v1/chart-search/requests/{requestId}
+```
+
+SSE 재연결 실패 또는 새로고침 이후 상태 복구용 fallback으로 사용한다.
+
+## Assistant 상태
+검색 중:
+
+```json
+{
+  "status": "RUNNING",
+  "message": "Searching similar historical chart windows.",
+  "requestedResultLimit": 20,
+  "requestedResultOffset": 0,
+  "resultSet": null
+}
+```
+
+검색 완료:
+
+```json
+{
+  "status": "SUCCEEDED",
+  "message": "Found 20 similar historical chart windows.",
+  "requestedResultLimit": 20,
+  "requestedResultOffset": 0,
+  "resultSet": {
+    "resultCount": 20,
+    "chartPreviewLimit": 4,
+    "results": [],
+    "summary": {}
+  }
+}
+```
+
+실패:
+
+```json
+{
+  "status": "FAILED",
+  "message": "Search failed.",
+  "errorCode": "SEARCH_FAILED",
+  "errorMessage": "..."
+}
+```
+
+## 프론트 규칙
+```text
+이미지 첨부 완료 후 전송 가능
+요청 중 중복 전송 방지
+POST 성공 후 메시지 재조회 또는 업데이트 구독
+RUNNING은 로딩으로 렌더링
+SUCCEEDED는 contentJson.resultSet 렌더링
+FAILED는 실패 메시지 렌더링
+```
+
+## 현재 백엔드 상태
+구현됨:
+
+```text
+USER 메시지 저장
+이미지 첨부 저장
+thread soft delete
+chart_search_request 생성
+ASSISTANT RUNNING 메시지 저장
+백그라운드 mock 검색 job
+polling 상태 조회 API
+SSE stream API
+ASSISTANT를 SUCCEEDED/FAILED로 업데이트
+```
+
+미구현:
+
+```text
+분석 서버 호출
+이미지 feature 추출
+실제 유사도 결과 채우기
+```

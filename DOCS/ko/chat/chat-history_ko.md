@@ -1,0 +1,165 @@
+# 채팅 이력과 첨부 이미지
+
+## 목적
+차트 분석 화면은 ChatGPT처럼 동작한다.
+
+- 좌측에는 사용자의 과거 분석 세션 목록을 최신순으로 표시한다.
+- 우측에는 선택한 세션의 메시지 타임라인을 표시한다.
+- 사용자는 텍스트와 차트 이미지를 함께 전송할 수 있다.
+- 사용자가 다른 페이지로 이동했다가 돌아와도 세션, 메시지, 첨부 이미지를 다시 조회할 수 있어야 한다.
+
+## 저장 모델
+
+```text
+chat_thread
+```
+
+대화 세션 하나를 의미한다. 좌측 검색 이력 목록의 한 칸에 해당한다.
+
+주요 필드:
+
+```text
+id
+user_id
+title
+status
+message_count
+last_message_preview
+last_message_at
+created_at
+updated_at
+```
+
+```text
+chat_message
+```
+
+세션 안의 메시지 하나를 의미한다. 사용자 메시지, assistant 응답, system/tool 메시지를 모두 담을 수 있다.
+
+주요 필드:
+
+```text
+id
+thread_id
+user_id
+role
+content
+content_json
+created_at
+```
+
+```text
+chat_attachment
+```
+
+메시지에 연결된 첨부 이미지 메타데이터다. 이미지 바이너리는 DB에 저장하지 않는다.
+
+주요 필드:
+
+```text
+id
+message_id
+type
+storage_provider
+storage_key
+original_filename
+mime_type
+file_size_bytes
+width
+height
+sha256
+metadata_json
+created_at
+```
+
+## 첨부 저장 정책
+- 로컬 개발 환경은 로컬 파일 시스템에 이미지를 저장한다.
+- 운영 환경은 S3 또는 S3-compatible object storage 구현체로 교체할 수 있게 `ChatAttachmentStorage` 인터페이스를 사용한다.
+- DB에는 `storage_provider`, `storage_key`, 파일 크기, 이미지 크기, sha256 같은 메타데이터만 저장한다.
+- 프론트는 저장소 종류를 직접 알 필요 없이 `contentUrl`을 사용해 이미지를 조회한다.
+
+## 전송 흐름
+이미지는 텍스트와 별도로 먼저 업로드하지 않는다.
+
+사용자가 보내기를 누르면 텍스트와 이미지 파일을 같은 `multipart/form-data` 요청으로 전송한다.
+
+새 세션:
+
+```text
+POST /api/v1/chat/threads
+Content-Type: multipart/form-data
+```
+
+필드:
+
+```text
+title optional
+content optional
+contentJson optional JSON string
+images optional file[]
+```
+
+기존 세션에 메시지 추가:
+
+```text
+POST /api/v1/chat/threads/{threadId}/messages
+Content-Type: multipart/form-data
+```
+
+필드:
+
+```text
+content optional
+contentJson optional JSON string
+images optional file[]
+```
+
+`content`와 `images`가 모두 비어 있으면 요청은 거절한다.
+
+## 조회 흐름
+좌측 세션 목록:
+
+```text
+GET /api/v1/chat/threads?beforeLastMessageAt={epochSeconds}&beforeThreadId={id}&limit={limit}
+```
+
+정렬:
+
+```text
+last_message_at desc, id desc
+```
+
+우측 메시지 타임라인:
+
+```text
+GET /api/v1/chat/threads/{threadId}/messages?beforeMessageId={messageId}&limit={limit}
+```
+
+DB 조회는 최신 메시지부터 가져오지만, 응답은 화면 렌더링이 쉽도록 시간 오름차순으로 반환한다.
+
+첨부 이미지 조회:
+
+```text
+GET /api/v1/chat/attachments/{attachmentId}/content
+```
+
+## 프론트와 백엔드 책임
+프론트 책임:
+
+- 이미지 첨부 처리 중에는 보내기 버튼을 비활성화한다.
+- 이미지 preview 생성과 파일 선택 상태를 관리한다.
+- 전송 중 중복 클릭을 막는다.
+- `multipart/form-data`로 텍스트와 이미지 파일을 함께 보낸다.
+
+백엔드 책임:
+
+- 전송된 파일이 실제 이미지인지 검증한다.
+- 이미지 저장 실패 시 메시지를 생성하지 않는다.
+- 메시지와 첨부 메타데이터를 같은 DB transaction 안에서 저장한다.
+- DB 저장 실패 시 이미 저장된 파일은 best-effort로 삭제한다.
+- 사용자는 자기 소유 thread/message/attachment만 조회할 수 있다.
+
+## 다음 연결 작업
+- 분석 요청은 이후 `chart_search_request`를 만들어 `thread_id`, `user_message_id`, `assistant_message_id`와 연결한다.
+- 분석 결과는 `ASSISTANT` role 메시지로 저장한다.
+- 운영 storage가 확정되면 `S3ChatAttachmentStorage` 구현체를 추가한다.

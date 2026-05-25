@@ -1,0 +1,327 @@
+package wcwdfu.weasel.search.domain;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
+import jakarta.persistence.Table;
+import java.time.Instant;
+import java.util.Map;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+import wcwdfu.weasel.chat.domain.ChatAttachment;
+import wcwdfu.weasel.chat.domain.ChatMessage;
+import wcwdfu.weasel.chat.domain.ChatThread;
+import wcwdfu.weasel.market.candle.domain.KlineInterval;
+import wcwdfu.weasel.user.account.domain.UserAccount;
+
+@Entity
+@Table(name = "chart_search_request")
+public class ChartSearchRequest {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "user_id", nullable = false)
+    private UserAccount userAccount;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "thread_id", nullable = false)
+    private ChatThread thread;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "user_message_id", nullable = false)
+    private ChatMessage userMessage;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "image_attachment_id", nullable = false)
+    private ChatAttachment imageAttachment;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "assistant_message_id")
+    private ChatMessage assistantMessage;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 30)
+    private ChartSearchRequestStatus status;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "search_mode", nullable = false, length = 30)
+    private ChartSearchMode searchMode;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "market_scope", length = 30)
+    private ChartSearchMarketScope marketScope;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "asset_scope", nullable = false, length = 30)
+    private ChartSearchAssetScope assetScope;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "instrument_type_scope", nullable = false, length = 30)
+    private ChartSearchInstrumentTypeScope instrumentTypeScope;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "timeframe_mode", nullable = false, length = 30)
+    private ChartSearchTimeframeMode timeframeMode;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "timeframe_code")
+    private KlineInterval timeframe;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "symbol_mode", nullable = false, length = 30)
+    private ChartSearchSymbolMode symbolMode;
+
+    @Column(name = "symbol_text", length = 40)
+    private String symbolText;
+
+    @Column(name = "prompt_text", columnDefinition = "text")
+    private String promptText;
+
+    @Column(name = "result_limit", nullable = false)
+    private int resultLimit;
+
+    @Column(name = "result_offset", nullable = false)
+    private int resultOffset;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "search_settings_json", columnDefinition = "jsonb")
+    private Map<String, Object> searchSettingsJson;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "detected_metadata_json", columnDefinition = "jsonb")
+    private Map<String, Object> detectedMetadataJson;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "interpreted_intent_json", columnDefinition = "jsonb")
+    private Map<String, Object> interpretedIntentJson;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "query_feature_json", columnDefinition = "jsonb")
+    private Map<String, Object> queryFeatureJson;
+
+    @Column(name = "error_code", length = 80)
+    private String errorCode;
+
+    @Column(name = "error_message", columnDefinition = "text")
+    private String errorMessage;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
+
+    @Column(name = "completed_at")
+    private Instant completedAt;
+
+    protected ChartSearchRequest() {
+    }
+
+    public ChartSearchRequest(
+        UserAccount userAccount,
+        ChatThread thread,
+        ChatMessage userMessage,
+        ChatAttachment imageAttachment,
+        ChartSearchMode searchMode,
+        ChartSearchMarketScope marketScope,
+        ChartSearchAssetScope assetScope,
+        ChartSearchInstrumentTypeScope instrumentTypeScope,
+        ChartSearchTimeframeMode timeframeMode,
+        KlineInterval timeframe,
+        ChartSearchSymbolMode symbolMode,
+        String symbolText,
+        String promptText,
+        int resultLimit,
+        int resultOffset,
+        Map<String, Object> searchSettingsJson
+    ) {
+        this.userAccount = userAccount;
+        this.thread = thread;
+        this.userMessage = userMessage;
+        this.imageAttachment = imageAttachment;
+        this.status = ChartSearchRequestStatus.PENDING;
+        this.searchMode = searchMode;
+        this.marketScope = marketScope;
+        this.assetScope = assetScope;
+        this.instrumentTypeScope = instrumentTypeScope;
+        this.timeframeMode = timeframeMode;
+        this.timeframe = timeframe;
+        this.symbolMode = symbolMode;
+        this.symbolText = symbolText;
+        this.promptText = promptText;
+        this.resultLimit = resultLimit;
+        this.resultOffset = resultOffset;
+        this.searchSettingsJson = searchSettingsJson;
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public UserAccount getUserAccount() {
+        return userAccount;
+    }
+
+    public ChatThread getThread() {
+        return thread;
+    }
+
+    public ChatMessage getUserMessage() {
+        return userMessage;
+    }
+
+    public ChatAttachment getImageAttachment() {
+        return imageAttachment;
+    }
+
+    public ChatMessage getAssistantMessage() {
+        return assistantMessage;
+    }
+
+    public ChartSearchRequestStatus getStatus() {
+        return status;
+    }
+
+    public ChartSearchMode getSearchMode() {
+        return searchMode;
+    }
+
+    public ChartSearchMarketScope getMarketScope() {
+        return marketScope;
+    }
+
+    public ChartSearchAssetScope getAssetScope() {
+        return assetScope;
+    }
+
+    public ChartSearchInstrumentTypeScope getInstrumentTypeScope() {
+        return instrumentTypeScope;
+    }
+
+    public ChartSearchTimeframeMode getTimeframeMode() {
+        return timeframeMode;
+    }
+
+    public KlineInterval getTimeframe() {
+        return timeframe;
+    }
+
+    public ChartSearchSymbolMode getSymbolMode() {
+        return symbolMode;
+    }
+
+    public String getSymbolText() {
+        return symbolText;
+    }
+
+    public String getPromptText() {
+        return promptText;
+    }
+
+    public int getResultLimit() {
+        return resultLimit;
+    }
+
+    public int getResultOffset() {
+        return resultOffset;
+    }
+
+    public Map<String, Object> getSearchSettingsJson() {
+        return searchSettingsJson;
+    }
+
+    public Map<String, Object> getDetectedMetadataJson() {
+        return detectedMetadataJson;
+    }
+
+    public Map<String, Object> getInterpretedIntentJson() {
+        return interpretedIntentJson;
+    }
+
+    public Map<String, Object> getQueryFeatureJson() {
+        return queryFeatureJson;
+    }
+
+    public String getErrorCode() {
+        return errorCode;
+    }
+
+    public String getErrorMessage() {
+        return errorMessage;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
+    }
+
+    public Instant getCompletedAt() {
+        return completedAt;
+    }
+
+    public void markRunning() {
+        this.status = ChartSearchRequestStatus.RUNNING;
+    }
+
+    public void attachAssistantMessage(ChatMessage assistantMessage) {
+        this.assistantMessage = assistantMessage;
+    }
+
+    public void markNeedsInput(String errorCode, String errorMessage) {
+        this.status = ChartSearchRequestStatus.NEEDS_INPUT;
+        this.errorCode = errorCode;
+        this.errorMessage = errorMessage;
+    }
+
+    public void markSucceeded(ChatMessage assistantMessage) {
+        this.status = ChartSearchRequestStatus.SUCCEEDED;
+        this.assistantMessage = assistantMessage;
+        this.completedAt = Instant.now();
+        this.errorCode = null;
+        this.errorMessage = null;
+    }
+
+    public void markFailed(String errorCode, String errorMessage) {
+        this.status = ChartSearchRequestStatus.FAILED;
+        this.errorCode = errorCode;
+        this.errorMessage = errorMessage;
+        this.completedAt = Instant.now();
+    }
+
+    public void attachAnalysisData(
+        Map<String, Object> detectedMetadataJson,
+        Map<String, Object> interpretedIntentJson,
+        Map<String, Object> queryFeatureJson
+    ) {
+        this.detectedMetadataJson = detectedMetadataJson;
+        this.interpretedIntentJson = interpretedIntentJson;
+        this.queryFeatureJson = queryFeatureJson;
+    }
+
+    @PrePersist
+    void onCreate() {
+        Instant now = Instant.now();
+        this.createdAt = now;
+        this.updatedAt = now;
+    }
+
+    @PreUpdate
+    void onUpdate() {
+        this.updatedAt = Instant.now();
+    }
+}

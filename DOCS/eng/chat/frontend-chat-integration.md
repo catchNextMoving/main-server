@@ -1,0 +1,204 @@
+# Frontend Chat Integration
+
+## Model
+```text
+chat_thread      -> one workspace conversation
+chat_message     -> one timeline item
+chat_attachment  -> uploaded image
+USER             -> user message
+ASSISTANT        -> backend/search response message
+```
+
+Image search results are rendered from the `ASSISTANT` message in the same thread.
+
+## Send First Message
+```text
+POST /api/v1/chat/threads
+Content-Type: multipart/form-data
+```
+
+Fields:
+
+```text
+title       optional string
+content     optional string
+contentJson required JSON string for search
+images      required file[] for search
+```
+
+## Send Message To Existing Thread
+```text
+POST /api/v1/chat/threads/{threadId}/messages
+Content-Type: multipart/form-data
+```
+
+Fields:
+
+```text
+content     optional string
+contentJson required JSON string for search
+images      required file[] for search
+```
+
+Search requests require at least one image. `content` is optional.
+
+## Search contentJson
+```json
+{
+  "resultLimit": 20,
+  "searchPreferences": {
+    "timeframeMode": "EXACT_TIMEFRAME",
+    "symbolMode": "ANY_SYMBOL",
+    "assetScope": "ANY_ASSET_CLASS",
+    "instrumentTypeScope": "ANY"
+  }
+}
+```
+
+Allowed values:
+
+```text
+resultLimit: 10 | 20 | 30
+timeframeMode: ANY_TIMEFRAME | EXACT_TIMEFRAME | SAME_TIME_UNIT
+symbolMode: ANY_SYMBOL | SAME_SYMBOL_ONLY
+assetScope: SAME_ASSET_CLASS | ANY_ASSET_CLASS
+instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
+```
+
+Do not send `resultLimit: null`. Use `20` as the default.
+
+## Load Threads
+```text
+GET /api/v1/chat/threads?limit=20
+```
+
+Render the returned order as-is.
+
+## Delete Thread
+```text
+DELETE /api/v1/chat/threads/{threadId}
+```
+
+Response:
+
+```text
+204 No Content
+```
+
+Deletion is soft delete. The thread is removed from the user's sidebar and cannot be loaded through normal chat APIs.
+
+## Load Messages
+```text
+GET /api/v1/chat/threads/{threadId}/messages?limit=50
+```
+
+Messages are returned in ascending order. Use `attachments[].contentUrl` for images.
+
+## Subscribe To Search Events
+```text
+GET /api/v1/chart-search/stream?threadId={threadId}
+Accept: text/event-stream
+```
+
+Event name:
+
+```text
+chart-search
+```
+
+Event data:
+
+```json
+{
+  "requestId": 100,
+  "threadId": 10,
+  "userMessageId": 101,
+  "assistantMessageId": 102,
+  "status": "SUCCEEDED",
+  "assistantContentJson": {},
+  "completedAt": 1770000012
+}
+```
+
+Use SSE as the main update path. Update the matching assistant message by `assistantMessageId`.
+
+## Poll Search Status
+```text
+GET /api/v1/chart-search/requests/{requestId}
+```
+
+Use polling as a fallback if SSE reconnect fails or if the client needs to restore state after reload.
+
+## Assistant States
+Running:
+
+```json
+{
+  "status": "RUNNING",
+  "message": "Searching similar historical chart windows.",
+  "requestedResultLimit": 20,
+  "requestedResultOffset": 0,
+  "resultSet": null
+}
+```
+
+Succeeded:
+
+```json
+{
+  "status": "SUCCEEDED",
+  "message": "Found 20 similar historical chart windows.",
+  "requestedResultLimit": 20,
+  "requestedResultOffset": 0,
+  "resultSet": {
+    "resultCount": 20,
+    "chartPreviewLimit": 4,
+    "results": [],
+    "summary": {}
+  }
+}
+```
+
+Failed:
+
+```json
+{
+  "status": "FAILED",
+  "message": "Search failed.",
+  "errorCode": "SEARCH_FAILED",
+  "errorMessage": "..."
+}
+```
+
+## Frontend Rules
+```text
+Disable send until image attachment is ready.
+Disable duplicate send while request is in flight.
+After POST success, reload messages or subscribe to updates.
+Render RUNNING as loading.
+Render SUCCEEDED from contentJson.resultSet.
+Render FAILED as an error message.
+```
+
+## Current Backend Status
+Implemented:
+
+```text
+USER message persistence
+image attachment persistence
+thread soft delete
+chart_search_request creation
+ASSISTANT RUNNING message persistence
+background mock search job
+polling status API
+SSE stream API
+ASSISTANT update to SUCCEEDED/FAILED
+```
+
+Not implemented yet:
+
+```text
+analysis server call
+image feature extraction
+real similarity result population
+```

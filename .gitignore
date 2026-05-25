@@ -38,3 +38,6 @@ out/
 
 # Local environment variables
 .env
+
+# Local uploaded chat attachments
+storage/
