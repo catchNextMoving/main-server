@@ -6,7 +6,7 @@ Documents the user account domain.
 Code path:
 
 ```text
-src/main/java/wcwdfu/weasel/user/account
+weasel-core/src/main/java/wcwdfu/weasel/user/account
 ```
 
 ## Main Classes
@@ -42,10 +42,10 @@ Actual user creation and updates are delegated to `UserAccountService.upsertGoog
 
 ## Current API
 - `GET /api/v1/auth/me`
-  - Returns the current user's basic profile.
+  - Returns the current user's basic profile, token balance, and identity verification state.
 
 ## Remaining Work
 - Dormant account transition policy.
 - Withdrawal/deletion policy.
 - Suspended-account login and usage restrictions.
-- Include token balance and identity verification state in `/me`.
+- Decide whether `/me` should expose account `role` and `status`.

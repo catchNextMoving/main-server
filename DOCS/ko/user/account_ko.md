@@ -6,7 +6,7 @@
 코드 위치:
 
 ```text
-src/main/java/wcwdfu/weasel/user/account
+weasel-core/src/main/java/wcwdfu/weasel/user/account
 ```
 
 ## 주요 클래스
@@ -42,10 +42,10 @@ src/main/java/wcwdfu/weasel/user/account
 
 ## 현재 API
 - `GET /api/v1/auth/me`
-  - 로그인된 사용자의 기본 프로필 정보를 반환한다.
+  - 로그인된 사용자의 기본 프로필, 토큰 잔액, 본인인증 상태를 반환한다.
 
 ## 남은 작업
 - 휴면 계정 전환 정책.
 - 탈퇴/삭제 정책.
 - 정지 계정 로그인/사용 제한 정책.
-- `/me` 응답에 토큰 잔액과 본인인증 상태 포함.
+- `/me` 응답에 계정 `role`, `status`를 노출할지 결정.

@@ -135,15 +135,9 @@ await axios.post(`${BACKEND_BASE_URL}/api/v1/auth/logout`, null, {
 });
 ```
 
-로그아웃 성공 시 백엔드는 `{FRONTEND_BASE_URL}`로 redirect한다.
+로그아웃 성공 시 백엔드는 `204 No Content`를 반환한다. 프론트는 응답 성공 후 자체적으로 로그인 전 화면 또는 메인 화면으로 이동한다.
 
-프론트에서 redirect 응답을 직접 처리하기보다, 필요하면 아래처럼 브라우저를 이동시키는 방식도 사용할 수 있다.
-
-```ts
-window.location.href = `${BACKEND_BASE_URL}/api/v1/auth/logout`;
-```
-
-단, 현재 백엔드 로그아웃은 `POST` 기준이다. 브라우저 이동 방식까지 지원하려면 `GET` 로그아웃 허용 여부를 별도로 결정해야 한다.
+현재 백엔드 로그아웃은 `POST` 기준이다. 브라우저 이동 방식까지 지원하려면 `GET` 로그아웃 허용 여부를 별도로 결정해야 한다.
 
 ## 프론트 권장 흐름
 앱 최초 진입:

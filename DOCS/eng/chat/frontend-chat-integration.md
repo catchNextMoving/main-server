@@ -87,6 +87,48 @@ Response:
 
 Deletion is soft delete. The thread is removed from the user's sidebar and cannot be loaded through normal chat APIs.
 
+## Limits
+```text
+max active threads per user: 40
+max processes per thread: 40
+```
+
+A process means one `USER` message. `ASSISTANT` messages are not counted.
+
+If the user tries to create the 41st active thread:
+
+```text
+HTTP 409 Conflict
+```
+
+```json
+{
+  "code": "CHAT_THREAD_LIMIT_EXCEEDED",
+  "message": "Chat thread limit exceeded.",
+  "details": {
+    "maxThreads": 40
+  }
+}
+```
+
+If the user tries to send the 41st process in one thread:
+
+```text
+HTTP 409 Conflict
+```
+
+```json
+{
+  "code": "CHAT_THREAD_PROCESS_LIMIT_EXCEEDED",
+  "message": "Chat thread process limit exceeded.",
+  "details": {
+    "maxProcessesPerThread": 40
+  }
+}
+```
+
+The backend does not create or delete sessions automatically. The frontend should show a toast/alert and let the user create or delete sessions manually.
+
 ## Load Messages
 ```text
 GET /api/v1/chat/threads/{threadId}/messages?limit=50
@@ -187,6 +229,7 @@ Implemented:
 USER message persistence
 image attachment persistence
 thread soft delete
+thread/process limit enforcement
 chart_search_request creation
 ASSISTANT RUNNING message persistence
 background mock search job

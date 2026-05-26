@@ -15,6 +15,7 @@ This is the index document for the user domain.
 
 ## Related Documents
 - `DOCS/eng/auth/AUTH_AND_TRIAL_POLICY.md`
+- `DOCS/eng/front/FRONTEND_AUTH_INTEGRATION.md`
 - `DOCS/eng/SESSION_HANDOFF.md`
 
 ## Current Core Policies

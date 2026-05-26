@@ -87,6 +87,48 @@ DELETE /api/v1/chat/threads/{threadId}
 
 삭제는 soft delete다. 삭제된 thread는 좌측 목록에서 사라지고 일반 chat API로 조회되지 않는다.
 
+## 제한
+```text
+사용자당 활성 thread 최대 40개
+thread당 과정 최대 40개
+```
+
+과정은 `USER` 메시지 1개를 뜻한다. `ASSISTANT` 메시지는 카운트하지 않는다.
+
+41번째 활성 thread를 만들려고 하면:
+
+```text
+HTTP 409 Conflict
+```
+
+```json
+{
+  "code": "CHAT_THREAD_LIMIT_EXCEEDED",
+  "message": "Chat thread limit exceeded.",
+  "details": {
+    "maxThreads": 40
+  }
+}
+```
+
+한 thread 안에서 41번째 과정을 전송하려고 하면:
+
+```text
+HTTP 409 Conflict
+```
+
+```json
+{
+  "code": "CHAT_THREAD_PROCESS_LIMIT_EXCEEDED",
+  "message": "Chat thread process limit exceeded.",
+  "details": {
+    "maxProcessesPerThread": 40
+  }
+}
+```
+
+백엔드는 세션을 자동 생성하거나 자동 삭제하지 않는다. 프론트는 toast/alert로 안내하고 사용자가 직접 새 세션 생성 또는 기존 세션 삭제를 하게 한다.
+
 ## 메시지 조회
 ```text
 GET /api/v1/chat/threads/{threadId}/messages?limit=50
@@ -187,6 +229,7 @@ FAILED는 실패 메시지 렌더링
 USER 메시지 저장
 이미지 첨부 저장
 thread soft delete
+thread/process 제한
 chart_search_request 생성
 ASSISTANT RUNNING 메시지 저장
 백그라운드 mock 검색 job
