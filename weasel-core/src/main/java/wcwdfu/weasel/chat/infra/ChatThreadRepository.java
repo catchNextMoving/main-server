@@ -52,4 +52,6 @@ public interface ChatThreadRepository extends JpaRepository<ChatThread, Long> {
         Long userId,
         ChatThreadStatus status
     );
+
+    long countByUserAccountIdAndStatusNot(Long userId, ChatThreadStatus status);
 }

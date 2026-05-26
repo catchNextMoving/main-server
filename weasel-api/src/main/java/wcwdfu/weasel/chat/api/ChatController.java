@@ -95,9 +95,10 @@ public class ChatController {
     @GetMapping("/attachments/{attachmentId}/content")
     public ResponseEntity<Resource> attachmentContent(
         @AuthenticationPrincipal OAuth2User principal,
-        @PathVariable Long attachmentId
+        @PathVariable Long attachmentId,
+        @RequestParam(required = false) String variant
     ) {
-        StoredChatAttachmentContent content = chatService.attachmentContent(googleSub(principal), attachmentId);
+        StoredChatAttachmentContent content = chatService.attachmentContent(googleSub(principal), attachmentId, variant);
         return ResponseEntity.ok()
             .contentType(MediaType.parseMediaType(content.mimeType()))
             .contentLength(content.fileSizeBytes())

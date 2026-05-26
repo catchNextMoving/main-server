@@ -10,5 +10,7 @@ public interface ChatAttachmentRepository extends JpaRepository<ChatAttachment, 
 
     List<ChatAttachment> findByMessageIdInOrderByIdAsc(Collection<Long> messageIds);
 
+    List<ChatAttachment> findByMessageThreadIdOrderByIdAsc(Long threadId);
+
     Optional<ChatAttachment> findByIdAndMessageThreadUserAccountId(Long id, Long userId);
 }

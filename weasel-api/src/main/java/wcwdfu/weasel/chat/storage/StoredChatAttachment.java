@@ -1,5 +1,8 @@
 package wcwdfu.weasel.chat.storage;
 
+import java.util.List;
+import java.util.Map;
+
 public record StoredChatAttachment(
     String type,
     String storageProvider,
@@ -9,6 +12,8 @@ public record StoredChatAttachment(
     long fileSizeBytes,
     Integer width,
     Integer height,
-    String sha256
+    String sha256,
+    Map<String, Object> metadataJson,
+    List<String> storageKeys
 ) {
 }

@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import wcwdfu.weasel.chat.domain.ChatMessage;
+import wcwdfu.weasel.chat.domain.ChatMessageRole;
 
 public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> {
 
@@ -32,4 +33,6 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
         @Param("beforeMessageId") Long beforeMessageId,
         Pageable pageable
     );
+
+    long countByThreadIdAndRole(Long threadId, ChatMessageRole role);
 }
