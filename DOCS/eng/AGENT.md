@@ -57,6 +57,8 @@ Service identity: "Historical Crypto Chart Similarity Search"
 - Do not do out-of-scope refactors without explicit agreement.
 - Add/update tests together with code changes whenever possible.
 - Leave rationale for important decisions in PRs or commit messages.
+- Commit messages must use an English prefix and Korean content.
+  Example: `feat: 이미지 리사이징 저장 정책 추가`
 
 ## 5) Documentation Rules
 - Documents should focus on current state, settled policies, structure, and next work.
