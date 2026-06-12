@@ -10,7 +10,7 @@
   - 한국 PortOne 본인인증, CI 기반 동일인 판정, 무료 체험 중복 방지.
 - `DOCS/ko/user/credit_ko.md`
   - 토큰 지갑, 토큰 원장, 무료 지급, 검색 차감, 결제 충전 기록.
-- `DOCS/ko/user/payment_ko.md`
+- `DOCS/ko/payment/payment_ko.md`
   - 결제, 충전, 취소, 환불 도메인 설계 방향.
 
 ## 관련 문서

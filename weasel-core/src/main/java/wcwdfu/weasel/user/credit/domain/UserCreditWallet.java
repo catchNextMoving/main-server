@@ -68,6 +68,16 @@ public class UserCreditWallet {
         this.tokenBalance += amount;
     }
 
+    public void subtractTokens(long amount) {
+        if (amount <= 0) {
+            throw new IllegalArgumentException("Token amount must be positive.");
+        }
+        if (tokenBalance < amount) {
+            throw new IllegalStateException("Insufficient token balance.");
+        }
+        this.tokenBalance -= amount;
+    }
+
     @PrePersist
     void onCreate() {
         Instant now = Instant.now();

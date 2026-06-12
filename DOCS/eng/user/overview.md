@@ -10,7 +10,7 @@ This is the index document for the user domain.
   - Korean PortOne identity verification, CI-based identity matching, free-trial duplicate prevention.
 - `DOCS/eng/user/credit.md`
   - Token wallet, token ledger, trial grant, search debit, and purchase credit records.
-- `DOCS/eng/user/payment.md`
+- `DOCS/eng/payment/payment.md`
   - Planned payment, top-up, cancellation, and refund domain.
 
 ## Related Documents

@@ -101,7 +101,7 @@ POST /api/v1/identity-verifications/kr/portone/complete
 - `DOCS/eng/user/account.md`
 - `DOCS/eng/user/identity.md`
 - `DOCS/eng/user/credit.md`
-- `DOCS/eng/user/payment.md`
+- `DOCS/eng/payment/payment.md`
 - `DOCS/eng/auth/AUTH_AND_TRIAL_POLICY.md`
 
 ## Verification State

@@ -27,6 +27,7 @@ src/main/java/wcwdfu/weasel/user/credit
 ## DB Tables
 - `user_credit_wallet`
 - `user_credit_ledger`
+- `user_credit_lot`
 
 Key constraints/indexes:
 - `user_credit_wallet.user_id` unique
@@ -39,6 +40,10 @@ Key constraints/indexes:
 Why the balance changed is tracked by `UserCreditLedger.type` and `reasonCode`.
 
 Free tokens and paid tokens are not split in the wallet. Trial grants, purchases, search debits, refunds, and adjustments are all recorded in the ledger.
+
+Paid one-time purchase tokens are also tracked as lots in `user_credit_lot`.
+Each purchase lot stores `original_amount`, `remaining_amount`, and `expires_at`.
+The current one-time paid token policy expires tokens 1 year after confirmed payment.
 
 ## Relationship With Payment
 Payment transaction records and token ledger records are separate.
@@ -58,6 +63,11 @@ user_credit_ledger
 - balance_after
 - reference_type = PAYMENT
 - reference_id = payment_transaction.id
+
+user_credit_lot
+- original_amount = +100
+- remaining_amount = +100
+- expires_at = paid_at + 1 year
 ```
 
 ## Remaining Work
@@ -65,4 +75,5 @@ user_credit_ledger
 - Debit `SEARCH_DEBIT` when running a search.
 - Design idempotency keys to prevent duplicate debits.
 - Record `PURCHASE_CREDIT` after successful payment.
+- Consume paid lots by earliest expiration when token debit is implemented.
 - Refund and recovery policy.
