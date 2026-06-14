@@ -199,7 +199,9 @@ public class OneTimePaymentService {
     }
 
     private void validateOneTimeAgreements(PrepareOneTimePaymentRequest request) {
-        if (!request.tokenExpirationAgreed() || !request.refundPolicyAgreed() || !request.immediateSupplyAgreed()) {
+        if (!Boolean.TRUE.equals(request.tokenExpirationAgreed())
+            || !Boolean.TRUE.equals(request.refundPolicyAgreed())
+            || !Boolean.TRUE.equals(request.immediateSupplyAgreed())) {
             throw new IllegalArgumentException("All one-time payment agreements are required.");
         }
     }

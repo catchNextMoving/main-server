@@ -105,6 +105,19 @@ class OneTimePaymentServiceTest {
     }
 
     @Test
+    void prepareRejectsNullAgreementValues() {
+        OneTimePaymentService service = service();
+
+        assertThatThrownBy(() -> service.prepare(
+            "google-sub",
+            new PrepareOneTimePaymentRequest("token_500", null, true, true)
+        ))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("agreements");
+        verify(paymentTransactionRepository, never()).save(any(PaymentTransaction.class));
+    }
+
+    @Test
     void confirmGrantsTokenLotOnlyAfterPortOnePaidVerification() {
         UserAccount user = user(1L);
         UserCreditWallet wallet = new UserCreditWallet(0L);
