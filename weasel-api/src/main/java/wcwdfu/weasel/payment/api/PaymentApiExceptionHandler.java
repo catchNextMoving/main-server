@@ -1,6 +1,8 @@
 package wcwdfu.weasel.payment.api;
 
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -15,8 +17,11 @@ import org.springframework.web.server.ResponseStatusException;
 })
 public class PaymentApiExceptionHandler {
 
+    private static final Logger log = LoggerFactory.getLogger(PaymentApiExceptionHandler.class);
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<PaymentErrorResponse> handleIllegalArgument(IllegalArgumentException exception) {
+        log.warn("Payment request rejected: {}", exception.getMessage());
         return ResponseEntity
             .badRequest()
             .body(PaymentErrorResponse.of("INVALID_PAYMENT_REQUEST", exception.getMessage()));
@@ -24,6 +29,7 @@ public class PaymentApiExceptionHandler {
 
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<PaymentErrorResponse> handleIllegalState(IllegalStateException exception) {
+        log.warn("Payment state conflict: {}", exception.getMessage());
         return ResponseEntity
             .status(HttpStatus.CONFLICT)
             .body(PaymentErrorResponse.of("PAYMENT_STATE_CONFLICT", exception.getMessage()));
@@ -35,6 +41,11 @@ public class PaymentApiExceptionHandler {
         if (status == null) {
             status = HttpStatus.BAD_REQUEST;
         }
+        log.warn(
+            "Payment request rejected with status {}: {}",
+            exception.getStatusCode().value(),
+            exception.getReason()
+        );
         return ResponseEntity
             .status(status)
             .body(PaymentErrorResponse.of(
@@ -46,6 +57,7 @@ public class PaymentApiExceptionHandler {
 
     @ExceptionHandler(RestClientException.class)
     public ResponseEntity<PaymentErrorResponse> handleRestClient(RestClientException exception) {
+        log.warn("PortOne request failed: {}", exception.getClass().getSimpleName());
         return ResponseEntity
             .status(HttpStatus.BAD_GATEWAY)
             .body(PaymentErrorResponse.of(

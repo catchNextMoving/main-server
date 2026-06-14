@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -19,6 +21,8 @@ import wcwdfu.weasel.payment.infra.VerifiedWebhook;
 
 @Service
 public class PortOneWebhookService {
+
+    private static final Logger log = LoggerFactory.getLogger(PortOneWebhookService.class);
 
     private final ObjectMapper objectMapper;
     private final PaymentWebhookEventRepository webhookEventRepository;
@@ -50,19 +54,28 @@ public class PortOneWebhookService {
 
         VerifiedWebhook verifiedWebhook = webhookVerifier.verify(rawPayload, headers);
         ParsedWebhook parsed = parse(rawPayload, verifiedWebhook.webhookId());
+        log.info(
+            "PortOne webhook received: eventId={}, eventType={}, paymentId={}",
+            parsed.eventId(),
+            parsed.eventType(),
+            parsed.paymentId()
+        );
         Boolean registered = transactionTemplate.execute(status -> registerEvent(parsed, rawPayload));
         if (Boolean.FALSE.equals(registered)) {
+            log.info("PortOne webhook ignored as duplicate: eventId={}", parsed.eventId());
             return new PortOneWebhookResponse(true, true, false, parsed.eventId(), parsed.paymentId());
         }
 
         if (parsed.paymentId() == null || parsed.paymentId().isBlank()) {
             markProcessed(parsed.eventId());
+            log.info("PortOne webhook processed without payment lookup: eventId={}", parsed.eventId());
             return new PortOneWebhookResponse(true, false, true, parsed.eventId(), null);
         }
 
         PortOnePayment payment = portOnePaymentClient.getPayment(parsed.paymentId());
         paymentWebhookDispatchService.confirmPreparedPayment(parsed.paymentId(), payment);
         markProcessed(parsed.eventId());
+        log.info("PortOne webhook processed: eventId={}, paymentId={}", parsed.eventId(), parsed.paymentId());
 
         return new PortOneWebhookResponse(true, false, true, parsed.eventId(), parsed.paymentId());
     }
