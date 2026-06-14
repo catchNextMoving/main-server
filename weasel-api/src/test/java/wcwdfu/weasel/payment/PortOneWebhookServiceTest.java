@@ -153,6 +153,34 @@ class PortOneWebhookServiceTest {
     }
 
     @Test
+    void handleIgnoresNonProcessablePaymentWebhook() {
+        PortOneWebhookService service = service();
+        PaymentWebhookEvent event = new PaymentWebhookEvent("webhook-1", "Transaction.Ready", "payment-1", "{}");
+        when(webhookEventRepository.findByEventId("webhook-1"))
+            .thenReturn(Optional.empty(), Optional.of(event));
+        when(webhookEventRepository.save(any(PaymentWebhookEvent.class))).thenReturn(event);
+        executeTransactions();
+        String payload = """
+            {
+              "type": "Transaction.Ready",
+              "data": {
+                "paymentId": "payment-1"
+              }
+            }
+            """;
+
+        PortOneWebhookResponse response = service.handle(payload, headers("webhook-1", payload));
+
+        assertThat(response.received()).isTrue();
+        assertThat(response.duplicate()).isFalse();
+        assertThat(response.processed()).isFalse();
+        assertThat(response.paymentId()).isEqualTo("payment-1");
+        assertThat(event.isProcessed()).isTrue();
+        verify(portOnePaymentClient, never()).getPayment(any());
+        verify(paymentWebhookDispatchService, never()).confirmPreparedPayment(any(), any());
+    }
+
+    @Test
     void handleStoresAndProcessesNonPaymentWebhookWithoutPortOneLookup() {
         PortOneWebhookService service = service();
         PaymentWebhookEvent event = new PaymentWebhookEvent("webhook-1", "Store.Updated", null, "{}");

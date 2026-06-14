@@ -1,8 +1,9 @@
 package wcwdfu.weasel.payment.infra;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
@@ -27,7 +28,7 @@ public class PortOnePaymentClient {
 
     public PortOnePayment getPayment(String paymentId) {
         properties.validateReady();
-        JsonNode payment = restClient.get()
+        PortOnePaymentResponse payment = restClient.get()
             .uri(uriBuilder -> uriBuilder
                 .path("/payments/")
                 .pathSegment(paymentId)
@@ -36,17 +37,9 @@ public class PortOnePaymentClient {
             )
             .header(HttpHeaders.AUTHORIZATION, "PortOne " + properties.apiSecret())
             .retrieve()
-            .body(JsonNode.class);
+            .body(PortOnePaymentResponse.class);
 
-        return new PortOnePayment(
-            textValue(payment, "paymentId", paymentId),
-            requiredTextValue(payment, "status"),
-            amountValue(payment),
-            textValue(payment, "currency", "KRW"),
-            instantValue(payment, "paidAt"),
-            cancellationId(payment),
-            cancellationInstant(payment)
-        );
+        return toPayment(paymentId, payment);
     }
 
     public PortOnePaymentCancellation cancelPayment(String paymentId, String reason, long currentCancellableAmount) {
@@ -56,7 +49,7 @@ public class PortOnePaymentClient {
         body.put("reason", reason);
         body.put("currentCancellableAmount", currentCancellableAmount);
 
-        JsonNode response = restClient.post()
+        CancelPaymentResponse response = restClient.post()
             .uri(uriBuilder -> uriBuilder
                 .path("/payments/")
                 .pathSegment(paymentId)
@@ -66,15 +59,14 @@ public class PortOnePaymentClient {
             .header(HttpHeaders.AUTHORIZATION, "PortOne " + properties.apiSecret())
             .body(body)
             .retrieve()
-            .body(JsonNode.class);
+            .body(CancelPaymentResponse.class);
 
-        JsonNode cancellation = PortOneJson.findNode(response, "cancellation");
-        JsonNode target = cancellation == null ? response : cancellation;
+        PortOnePaymentCancellationResponse cancellation = requireCancellation(response);
         return new PortOnePaymentCancellation(
-            textValue(target, "id", textValue(target, "cancellationId", null)),
-            requiredTextValue(target, "status"),
-            instantValue(target, "cancelledAt"),
-            textValue(target, "failureReason", null)
+            firstNonBlank(cancellation.id(), cancellation.cancellationId(), cancellation.pgCancellationId()),
+            required(cancellation.status(), "PortOne cancellation response does not contain status."),
+            firstNonNull(cancellation.cancelledAt(), cancellation.canceledAt()),
+            cancellation.failureReason()
         );
     }
 
@@ -94,7 +86,7 @@ public class PortOnePaymentClient {
         body.put("amount", Map.of("total", amount));
         body.put("currency", currency);
 
-        JsonNode payment = restClient.post()
+        PayWithBillingKeyResponse response = restClient.post()
             .uri(uriBuilder -> uriBuilder
                 .path("/payments/")
                 .pathSegment(paymentId)
@@ -104,17 +96,9 @@ public class PortOnePaymentClient {
             .header(HttpHeaders.AUTHORIZATION, "PortOne " + properties.apiSecret())
             .body(body)
             .retrieve()
-            .body(JsonNode.class);
+            .body(PayWithBillingKeyResponse.class);
 
-        return new PortOnePayment(
-            textValue(payment, "paymentId", paymentId),
-            requiredTextValue(payment, "status"),
-            amountValue(payment),
-            textValue(payment, "currency", currency),
-            instantValue(payment, "paidAt"),
-            cancellationId(payment),
-            cancellationInstant(payment)
-        );
+        return toPayment(paymentId, requirePayment(response));
     }
 
     public PortOneScheduledPayment scheduleBillingKeyPayment(
@@ -148,7 +132,7 @@ public class PortOnePaymentClient {
             .header(HttpHeaders.AUTHORIZATION, "PortOne " + properties.apiSecret())
             .body(body)
             .retrieve()
-            .body(JsonNode.class);
+            .toBodilessEntity();
 
         return new PortOneScheduledPayment(paymentId, timeToPay);
     }
@@ -167,71 +151,151 @@ public class PortOnePaymentClient {
             .toBodilessEntity();
     }
 
-    private long amountValue(JsonNode node) {
-        Long direct = PortOneJson.longValue(node, "totalAmount");
-        if (direct != null) {
-            return direct;
+    private PortOnePayment toPayment(String paymentId, PortOnePaymentResponse payment) {
+        if (payment == null) {
+            throw new IllegalStateException("PortOne payment response is empty.");
         }
-        JsonNode amount = PortOneJson.findNode(node, "amount");
-        if (amount != null) {
-            Long total = PortOneJson.longValue(amount, "total");
-            if (total != null) {
-                return total;
+        PortOnePaymentCancellationResponse cancellation = latestSucceededCancellation(payment);
+        return new PortOnePayment(
+            firstNonBlank(payment.id(), payment.paymentId(), paymentId),
+            required(payment.status(), "PortOne payment response does not contain status."),
+            amountValue(payment),
+            firstNonBlank(payment.currency(), "KRW"),
+            payment.paidAt(),
+            cancellationId(cancellation),
+            cancellationInstant(cancellation)
+        );
+    }
+
+    private long amountValue(PortOnePaymentResponse payment) {
+        if (payment.totalAmount() != null) {
+            return payment.totalAmount();
+        }
+        if (payment.amount() != null) {
+            if (payment.amount().total() != null) {
+                return payment.amount().total();
             }
-            Long paid = PortOneJson.longValue(amount, "paid");
-            if (paid != null) {
-                return paid;
+            if (payment.amount().paid() != null) {
+                return payment.amount().paid();
             }
         }
         throw new IllegalStateException("PortOne payment response does not contain payment amount.");
     }
 
-    private String requiredTextValue(JsonNode node, String fieldName) {
-        return PortOneJson.requiredTextValue(node, fieldName, "PortOne payment response");
+    private PortOnePaymentResponse requirePayment(PayWithBillingKeyResponse response) {
+        if (response == null || response.payment() == null) {
+            throw new IllegalStateException("PortOne billing payment response does not contain payment.");
+        }
+        return response.payment();
     }
 
-    private String textValue(JsonNode node, String fieldName, String defaultValue) {
-        return PortOneJson.textValue(node, fieldName, defaultValue);
+    private PortOnePaymentCancellationResponse requireCancellation(CancelPaymentResponse response) {
+        if (response == null || response.cancellation() == null) {
+            throw new IllegalStateException("PortOne cancellation response does not contain cancellation.");
+        }
+        return response.cancellation();
     }
 
-    private Instant instantValue(JsonNode node, String fieldName) {
-        return PortOneJson.instantValue(node, fieldName);
+    private String required(String value, String message) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalStateException(message);
+        }
+        return value;
     }
 
-    private String cancellationId(JsonNode node) {
-        JsonNode cancellation = latestSucceededCancellation(node);
+    private String firstNonBlank(String... values) {
+        for (String value : values) {
+            if (value != null && !value.isBlank()) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    @SafeVarargs
+    private final <T> T firstNonNull(T... values) {
+        for (T value : values) {
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private String cancellationId(PortOnePaymentCancellationResponse cancellation) {
         if (cancellation == null) {
             return null;
         }
-        return textValue(cancellation, "id", textValue(cancellation, "cancellationId", null));
+        return firstNonBlank(cancellation.id(), cancellation.cancellationId(), cancellation.pgCancellationId());
     }
 
-    private Instant cancellationInstant(JsonNode node) {
-        JsonNode cancellation = latestSucceededCancellation(node);
+    private Instant cancellationInstant(PortOnePaymentCancellationResponse cancellation) {
         if (cancellation == null) {
             return null;
         }
-        Instant cancelledAt = instantValue(cancellation, "cancelledAt");
-        return cancelledAt == null ? instantValue(cancellation, "canceledAt") : cancelledAt;
+        return firstNonNull(cancellation.cancelledAt(), cancellation.canceledAt());
     }
 
-    private JsonNode latestSucceededCancellation(JsonNode node) {
-        JsonNode cancellations = PortOneJson.findNode(node, "cancellations");
-        if (cancellations != null && cancellations.isArray()) {
-            JsonNode latest = null;
-            for (JsonNode cancellation : cancellations) {
-                String status = textValue(cancellation, "status", null);
-                if ("SUCCEEDED".equals(status)) {
+    private PortOnePaymentCancellationResponse latestSucceededCancellation(PortOnePaymentResponse payment) {
+        if (payment.cancellations() != null) {
+            PortOnePaymentCancellationResponse latest = null;
+            for (PortOnePaymentCancellationResponse cancellation : payment.cancellations()) {
+                if (cancellation != null && "SUCCEEDED".equals(cancellation.status())) {
                     latest = cancellation;
                 }
             }
             return latest;
         }
-        JsonNode cancellation = PortOneJson.findNode(node, "cancellation");
-        if (cancellation != null && "SUCCEEDED".equals(textValue(cancellation, "status", null))) {
+        PortOnePaymentCancellationResponse cancellation = payment.cancellation();
+        if (cancellation != null && "SUCCEEDED".equals(cancellation.status())) {
             return cancellation;
         }
         return null;
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record PortOnePaymentResponse(
+        String id,
+        String paymentId,
+        String status,
+        Long totalAmount,
+        PortOnePaymentAmountResponse amount,
+        String currency,
+        Instant paidAt,
+        List<PortOnePaymentCancellationResponse> cancellations,
+        PortOnePaymentCancellationResponse cancellation
+    ) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record PortOnePaymentAmountResponse(
+        Long total,
+        Long paid
+    ) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record PayWithBillingKeyResponse(
+        PortOnePaymentResponse payment
+    ) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record CancelPaymentResponse(
+        PortOnePaymentCancellationResponse cancellation
+    ) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record PortOnePaymentCancellationResponse(
+        String id,
+        String cancellationId,
+        String pgCancellationId,
+        String status,
+        Instant cancelledAt,
+        Instant canceledAt,
+        String failureReason
+    ) {
     }
 
 }

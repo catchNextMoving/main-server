@@ -56,6 +56,8 @@ Service identity: "Historical Crypto Chart Similarity Search"
 - Prefer existing code style and patterns.
 - Do not do out-of-scope refactors without explicit agreement.
 - Add/update tests together with code changes whenever possible.
+- Remove unused imports, dead helpers, obsolete branches, and other unused code instead of leaving cleanup for later.
+- Avoid duplicating logic across modules or services. Extract shared utilities or helpers when the same behavior is needed in multiple places, while keeping the abstraction scoped and consistent with existing project patterns.
 - Leave rationale for important decisions in PRs or commit messages.
 - Commit messages must use an English prefix and Korean content.
   Example: `feat: <Korean summary>`
@@ -71,6 +73,7 @@ Service identity: "Historical Crypto Chart Similarity Search"
 - If requirements are unclear, ask first instead of assuming.
 - Check impact before changes; share verification results after changes.
 - If blocked or failed, provide the cause and 1-2 alternatives.
+- Do not stop at emergency workarounds. Identify the root cause and the relevant contract/specification first, then fix the underlying behavior. If a temporary workaround is unavoidable, label it clearly and follow up with the proper fix.
 
 ## 7) Language Note
 Most collaboration and task discussion for this project will happen in Korean. This document is intentionally written in English to make it easier for AI agents to parse and interpret consistently before working.

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -24,6 +25,11 @@ import wcwdfu.weasel.payment.infra.VerifiedWebhook;
 public class PortOneWebhookService {
 
     private static final Logger log = LoggerFactory.getLogger(PortOneWebhookService.class);
+    private static final Set<String> PROCESSABLE_EVENT_TYPES = Set.of(
+        "Transaction.Paid",
+        "Transaction.Cancelled",
+        "Transaction.PartialCancelled"
+    );
 
     private final ObjectMapper objectMapper;
     private final PaymentWebhookEventRepository webhookEventRepository;
@@ -71,6 +77,17 @@ public class PortOneWebhookService {
             markProcessed(parsed.eventId());
             log.info("PortOne webhook processed without payment lookup: eventId={}", parsed.eventId());
             return new PortOneWebhookResponse(true, false, true, parsed.eventId(), null);
+        }
+
+        if (!PROCESSABLE_EVENT_TYPES.contains(parsed.eventType())) {
+            markProcessed(parsed.eventId());
+            log.info(
+                "PortOne webhook ignored for non-processable event type: eventId={}, eventType={}, paymentId={}",
+                parsed.eventId(),
+                parsed.eventType(),
+                parsed.paymentId()
+            );
+            return new PortOneWebhookResponse(true, false, false, parsed.eventId(), parsed.paymentId());
         }
 
         PortOnePayment payment;
