@@ -21,10 +21,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.client.HttpClientErrorException.NotFound;
 import wcwdfu.weasel.payment.config.PortOneWebhookProperties;
 import wcwdfu.weasel.payment.api.response.PortOneWebhookResponse;
 import wcwdfu.weasel.payment.domain.PaymentWebhookEvent;
@@ -113,6 +115,41 @@ class PortOneWebhookServiceTest {
         assertThat(event.isProcessed()).isTrue();
         verify(portOnePaymentClient).getPayment("payment-1");
         verify(paymentWebhookDispatchService).confirmPreparedPayment("payment-1", payment);
+    }
+
+    @Test
+    void handleIgnoresWebhookWhenPortOnePaymentIsNotFound() {
+        PortOneWebhookService service = service();
+        PaymentWebhookEvent event = new PaymentWebhookEvent("webhook-1", "Transaction.Paid", "payment-1", "{}");
+        when(webhookEventRepository.findByEventId("webhook-1"))
+            .thenReturn(Optional.empty(), Optional.of(event));
+        when(webhookEventRepository.save(any(PaymentWebhookEvent.class))).thenReturn(event);
+        when(portOnePaymentClient.getPayment("payment-1")).thenThrow(NotFound.create(
+            HttpStatus.NOT_FOUND,
+            "Not Found",
+            HttpHeaders.EMPTY,
+            new byte[0],
+            StandardCharsets.UTF_8
+        ));
+        executeTransactions();
+        String payload = """
+            {
+              "type": "Transaction.Paid",
+              "data": {
+                "paymentId": "payment-1"
+              }
+            }
+            """;
+
+        PortOneWebhookResponse response = service.handle(payload, headers("webhook-1", payload));
+
+        assertThat(response.received()).isTrue();
+        assertThat(response.duplicate()).isFalse();
+        assertThat(response.processed()).isFalse();
+        assertThat(response.paymentId()).isEqualTo("payment-1");
+        assertThat(event.isProcessed()).isTrue();
+        verify(portOnePaymentClient).getPayment("payment-1");
+        verify(paymentWebhookDispatchService, never()).confirmPreparedPayment(any(), any());
     }
 
     @Test

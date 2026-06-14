@@ -10,6 +10,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.client.HttpClientErrorException.NotFound;
 import wcwdfu.weasel.payment.api.response.PortOneWebhookResponse;
 import wcwdfu.weasel.payment.domain.PaymentWebhookEvent;
 import wcwdfu.weasel.payment.infra.PaymentWebhookEventRepository;
@@ -72,7 +73,19 @@ public class PortOneWebhookService {
             return new PortOneWebhookResponse(true, false, true, parsed.eventId(), null);
         }
 
-        PortOnePayment payment = portOnePaymentClient.getPayment(parsed.paymentId());
+        PortOnePayment payment;
+        try {
+            payment = portOnePaymentClient.getPayment(parsed.paymentId());
+        } catch (NotFound exception) {
+            markProcessed(parsed.eventId());
+            log.warn(
+                "PortOne webhook ignored because payment was not found: eventId={}, paymentId={}",
+                parsed.eventId(),
+                parsed.paymentId()
+            );
+            return new PortOneWebhookResponse(true, false, false, parsed.eventId(), parsed.paymentId());
+        }
+
         paymentWebhookDispatchService.confirmPreparedPayment(parsed.paymentId(), payment);
         markProcessed(parsed.eventId());
         log.info("PortOne webhook processed: eventId={}, paymentId={}", parsed.eventId(), parsed.paymentId());
