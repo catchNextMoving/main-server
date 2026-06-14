@@ -1,0 +1,51 @@
+package wcwdfu.weasel.search.service;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import wcwdfu.weasel.search.domain.ChartSearchRequest;
+
+final class ChartSearchAssistantContent {
+
+    private ChartSearchAssistantContent() {
+    }
+
+    static Map<String, Object> running(ChartSearchRequest request, String message) {
+        return base(request, "RUNNING", message, null);
+    }
+
+    static Map<String, Object> succeeded(
+        ChartSearchRequest request,
+        String message,
+        Map<String, Object> resultSetJson
+    ) {
+        return base(request, "SUCCEEDED", message, resultSetJson);
+    }
+
+    static Map<String, Object> failed(
+        ChartSearchRequest request,
+        String message,
+        String errorCode,
+        String errorMessage
+    ) {
+        Map<String, Object> json = base(request, "FAILED", message, null);
+        json.put("errorCode", errorCode);
+        json.put("errorMessage", errorMessage);
+        return json;
+    }
+
+    private static Map<String, Object> base(
+        ChartSearchRequest request,
+        String status,
+        String message,
+        Map<String, Object> resultSetJson
+    ) {
+        Map<String, Object> json = new LinkedHashMap<>();
+        json.put("requestId", request.getId());
+        json.put("status", status);
+        json.put("message", message);
+        json.put("requestedResultLimit", request.getResultLimit());
+        json.put("requestedResultOffset", request.getResultOffset());
+        json.put("resultSet", resultSetJson);
+        return json;
+    }
+}

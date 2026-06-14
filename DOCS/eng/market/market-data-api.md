@@ -204,11 +204,12 @@ Current error codes:
 MARKET_INVALID_REQUEST
 MARKET_SYMBOL_NOT_FOUND
 MARKET_TIMEFRAME_NOT_SUPPORTED
+MARKET_CANDLE_RANGE_TOO_LARGE
 ```
 
 ## Current Limits And Next Improvements
 - Catalog returns symbols from `market_symbol`; it does not yet filter by whether candles actually exist for each symbol/timeframe.
-- There is no max candle count guard for overly large ranges yet. This should be added as an operational safety guard after frontend integration.
+- Candle range queries reject ranges estimated to exceed 5,000 candles.
 - Similarity-search result overlay APIs still need separate design.
 
 ## Verification

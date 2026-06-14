@@ -6,7 +6,8 @@
 코드 위치:
 
 ```text
-src/main/java/wcwdfu/weasel/user/identity
+weasel-api/src/main/java/wcwdfu/weasel/user/identity
+weasel-core/src/main/java/wcwdfu/weasel/user/identity
 ```
 
 ## 주요 클래스
@@ -17,12 +18,15 @@ src/main/java/wcwdfu/weasel/user/identity
   - 한국 본인인증 상세 정보.
   - `phoneE164`, `phoneHash`, `ciHash`, `diHash`, `carrier`를 저장한다.
 - `service/KrIdentityVerificationService.java`
+  - API 모듈 서비스.
   - PortOne 한국 본인인증 완료 처리.
   - `ciHash` 기준 기존 인증 이력 확인.
   - 신규 동일인 인증이면 `TRIAL_GRANT +3` 지급.
 - `infra/PortOneIdentityVerificationClient.java`
+  - API 모듈 인프라.
   - PortOne REST API로 인증 결과를 조회한다.
 - `service/IdentityHashService.java`
+  - API 모듈 서비스.
   - `CI`, `DI`, 전화번호를 HMAC-SHA256으로 해시한다.
 
 ## DB 테이블
@@ -82,6 +86,6 @@ IDENTITY_HASH_SECRET=...
 
 ## 남은 작업
 - PortOne 실제 응답 필드 최종 검증. 사업자 등록 및 PortOne 채널 계약 전까지 보류한다.
-- 본인인증 실패/만료 상세 에러 응답 정리.
+- 본인인증 실패/만료의 도메인 응답 세분화.
 - 무료 체험 지급 리스크 판단 로직.
 - 글로벌 확장 시 국가별 상세 테이블 추가.

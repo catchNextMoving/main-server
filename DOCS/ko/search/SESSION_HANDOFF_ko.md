@@ -112,12 +112,11 @@ outcome 계산 기준 확정
 ```
 
 ## 다음 논의 시작점
-1. 분석 서버를 FastAPI로 분리할지 최종 확정한다.
-2. Spring API 서버와 분석 서버 사이의 request/response 계약을 정한다.
-3. 이미지 feature schema를 정한다.
-4. `chart_window_feature` 사전 생성 방식과 feature_version 정책을 정한다.
-5. 유사도 계산식을 정한다.
-6. 검색 결과의 outcome 지표를 확정한다.
+1. `chart_window_feature`를 vector/index 기준으로 재검토한다.
+2. OHLCV window normalization v1을 확정한다.
+3. 자연어 `pattern_spec` schema를 확정한다.
+4. feature generation batch와 feature_version 정책을 정한다.
+5. MVP 검색 방식을 `event_summary filter + vector distance`로 확정한다.
 
 ## 설계 메모
 ```text

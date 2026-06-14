@@ -80,6 +80,11 @@ public class OneTimePaymentRefundService {
     }
 
     private RefundCandidate validateRefundable(String googleSub, String paymentId) {
+        RefundablePayment refundable = loadRefundablePayment(googleSub, paymentId);
+        return new RefundCandidate(refundable.transaction().getAmount());
+    }
+
+    private RefundablePayment loadRefundablePayment(String googleSub, String paymentId) {
         UserAccount user = userAccountService.getByGoogleSubOrThrow(googleSub);
         PaymentTransaction transaction = paymentTransactionRepository.findByPaymentId(paymentId)
             .orElseThrow(() -> new IllegalArgumentException("Payment transaction not found."));
@@ -103,7 +108,7 @@ public class OneTimePaymentRefundService {
         }
         UserCreditWallet wallet = walletRepository.findByUserAccountId(user.getId())
             .orElseThrow(() -> new IllegalStateException("Credit wallet not found for user: " + user.getId()));
-        return new RefundCandidate(transaction.getAmount());
+        return new RefundablePayment(user, transaction, lot, wallet);
     }
 
     private RefundOneTimePaymentResponse applyRefund(
@@ -112,29 +117,11 @@ public class OneTimePaymentRefundService {
         String reason,
         PortOnePaymentCancellation cancellation
     ) {
-        UserAccount user = userAccountService.getByGoogleSubOrThrow(googleSub);
-        PaymentTransaction transaction = paymentTransactionRepository.findByPaymentId(paymentId)
-            .orElseThrow(() -> new IllegalArgumentException("Payment transaction not found."));
-        if (!transaction.belongsTo(user)) {
-            throw new IllegalArgumentException("Payment transaction does not belong to current user.");
-        }
-        if (paymentRefundRepository.existsByPaymentTransactionPaymentId(paymentId)) {
-            throw new IllegalStateException("Payment refund already exists.");
-        }
-        if (!transaction.isPaid()) {
-            throw new IllegalStateException("Only paid payment can be refunded.");
-        }
-        Instant paidAt = transaction.getPaidAt();
-        if (paidAt == null || paidAt.plus(REFUND_WINDOW).isBefore(Instant.now())) {
-            throw new IllegalStateException("Refund window has expired.");
-        }
-        UserCreditLot lot = creditLotRepository.findByPaymentTransactionPaymentId(paymentId)
-            .orElseThrow(() -> new IllegalStateException("Credit lot not found for payment."));
-        if (!lot.isUnused()) {
-            throw new IllegalStateException("Used token lot cannot be refunded.");
-        }
-        UserCreditWallet wallet = walletRepository.findByUserAccountId(user.getId())
-            .orElseThrow(() -> new IllegalStateException("Credit wallet not found for user: " + user.getId()));
+        RefundablePayment refundable = loadRefundablePayment(googleSub, paymentId);
+        UserAccount user = refundable.user();
+        PaymentTransaction transaction = refundable.transaction();
+        UserCreditLot lot = refundable.lot();
+        UserCreditWallet wallet = refundable.wallet();
 
         PaymentRefund refund = new PaymentRefund(transaction, reason);
         paymentRefundRepository.save(refund);
@@ -221,6 +208,14 @@ public class OneTimePaymentRefundService {
 
     private record RefundCandidate(
         long amount
+    ) {
+    }
+
+    private record RefundablePayment(
+        UserAccount user,
+        PaymentTransaction transaction,
+        UserCreditLot lot,
+        UserCreditWallet wallet
     ) {
     }
 }

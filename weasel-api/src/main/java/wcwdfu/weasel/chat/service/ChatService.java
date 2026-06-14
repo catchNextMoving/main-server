@@ -113,21 +113,19 @@ public class ChatService {
         List<MultipartFile> images
     ) {
         UserAccount user = userAccountService.getByGoogleSubOrThrow(googleSub);
-        String initialMessage = contentSupport.normalizeContent(content);
-        List<MultipartFile> imageFiles = contentSupport.images(images);
-        assertMessagePayloadPresent(initialMessage, imageFiles, "Thread requires an initial message or attachment.");
+        MessagePayload payload = messagePayload(content, images, "Thread requires an initial message or attachment.");
         limitPolicy.assertCanCreateThread(user.getId());
 
-        List<StoredChatAttachment> storedImages = attachmentService.storeImages(user.getId(), imageFiles);
+        List<StoredChatAttachment> storedImages = attachmentService.storeImages(user.getId(), payload.images());
         try {
             ChatThread thread = threadRepository.save(new ChatThread(
                 user,
-                contentSupport.normalizeTitle(title, initialMessage)
+                contentSupport.normalizeTitle(title, payload.content())
             ));
             Map<String, Object> parsedContentJson = contentSupport.parseJson(contentJson, "contentJson");
-            SavedUserMessage savedMessage = saveUserMessage(thread, user, initialMessage, parsedContentJson, storedImages);
+            SavedUserMessage savedMessage = saveUserMessage(thread, user, payload.content(), parsedContentJson, storedImages);
 
-            recordUserAndAssistant(thread, user, savedMessage, initialMessage, parsedContentJson);
+            recordUserAndAssistant(thread, user, savedMessage, payload.content(), parsedContentJson);
             threadRepository.flush();
             return responseMapper.toThreadResponse(thread);
         } catch (RuntimeException exception) {
@@ -208,29 +206,34 @@ public class ChatService {
         UserAccount user = userAccountService.getByGoogleSubOrThrow(googleSub);
         ChatThread thread = findThread(user.getId(), threadId);
 
-        String normalizedContent = contentSupport.normalizeContent(content);
-        List<MultipartFile> imageFiles = contentSupport.images(images);
-        assertMessagePayloadPresent(normalizedContent, imageFiles, "Message requires content or attachment.");
+        MessagePayload payload = messagePayload(content, images, "Message requires content or attachment.");
         limitPolicy.assertCanAppendProcess(thread.getId());
 
-        List<StoredChatAttachment> storedImages = attachmentService.storeImages(user.getId(), imageFiles);
+        List<StoredChatAttachment> storedImages = attachmentService.storeImages(user.getId(), payload.images());
         try {
             Map<String, Object> parsedContentJson = contentSupport.parseJson(contentJson, "contentJson");
             SavedUserMessage savedMessage = saveUserMessage(
                 thread,
                 user,
-                normalizedContent,
+                payload.content(),
                 parsedContentJson,
                 storedImages
             );
 
-            recordUserAndAssistant(thread, user, savedMessage, normalizedContent, parsedContentJson);
+            recordUserAndAssistant(thread, user, savedMessage, payload.content(), parsedContentJson);
             threadRepository.flush();
             return responseMapper.toMessageResponse(savedMessage.message(), savedMessage.attachments());
         } catch (RuntimeException exception) {
             attachmentService.deleteStored(storedImages);
             throw exception;
         }
+    }
+
+    private MessagePayload messagePayload(String content, List<MultipartFile> images, String emptyPayloadMessage) {
+        String normalizedContent = contentSupport.normalizeContent(content);
+        List<MultipartFile> imageFiles = contentSupport.images(images);
+        assertMessagePayloadPresent(normalizedContent, imageFiles, emptyPayloadMessage);
+        return new MessagePayload(normalizedContent, imageFiles);
     }
 
     private SavedUserMessage saveUserMessage(
@@ -317,6 +320,12 @@ public class ChatService {
         ChatMessage message,
         List<ChatAttachment> attachments,
         List<StoredChatAttachment> storedAttachments
+    ) {
+    }
+
+    private record MessagePayload(
+        String content,
+        List<MultipartFile> images
     ) {
     }
 }

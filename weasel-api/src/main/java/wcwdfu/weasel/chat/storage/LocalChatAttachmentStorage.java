@@ -318,7 +318,7 @@ public class LocalChatAttachmentStorage implements ChatAttachmentStorage {
         for (int longEdge : longEdgeCandidates) {
             BufferedImage resized = resize(source, longEdge);
             for (float jpegQuality : qualityCandidates) {
-                EncodedImage encoded = encode(resized, ImageFormat.JPEG, jpegQuality);
+                EncodedImage encoded = encodeJpeg(resized, jpegQuality);
                 if (smallest == null || encoded.fileSizeBytes() < smallest.fileSizeBytes()) {
                     smallest = encoded;
                 }
@@ -340,27 +340,16 @@ public class LocalChatAttachmentStorage implements ChatAttachmentStorage {
         );
     }
 
-    private EncodedImage encode(BufferedImage image, ImageFormat format, float jpegQuality) throws Exception {
-        byte[] bytes = switch (format) {
-            case PNG -> writePng(image);
-            case JPEG -> writeJpeg(image, jpegQuality);
-        };
+    private EncodedImage encodeJpeg(BufferedImage image, float jpegQuality) throws Exception {
+        byte[] bytes = writeJpeg(image, jpegQuality);
         return new EncodedImage(
             bytes,
-            format.mimeType(),
+            "image/jpeg",
             image.getWidth(),
             image.getHeight(),
             bytes.length,
             sha256(bytes)
         );
-    }
-
-    private byte[] writePng(BufferedImage image) throws Exception {
-        ByteArrayOutputStream output = new ByteArrayOutputStream();
-        if (!ImageIO.write(image, "png", output)) {
-            throw new IllegalStateException("PNG writer was not found.");
-        }
-        return output.toByteArray();
     }
 
     private byte[] writeJpeg(BufferedImage image, float jpegQuality) throws Exception {
@@ -440,13 +429,6 @@ public class LocalChatAttachmentStorage implements ChatAttachmentStorage {
         return "image/png".equals(mimeType) || "image/jpeg".equals(mimeType);
     }
 
-    private ImageFormat displayFormat(String mimeType) {
-        if ("image/png".equals(mimeType)) {
-            return ImageFormat.PNG;
-        }
-        return ImageFormat.JPEG;
-    }
-
     private float quality(int configuredQuality, int defaultQuality) {
         int quality = configuredQuality > 0 ? configuredQuality : defaultQuality;
         return Math.min(100, Math.max(1, quality)) / 100.0f;
@@ -495,27 +477,6 @@ public class LocalChatAttachmentStorage implements ChatAttachmentStorage {
             message,
             details
         );
-    }
-
-    private enum ImageFormat {
-        PNG("image/png", ".png"),
-        JPEG("image/jpeg", ".jpg");
-
-        private final String mimeType;
-        private final String extension;
-
-        ImageFormat(String mimeType, String extension) {
-            this.mimeType = mimeType;
-            this.extension = extension;
-        }
-
-        String mimeType() {
-            return mimeType;
-        }
-
-        String extension() {
-            return extension;
-        }
     }
 
     private record EncodedImage(

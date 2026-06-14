@@ -22,8 +22,8 @@ Fields:
 ```text
 title       optional string
 content     optional string
-contentJson required JSON string for search
-images      required file[] for search
+contentJson required JSON string when submitting a search request
+images      required file[] when submitting a search request
 ```
 
 ## Send Message To Existing Thread
@@ -36,8 +36,8 @@ Fields:
 
 ```text
 content     optional string
-contentJson required JSON string for search
-images      required file[] for search
+contentJson required JSON string when submitting a search request
+images      required file[] when submitting a search request
 ```
 
 Search requests require at least one image. `content` is optional.

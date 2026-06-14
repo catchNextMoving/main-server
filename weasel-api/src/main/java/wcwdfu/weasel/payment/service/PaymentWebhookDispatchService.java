@@ -37,6 +37,9 @@ public class PaymentWebhookDispatchService {
             return;
         }
         if (transaction.getTransactionType() == PaymentTransactionType.SUBSCRIPTION) {
+            if (transaction.isPaid()) {
+                return;
+            }
             subscriptionPaymentService.confirmScheduledPayment(paymentId, payment);
             return;
         }

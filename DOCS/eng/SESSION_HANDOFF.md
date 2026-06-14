@@ -48,6 +48,11 @@ PortOne identity verification requires business registration and a PortOne chann
   - `GET /api/v1/market/candles`
   - Candle lookup uses `listingId + timeframe + startTime + endTime`.
   - Candle time values use UTC epoch seconds in API payloads.
+  - Candle range queries reject ranges estimated to exceed 5,000 candles.
+- Payment domain:
+  - One-time token payment prepare/confirm/refund APIs.
+  - PortOne webhook receive/verify/dispatch flow.
+  - Subscription prepare/start/cancel/change-plan/status APIs.
 
 ## Main APIs
 ### Start Login
@@ -112,11 +117,9 @@ POST /api/v1/identity-verifications/kr/portone/complete
 - Add failed-file retry flow for Binance ingestion.
 - Add file claiming with `FOR UPDATE SKIP LOCKED` for parallel batch workers.
 - Add `symbols=ALL`, `intervals=ALL`, and optional date filters to Binance discovery.
-- Add max candle count guard for `GET /api/v1/market/candles` range queries.
 - Optionally filter market catalog symbols/timeframes by actual imported candle availability.
 - Design chart image input, analysis-server integration, and similar-section search APIs.
 - Confirm PortOne response fields with real credentials. This is on hold until business registration and channel contracting are available.
 - Implement token debit service for search execution.
 - Design idempotency key for search debit.
-- Add payment/top-up domain.
 - Add user suspension, dormant, withdrawal, and deletion policies.

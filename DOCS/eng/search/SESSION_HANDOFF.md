@@ -106,19 +106,23 @@ analysis server call
 chart region extraction
 image feature extraction
 prompt intent extraction
-chart_window_feature precompute batch
+OHLCV window feature generation
+shape_vector storage/search
+event_summary generation
+future_return_summary generation
+pattern_spec generation
+chart_window_feature precompute batch and feature_version policy
 real similarity search
 real result mapper
-outcome metric definitions
 ```
 
 ## Next Discussion
-1. Confirm whether the analysis server should be a separate FastAPI service.
-2. Define Spring API server <-> analysis server request/response contract.
-3. Define image feature schema.
-4. Define `chart_window_feature` precompute flow and feature_version policy.
-5. Define similarity scoring.
-6. Define result outcome metrics.
+1. Revisit `chart_window_feature` around vector/index requirements.
+2. Finalize OHLCV window normalization v1.
+3. Finalize the natural-language `pattern_spec` schema.
+4. Define the feature generation batch and `feature_version` policy.
+5. Confirm the MVP search approach as `event_summary` filtering plus vector distance.
+6. Evaluate pgvector/HNSW for larger-scale search.
 
 ## Architecture Note
 ```text

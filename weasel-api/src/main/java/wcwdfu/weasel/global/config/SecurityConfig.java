@@ -2,7 +2,6 @@ package wcwdfu.weasel.global.config;
 
 import jakarta.servlet.DispatcherType;
 import java.util.List;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -21,16 +20,16 @@ public class SecurityConfig {
 
     private final CustomOAuth2UserService customOAuth2UserService;
     private final CustomOidcUserService customOidcUserService;
-    private final String frontendBaseUrl;
+    private final FrontendProperties frontendProperties;
 
     public SecurityConfig(
         CustomOAuth2UserService customOAuth2UserService,
         CustomOidcUserService customOidcUserService,
-        @Value("${app.frontend.base-url}") String frontendBaseUrl
+        FrontendProperties frontendProperties
     ) {
         this.customOAuth2UserService = customOAuth2UserService;
         this.customOidcUserService = customOidcUserService;
-        this.frontendBaseUrl = stripTrailingSlash(frontendBaseUrl);
+        this.frontendProperties = frontendProperties;
     }
 
     @Bean
@@ -48,7 +47,7 @@ public class SecurityConfig {
                 .anyRequest().authenticated()
             )
             .oauth2Login(oauth2 -> oauth2
-                .defaultSuccessUrl(frontendBaseUrl + "/auth/callback", true)
+                .defaultSuccessUrl(frontendProperties.baseUrl() + "/auth/callback", true)
                 .userInfoEndpoint(userInfo -> userInfo
                     .userService(customOAuth2UserService)
                     .oidcUserService(customOidcUserService)
@@ -68,7 +67,7 @@ public class SecurityConfig {
     @Bean
     CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(List.of(frontendBaseUrl));
+        configuration.setAllowedOrigins(frontendProperties.allowedOrigins());
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("*"));
         configuration.setAllowCredentials(true);
@@ -76,12 +75,5 @@ public class SecurityConfig {
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);
         return source;
-    }
-
-    private String stripTrailingSlash(String value) {
-        if (value.endsWith("/")) {
-            return value.substring(0, value.length() - 1);
-        }
-        return value;
     }
 }

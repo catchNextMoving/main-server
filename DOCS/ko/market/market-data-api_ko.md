@@ -204,11 +204,12 @@ Market API는 아래 형태의 에러 응답을 반환한다.
 MARKET_INVALID_REQUEST
 MARKET_SYMBOL_NOT_FOUND
 MARKET_TIMEFRAME_NOT_SUPPORTED
+MARKET_CANDLE_RANGE_TOO_LARGE
 ```
 
 ## 현재 제한과 다음 보강
 - Catalog는 `market_symbol` row를 기준으로 symbol을 반환한다. 해당 symbol/timeframe에 실제 candle이 있는지까지는 아직 필터링하지 않는다.
-- Candle range가 지나치게 큰 경우를 제한하는 max candle count 검증은 아직 없다. 프론트 연동 후 운영 안전장치로 추가하는 것이 좋다.
+- Candle range query는 추정 candle 수가 5,000개를 초과하면 거부한다.
 - 유사도 검색 결과 구간을 차트에 overlay하는 API는 아직 별도 설계가 필요하다.
 
 ## 검증

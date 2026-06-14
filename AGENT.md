@@ -58,7 +58,7 @@ Service identity: "Historical Crypto Chart Similarity Search"
 - Add/update tests together with code changes whenever possible.
 - Leave rationale for important decisions in PRs or commit messages.
 - Commit messages must use an English prefix and Korean content.
-  Example: `feat: 이미지 리사이징 저장 정책 추가`
+  Example: `feat: <Korean summary>`
 
 ## 5) Documentation Rules
 - Documents should focus on current state, settled policies, structure, and next work.
@@ -71,3 +71,6 @@ Service identity: "Historical Crypto Chart Similarity Search"
 - If requirements are unclear, ask first instead of assuming.
 - Check impact before changes; share verification results after changes.
 - If blocked or failed, provide the cause and 1-2 alternatives.
+
+## 7) Language Note
+Most collaboration and task discussion for this project will happen in Korean. This document is intentionally written in English to make it easier for AI agents to parse and interpret consistently before working.

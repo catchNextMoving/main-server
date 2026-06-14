@@ -1,5 +1,6 @@
 package wcwdfu.weasel.chat.service;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -55,7 +56,7 @@ public class ChatAttachmentService {
     }
 
     public List<StoredChatAttachment> storeImages(Long userId, List<MultipartFile> images) {
-        List<StoredChatAttachment> storedImages = new java.util.ArrayList<>();
+        List<StoredChatAttachment> storedImages = new ArrayList<>();
         try {
             for (MultipartFile image : images) {
                 storedImages.add(attachmentStorage.storeImage(userId, image));
@@ -165,7 +166,6 @@ public class ChatAttachmentService {
         );
     }
 
-    @SuppressWarnings("unchecked")
     private AttachmentVariant resolveVariant(ChatAttachment attachment, String requestedVariant) {
         String variant = requestedVariant == null || requestedVariant.isBlank()
             ? "display"

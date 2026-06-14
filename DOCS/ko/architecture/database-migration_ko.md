@@ -18,14 +18,22 @@ weasel-core/src/main/resources/db/migration
 - 가능한 additive migration을 선호한다.
 - 공유 환경에 적용된 migration은 수정하지 않는다.
 
-## 마켓 데이터 테이블
-현재 공통 migration:
+## 현재 공통 migration
 
 ```text
 V1__create_user_domain_tables.sql
 V2__create_market_data_tables.sql
+V3__create_chat_tables.sql
+V4__create_chart_search_tables.sql
+V5__create_payment_tables.sql
+V6__create_payment_refund_tables.sql
 ```
 
-`V1`은 사용자 계정, 토큰, 본인인증 테이블을 생성한다. `V2`는 market symbol, kline interval, market data file, kline candle 테이블을 생성한다.
+`V1`은 사용자 계정, 토큰, 본인인증 테이블을 생성한다.
+`V2`는 market symbol, kline interval, market data file, kline candle 테이블을 생성한다.
+`V3`은 chat thread, message, attachment 테이블을 생성한다.
+`V4`는 chart search request, result set, window feature 테이블을 생성한다.
+`V5`는 payment product, transaction, agreement, credit lot, webhook event, billing key, subscription 테이블을 생성한다.
+`V6`은 payment refund 테이블을 생성한다.
 
-이후 스키마 변경은 기존 적용 migration을 수정하지 않고 `V3+` 새 migration으로 추가한다.
+이후 스키마 변경은 기존 적용 migration을 수정하지 않고 `V7+` 새 migration으로 추가한다.

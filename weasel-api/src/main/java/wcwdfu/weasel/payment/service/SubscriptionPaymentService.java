@@ -1,10 +1,6 @@
 package wcwdfu.weasel.payment.service;
 
 import java.time.Instant;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
-import java.time.ZonedDateTime;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,7 +31,6 @@ public class SubscriptionPaymentService {
 
     private static final String PROVIDER_PORTONE = "PORTONE";
     private static final String BILLING_KEY_METHOD_CARD = "CARD";
-    private static final ZoneId BILLING_ZONE = ZoneId.of("Asia/Seoul");
 
     private final PortOnePaymentProperties portOnePaymentProperties;
     private final PortOnePaymentClient portOnePaymentClient;
@@ -70,7 +65,7 @@ public class SubscriptionPaymentService {
     public PrepareSubscriptionResponse prepare(String googleSub, PrepareSubscriptionRequest request) {
         portOnePaymentProperties.validateReady();
         userAccountService.getByGoogleSubOrThrow(googleSub);
-        PaymentProduct plan = subscriptionPlan(request.planCode());
+        PaymentProduct plan = PaymentProducts.subscriptionPlan(paymentProductRepository, request.planCode());
         return new PrepareSubscriptionResponse(
             portOnePaymentProperties.storeId(),
             portOnePaymentProperties.paymentChannelKey(),
@@ -157,7 +152,7 @@ public class SubscriptionPaymentService {
         if (subscriptionRepository.existsByUserAccountIdAndStatus(user.getId(), SubscriptionStatus.ACTIVE)) {
             throw new IllegalStateException("Active subscription already exists.");
         }
-        PaymentProduct plan = subscriptionPlan(request.planCode());
+        PaymentProduct plan = PaymentProducts.subscriptionPlan(paymentProductRepository, request.planCode());
         BillingKey billingKey = billingKeyRepository.findByBillingKey(request.billingKey())
             .filter(BillingKey::isActive)
             .map(existing -> {
@@ -194,7 +189,7 @@ public class SubscriptionPaymentService {
     ) {
         PaymentTransaction transaction = paymentTransactionRepository.findByPaymentId(paymentId)
             .orElseThrow(() -> new IllegalArgumentException("Prepared subscription payment not found."));
-        validatePaymentMatchesTransaction(transaction, payment);
+        PaymentTransactionVerifier.verifyMatchesPortOnePayment(transaction, payment);
         UserSubscription subscription = subscriptionRepository.findById(subscriptionId)
             .orElseThrow(() -> new IllegalArgumentException("Prepared subscription not found."));
 
@@ -205,8 +200,8 @@ public class SubscriptionPaymentService {
         }
 
         Instant paidAt = payment.paidAt() == null ? Instant.now() : payment.paidAt();
-        int billingAnchorDay = billingAnchorDay(paidAt);
-        Instant periodEnd = nextMonthlyPeriodEnd(paidAt, billingAnchorDay);
+        int billingAnchorDay = SubscriptionBillingPeriods.anchorDay(paidAt);
+        Instant periodEnd = SubscriptionBillingPeriods.nextMonthlyPeriodEnd(paidAt, billingAnchorDay);
         transaction.markPaid(paidAt);
         subscription.activate(paidAt, periodEnd, billingAnchorDay);
         return new ActivatedSubscription(
@@ -243,7 +238,7 @@ public class SubscriptionPaymentService {
     private ActivatedSubscription completeScheduledPayment(String paymentId, PortOnePayment payment) {
         PaymentTransaction transaction = paymentTransactionRepository.findByPaymentId(paymentId)
             .orElseThrow(() -> new IllegalArgumentException("Prepared subscription payment not found."));
-        validatePaymentMatchesTransaction(transaction, payment);
+        PaymentTransactionVerifier.verifyMatchesPortOnePayment(transaction, payment);
         UserSubscription subscription = subscriptionRepository.findByNextPaymentId(paymentId)
             .orElseThrow(() -> new IllegalArgumentException("Subscription scheduled payment not found."));
 
@@ -259,9 +254,9 @@ public class SubscriptionPaymentService {
 
         Instant paidAt = payment.paidAt() == null ? Instant.now() : payment.paidAt();
         int billingAnchorDay = subscription.getBillingAnchorDay() == null
-            ? billingAnchorDay(paidAt)
+            ? SubscriptionBillingPeriods.anchorDay(paidAt)
             : subscription.getBillingAnchorDay();
-        Instant periodEnd = nextMonthlyPeriodEnd(paidAt, billingAnchorDay);
+        Instant periodEnd = SubscriptionBillingPeriods.nextMonthlyPeriodEnd(paidAt, billingAnchorDay);
         transaction.markPaid(paidAt);
         subscription.activate(paidAt, periodEnd, billingAnchorDay);
         return new ActivatedSubscription(
@@ -295,37 +290,6 @@ public class SubscriptionPaymentService {
             paidTransaction.getCurrency(),
             subscription.getCurrentPeriodEnd()
         );
-    }
-
-    private PaymentProduct subscriptionPlan(String planCode) {
-        if (planCode == null || planCode.isBlank()) {
-            throw new IllegalArgumentException("planCode is required.");
-        }
-        return paymentProductRepository.findByCode(planCode)
-            .filter(PaymentProduct::isSubscriptionPlan)
-            .orElseThrow(() -> new IllegalArgumentException("Subscription plan not found."));
-    }
-
-    private void validatePaymentMatchesTransaction(PaymentTransaction transaction, PortOnePayment payment) {
-        if (transaction.getAmount() != payment.amount()) {
-            throw new IllegalStateException("Payment amount does not match prepared transaction.");
-        }
-        if (!transaction.getCurrency().equals(payment.currency())) {
-            throw new IllegalStateException("Payment currency does not match prepared transaction.");
-        }
-    }
-
-    private int billingAnchorDay(Instant paidAt) {
-        return paidAt.atZone(BILLING_ZONE).getDayOfMonth();
-    }
-
-    private Instant nextMonthlyPeriodEnd(Instant periodStart, int billingAnchorDay) {
-        ZonedDateTime start = periodStart.atZone(BILLING_ZONE);
-        LocalDate nextMonth = start.toLocalDate().plusMonths(1);
-        int billingDay = Math.min(billingAnchorDay, nextMonth.lengthOfMonth());
-        LocalDate billingDate = nextMonth.withDayOfMonth(billingDay);
-        LocalDateTime billingDateTime = LocalDateTime.of(billingDate, start.toLocalTime());
-        return billingDateTime.atZone(BILLING_ZONE).toInstant();
     }
 
     private record PreparedSubscription(

@@ -160,6 +160,5 @@ Backend:
 - Only allow users to access their own threads, messages, and attachments.
 
 ## Next Integration Work
-- Add `chart_search_request` and link it to `thread_id`, `user_message_id`, and `assistant_message_id`.
-- Store analysis results as `ASSISTANT` role messages.
 - Add `S3ChatAttachmentStorage` when production object storage is chosen.
+- Replace the mock chart search job with the real analysis-server integration.

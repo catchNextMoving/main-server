@@ -39,6 +39,8 @@ image only     -> image feature only
 load more      -> explicit UI control, not natural language
 ```
 
+Prompt text is not searched directly. It should be translated into a structured `pattern_spec` that can adjust event-summary filters, similarity weights, reranking, and result explanations.
+
 ## Metadata Rules
 Symbol, date range, and timeframe are auxiliary by default.
 
@@ -49,6 +51,7 @@ EXACT_TIMEFRAME && timeframe unknown -> ask timeframe
 SAME_TIME_UNIT && time unit unknown  -> ask time unit
 SAME_SYMBOL_ONLY && symbol unknown   -> ask symbol
 chart region not detected            -> ask for another image
+metadata conflict                    -> ask for confirmation
 ```
 
 ## Async Flow
@@ -76,6 +79,8 @@ volatility expansion/compression
 volume spike, if visible
 intent weights
 ```
+
+OHLCV normalization v1 should be finalized before real search implementation. The current direction is to discard absolute price level and compare normalized close path, returns, candle range/body/wick ratios, and optional volume features across fixed-size windows.
 
 Precomputed window feature:
 
@@ -147,7 +152,22 @@ Not implemented:
 
 ```text
 analysis server call
-image feature extraction
-similarity search
+OHLCV window feature generation
+shape_vector storage/search
+event_summary generation
+future_return_summary generation
+pattern_spec generation
+image queryFeature extraction
+real similarity search
 real result mapper
+```
+
+## Next Work
+```text
+1. Revisit chart_window_feature around vector/index requirements.
+2. Finalize OHLCV window normalization v1.
+3. Finalize pattern_spec schema.
+4. Design feature generation batch and feature_version policy.
+5. Confirm MVP search as event_summary filter + vector distance.
+6. Evaluate pgvector/HNSW for larger-scale search.
 ```

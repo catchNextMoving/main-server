@@ -83,7 +83,7 @@ public class SubscriptionPlanChangeService {
         UserAccount user = userAccountService.getByGoogleSubOrThrow(googleSub);
         UserSubscription subscription = activeSubscription(user);
         PaymentProduct currentPlan = subscription.getPlan();
-        PaymentProduct targetPlan = subscriptionPlan(request.planCode());
+        PaymentProduct targetPlan = PaymentProducts.subscriptionPlan(paymentProductRepository, request.planCode());
         if (currentPlan.getCode().equals(targetPlan.getCode())) {
             throw new IllegalArgumentException("Target plan is already active.");
         }
@@ -148,7 +148,7 @@ public class SubscriptionPlanChangeService {
     private AppliedPlanChange completeUpgrade(PreparedPlanChange prepared, PortOnePayment payment) {
         PaymentTransaction transaction = paymentTransactionRepository.findByPaymentId(prepared.paymentId())
             .orElseThrow(() -> new IllegalArgumentException("Prepared upgrade payment not found."));
-        validatePaymentMatchesTransaction(transaction, payment);
+        PaymentTransactionVerifier.verifyMatchesPortOnePayment(transaction, payment);
         UserSubscription subscription = subscriptionRepository.findById(prepared.subscriptionId())
             .orElseThrow(() -> new IllegalArgumentException("Active subscription not found."));
 
@@ -164,7 +164,7 @@ public class SubscriptionPlanChangeService {
             );
         }
 
-        PaymentProduct targetPlan = subscriptionPlan(prepared.targetPlanCode());
+        PaymentProduct targetPlan = PaymentProducts.subscriptionPlan(paymentProductRepository, prepared.targetPlanCode());
         transaction.markPaid(payment.paidAt() == null ? Instant.now() : payment.paidAt());
         subscription.applyImmediatePlanChange(targetPlan, prepared.additionalTokenAmount());
         return AppliedPlanChange.changed(
@@ -182,7 +182,7 @@ public class SubscriptionPlanChangeService {
     private AppliedPlanChange scheduleDowngrade(PreparedPlanChange prepared) {
         UserSubscription subscription = subscriptionRepository.findById(prepared.subscriptionId())
             .orElseThrow(() -> new IllegalArgumentException("Active subscription not found."));
-        PaymentProduct targetPlan = subscriptionPlan(prepared.targetPlanCode());
+        PaymentProduct targetPlan = PaymentProducts.subscriptionPlan(paymentProductRepository, prepared.targetPlanCode());
         subscription.schedulePlanChange(targetPlan);
         markOldNextPaymentCanceled(prepared.oldNextPaymentId());
         return AppliedPlanChange.changed(
@@ -289,24 +289,6 @@ public class SubscriptionPlanChangeService {
     private UserSubscription activeSubscription(UserAccount user) {
         return subscriptionRepository.findByUserAccountIdAndStatus(user.getId(), SubscriptionStatus.ACTIVE)
             .orElseThrow(() -> new IllegalStateException("Active subscription not found."));
-    }
-
-    private PaymentProduct subscriptionPlan(String planCode) {
-        if (planCode == null || planCode.isBlank()) {
-            throw new IllegalArgumentException("planCode is required.");
-        }
-        return paymentProductRepository.findByCode(planCode)
-            .filter(PaymentProduct::isSubscriptionPlan)
-            .orElseThrow(() -> new IllegalArgumentException("Subscription plan not found."));
-    }
-
-    private void validatePaymentMatchesTransaction(PaymentTransaction transaction, PortOnePayment payment) {
-        if (transaction.getAmount() != payment.amount()) {
-            throw new IllegalStateException("Payment amount does not match prepared transaction.");
-        }
-        if (!transaction.getCurrency().equals(payment.currency())) {
-            throw new IllegalStateException("Payment currency does not match prepared transaction.");
-        }
     }
 
     private record PreparedPlanChange(

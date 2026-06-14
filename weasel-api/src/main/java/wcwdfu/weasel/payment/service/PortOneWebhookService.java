@@ -11,6 +11,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import wcwdfu.weasel.payment.api.response.PortOneWebhookResponse;
 import wcwdfu.weasel.payment.domain.PaymentWebhookEvent;
 import wcwdfu.weasel.payment.infra.PaymentWebhookEventRepository;
+import wcwdfu.weasel.payment.infra.PortOneJson;
 import wcwdfu.weasel.payment.infra.PortOnePayment;
 import wcwdfu.weasel.payment.infra.PortOnePaymentClient;
 import wcwdfu.weasel.payment.infra.StandardWebhookVerifier;
@@ -92,50 +93,17 @@ public class PortOneWebhookService {
             JsonNode root = objectMapper.readTree(rawPayload);
             String eventId = verifiedWebhookId;
             if (eventId == null || eventId.isBlank()) {
-                eventId = firstText(root, "webhookId", "eventId", "id");
+                eventId = PortOneJson.firstText(root, "webhookId", "eventId", "id");
             }
             if (eventId == null || eventId.isBlank()) {
                 eventId = "sha256:" + sha256(rawPayload);
             }
-            String eventType = firstText(root, "type", "eventType");
-            String paymentId = findText(root, "paymentId");
+            String eventType = PortOneJson.firstText(root, "type", "eventType");
+            String paymentId = PortOneJson.textValue(root, "paymentId", null);
             return new ParsedWebhook(eventId, eventType, paymentId);
         } catch (Exception exception) {
             throw new IllegalArgumentException("Invalid PortOne webhook payload.", exception);
         }
-    }
-
-    private String firstText(JsonNode root, String... fieldNames) {
-        for (String fieldName : fieldNames) {
-            JsonNode direct = root.get(fieldName);
-            if (direct != null && direct.isTextual()) {
-                return direct.asText();
-            }
-        }
-        for (String fieldName : fieldNames) {
-            String found = findText(root, fieldName);
-            if (found != null) {
-                return found;
-            }
-        }
-        return null;
-    }
-
-    private String findText(JsonNode node, String fieldName) {
-        if (node == null) {
-            return null;
-        }
-        JsonNode direct = node.get(fieldName);
-        if (direct != null && direct.isTextual()) {
-            return direct.asText();
-        }
-        for (JsonNode child : node) {
-            String found = findText(child, fieldName);
-            if (found != null) {
-                return found;
-            }
-        }
-        return null;
     }
 
     private String sha256(String value) throws Exception {

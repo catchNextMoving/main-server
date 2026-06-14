@@ -165,7 +165,7 @@ public class OneTimePaymentService {
                 lot.getExpiresAt()
             );
         }
-        validatePaymentMatchesTransaction(transaction, payment);
+        PaymentTransactionVerifier.verifyMatchesPortOnePayment(transaction, payment);
         if (!payment.isPaid()) {
             transaction.markFailed("PortOne payment status is " + payment.status() + ".");
             return new ConfirmOneTimePaymentResponse(false, false, paymentId, wallet.getTokenBalance(), 0L, null);
@@ -196,15 +196,6 @@ public class OneTimePaymentService {
             tokenAmount,
             expiresAt
         );
-    }
-
-    private void validatePaymentMatchesTransaction(PaymentTransaction transaction, PortOnePayment payment) {
-        if (transaction.getAmount() != payment.amount()) {
-            throw new IllegalStateException("Payment amount does not match prepared transaction.");
-        }
-        if (!transaction.getCurrency().equals(payment.currency())) {
-            throw new IllegalStateException("Payment currency does not match prepared transaction.");
-        }
     }
 
     private void validateOneTimeAgreements(PrepareOneTimePaymentRequest request) {

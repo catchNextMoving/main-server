@@ -29,6 +29,8 @@ weasel-core/src/main/java/wcwdfu/weasel/user/credit/lot
 - 토큰 만료, 환불 제한, 즉시 공급에 대한 결제 전 동의 기록.
 - 기본 상품 seed:
   - `token_500`: 4,900원, 500토큰 지급.
+  - `token_plus`: 14,900원, 1,650토큰 지급.
+  - `token_max`: 44,900원, 5,445토큰 지급.
   - `plus`: 9,900원 월정액 구독, 구독제 토큰 1,650개, 임시 제한 1주 100건.
   - `plus_x2`: 21,900원 월정액 구독, 구독제 토큰 3,300개, 임시 제한 1주 200건.
 
@@ -85,7 +87,7 @@ POST /api/v1/payments/one-time/prepare
   "amount": 4900,
   "currency": "KRW",
   "productCode": "token_500",
-  "tokenAmount": 300,
+  "tokenAmount": 500,
   "tokenExpiresInDays": 365
 }
 ```

@@ -21,6 +21,7 @@ import wcwdfu.weasel.user.identity.domain.IdentityVerificationStatus;
 import wcwdfu.weasel.user.identity.domain.IdentityVerificationType;
 import wcwdfu.weasel.user.identity.domain.UserIdentityVerification;
 import wcwdfu.weasel.user.identity.infra.IdentityVerificationDetailKrRepository;
+import wcwdfu.weasel.user.identity.infra.PortOneIdentityVerificationJson;
 import wcwdfu.weasel.user.identity.infra.PortOneIdentityVerificationClient;
 import wcwdfu.weasel.user.identity.infra.UserIdentityVerificationRepository;
 
@@ -129,7 +130,7 @@ public class KrIdentityVerificationService {
             return new PortOneIdentityVerificationResultResponse(false, false, false, wallet.getTokenBalance());
         }
 
-        String portOneStatus = textValue(verification, "status");
+        String portOneStatus = PortOneIdentityVerificationJson.textValue(verification, "status");
         if (!"VERIFIED".equals(portOneStatus)) {
             if ("FAILED".equals(portOneStatus)) {
                 pendingVerification.markFailed();
@@ -137,16 +138,20 @@ public class KrIdentityVerificationService {
             return new PortOneIdentityVerificationResultResponse(false, false, false, wallet.getTokenBalance());
         }
 
-        String ciHash = identityHashService.hmacSha256(requiredTextValue(verification, "ci"));
+        String ciHash = identityHashService.hmacSha256(
+            PortOneIdentityVerificationJson.requiredTextValue(verification, "ci")
+        );
         if (detailKrRepository.findByCiHash(ciHash).isPresent()) {
             pendingVerification.markVerified(now);
             return new PortOneIdentityVerificationResultResponse(true, false, true, wallet.getTokenBalance());
         }
-        String phoneE164 = normalizeKrPhone(requiredTextValue(verification, "phoneNumber"));
+        String phoneE164 = KrPhoneNumbers.normalizeE164(
+            PortOneIdentityVerificationJson.requiredTextValue(verification, "phoneNumber")
+        );
         String phoneHash = identityHashService.hmacSha256(phoneE164);
-        String di = textValue(verification, "di");
+        String di = PortOneIdentityVerificationJson.textValue(verification, "di");
         String diHash = di == null ? null : identityHashService.hmacSha256(di);
-        String carrier = textValue(verification, "operator");
+        String carrier = PortOneIdentityVerificationJson.textValue(verification, "operator");
 
         pendingVerification.markVerified(now);
         detailKrRepository.save(new IdentityVerificationDetailKr(
@@ -172,39 +177,4 @@ public class KrIdentityVerificationService {
         return new PortOneIdentityVerificationResultResponse(true, true, false, wallet.getTokenBalance());
     }
 
-    private String requiredTextValue(JsonNode node, String fieldName) {
-        String value = textValue(node, fieldName);
-        if (value == null || value.isBlank()) {
-            throw new IllegalStateException("PortOne verification response does not contain " + fieldName + ".");
-        }
-        return value;
-    }
-
-    private String textValue(JsonNode node, String fieldName) {
-        if (node == null) {
-            return null;
-        }
-        JsonNode direct = node.get(fieldName);
-        if (direct != null && direct.isTextual()) {
-            return direct.asText();
-        }
-        for (JsonNode child : node) {
-            String found = textValue(child, fieldName);
-            if (found != null) {
-                return found;
-            }
-        }
-        return null;
-    }
-
-    private String normalizeKrPhone(String phoneNumber) {
-        String digits = phoneNumber.replaceAll("[^0-9]", "");
-        if (digits.startsWith("82")) {
-            return "+" + digits;
-        }
-        if (digits.startsWith("0")) {
-            return "+82" + digits.substring(1);
-        }
-        throw new IllegalArgumentException("Unsupported KR phone number format: " + phoneNumber);
-    }
 }

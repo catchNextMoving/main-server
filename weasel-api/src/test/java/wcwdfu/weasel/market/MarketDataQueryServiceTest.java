@@ -56,6 +56,23 @@ class MarketDataQueryServiceTest {
     }
 
     @Test
+    void catalogShouldFormatPerpetualListings() {
+        MarketSymbol symbol = marketSymbol(MarketType.COIN_M_FUTURES, "BTCUSD");
+        when(intervalRepository.findByCodeInAndEnabledTrue(Mockito.anyCollection()))
+            .thenReturn(intervals("1h"));
+        when(marketSymbolRepository.findByExchangeOrderByMarketTypeAscSymbolAsc(Exchange.BINANCE))
+            .thenReturn(List.of(symbol));
+
+        MarketCatalogResponse result = service.catalog();
+
+        assertThat(result.symbols()).hasSize(1);
+        assertThat(result.symbols().get(0).id()).isEqualTo("binance-coinm-perp-btcusd");
+        assertThat(result.symbols().get(0).instrumentType()).isEqualTo("perpetual");
+        assertThat(result.symbols().get(0).market()).isEqualTo("futures");
+        assertThat(result.symbols().get(0).displayName()).isEqualTo("BTC/USD Perp");
+    }
+
+    @Test
     void candlesShouldReturnCandlesInRequestedTimeRange() {
         MarketSymbol symbol = marketSymbol(MarketType.SPOT, "BTCUSDT");
         ReflectionTestUtils.setField(symbol, "id", 10L);
@@ -111,6 +128,22 @@ class MarketDataQueryServiceTest {
             .isInstanceOf(MarketApiException.class)
             .extracting("code")
             .isEqualTo("MARKET_INVALID_REQUEST");
+    }
+
+    @Test
+    void candlesShouldRejectTooLargeRange() {
+        when(intervalRepository.findByCodeInAndEnabledTrue(Mockito.anyCollection()))
+            .thenReturn(intervals("1h"));
+
+        assertThatThrownBy(() -> service.candles(
+            "binance-spot-btcusdt",
+            "1h",
+            Instant.parse("2026-01-01T00:00:00Z").getEpochSecond(),
+            Instant.parse("2026-08-01T00:00:00Z").getEpochSecond()
+        ))
+            .isInstanceOf(MarketApiException.class)
+            .extracting("code")
+            .isEqualTo("MARKET_CANDLE_RANGE_TOO_LARGE");
     }
 
     private List<KlineInterval> intervals(String... codes) {

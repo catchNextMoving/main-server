@@ -6,7 +6,8 @@ Documents the service token wallet and token ledger.
 Code path:
 
 ```text
-src/main/java/wcwdfu/weasel/user/credit
+weasel-core/src/main/java/wcwdfu/weasel/user/credit
+weasel-core/src/main/java/wcwdfu/weasel/user/credit/lot
 ```
 
 ## Main Classes
@@ -33,6 +34,8 @@ Key constraints/indexes:
 - `user_credit_wallet.user_id` unique
 - `user_credit_ledger.user_id, created_at desc` index
 - `user_credit_ledger.reference_type, reference_id` index
+- `user_credit_lot.payment_transaction_id` unique
+- `user_credit_lot.user_id, expires_at` index
 
 ## Model Rules
 `UserCreditWallet` is the fast-read table for the current balance.
@@ -74,6 +77,5 @@ user_credit_lot
 - Extract token credit/debit service.
 - Debit `SEARCH_DEBIT` when running a search.
 - Design idempotency keys to prevent duplicate debits.
-- Record `PURCHASE_CREDIT` after successful payment.
 - Consume paid lots by earliest expiration when token debit is implemented.
 - Refund and recovery policy.
