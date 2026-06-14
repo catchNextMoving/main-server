@@ -83,7 +83,7 @@ class SubscriptionPaymentServiceTest {
         );
 
         assertThat(response.storeId()).isEqualTo("store-id");
-        assertThat(response.channelKey()).isEqualTo("payment-channel-key");
+        assertThat(response.channelKey()).isEqualTo("billing-channel-key");
         assertThat(response.billingKeyMethod()).isEqualTo("CARD");
         assertThat(response.planCode()).isEqualTo("plus");
         assertThat(response.amount()).isEqualTo(9900L);
@@ -241,7 +241,7 @@ class SubscriptionPaymentServiceTest {
 
     private SubscriptionPaymentService service() {
         return new SubscriptionPaymentService(
-            new PortOnePaymentProperties("api-secret", "store-id", "payment-channel-key"),
+            new PortOnePaymentProperties("api-secret", "store-id", "one-time-channel-key", "billing-channel-key"),
             portOnePaymentClient,
             userAccountService,
             paymentProductRepository,
@@ -284,7 +284,7 @@ class SubscriptionPaymentServiceTest {
     }
 
     private BillingKey billingKey(UserAccount user, String billingKeyValue, Long id) {
-        BillingKey billingKey = new BillingKey(user, billingKeyValue, "PORTONE", "payment-channel-key");
+        BillingKey billingKey = new BillingKey(user, billingKeyValue, "PORTONE", "billing-channel-key");
         ReflectionTestUtils.setField(billingKey, "id", id);
         return billingKey;
     }
@@ -296,7 +296,7 @@ class SubscriptionPaymentServiceTest {
             paymentId,
             PaymentTransactionType.SUBSCRIPTION,
             "PORTONE",
-            "payment-channel-key",
+            "billing-channel-key",
             plan.getName() + " subscription"
         );
     }

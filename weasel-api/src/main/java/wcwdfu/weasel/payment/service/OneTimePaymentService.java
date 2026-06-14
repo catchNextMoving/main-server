@@ -94,7 +94,7 @@ public class OneTimePaymentService {
             paymentId,
             PaymentTransactionType.ONE_TIME,
             PROVIDER_PORTONE,
-            portOnePaymentProperties.paymentChannelKey(),
+            portOnePaymentProperties.oneTimePaymentChannelKey(),
             orderName
         ));
         paymentAgreementRepository.save(new PaymentAgreement(
@@ -109,7 +109,7 @@ public class OneTimePaymentService {
 
         return new PrepareOneTimePaymentResponse(
             portOnePaymentProperties.storeId(),
-            portOnePaymentProperties.paymentChannelKey(),
+            portOnePaymentProperties.oneTimePaymentChannelKey(),
             paymentId,
             orderName,
             product.getPriceAmount(),

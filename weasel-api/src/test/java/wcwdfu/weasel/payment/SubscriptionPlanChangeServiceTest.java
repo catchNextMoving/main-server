@@ -199,7 +199,7 @@ class SubscriptionPlanChangeServiceTest {
 
     private SubscriptionPlanChangeService service() {
         return new SubscriptionPlanChangeService(
-            new PortOnePaymentProperties("api-secret", "store-id", "payment-channel-key"),
+            new PortOnePaymentProperties("api-secret", "store-id", "one-time-channel-key", "billing-channel-key"),
             portOnePaymentClient,
             userAccountService,
             paymentProductRepository,
@@ -241,7 +241,7 @@ class SubscriptionPlanChangeServiceTest {
     }
 
     private UserSubscription activeSubscription(UserAccount user, PaymentProduct plan, Long id) {
-        BillingKey billingKey = new BillingKey(user, "billing-key-1", "PORTONE", "payment-channel-key");
+        BillingKey billingKey = new BillingKey(user, "billing-key-1", "PORTONE", "billing-channel-key");
         ReflectionTestUtils.setField(billingKey, "id", 10L);
         UserSubscription subscription = new UserSubscription(user, plan, billingKey);
         ReflectionTestUtils.setField(subscription, "id", id);
@@ -259,7 +259,7 @@ class SubscriptionPlanChangeServiceTest {
             "subscription-payment-old",
             PaymentTransactionType.SUBSCRIPTION,
             "PORTONE",
-            "payment-channel-key",
+            "billing-channel-key",
             plan.getName() + " subscription"
         );
         transactions.put(oldTransaction.getPaymentId(), oldTransaction);

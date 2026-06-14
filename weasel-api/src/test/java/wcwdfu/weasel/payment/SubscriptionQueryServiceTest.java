@@ -86,7 +86,7 @@ class SubscriptionQueryServiceTest {
             true
         );
         ReflectionTestUtils.setField(plan, "id", 100L);
-        BillingKey billingKey = new BillingKey(user, "billing-key-1", "PORTONE", "payment-channel-key");
+        BillingKey billingKey = new BillingKey(user, "billing-key-1", "PORTONE", "billing-channel-key");
         UserSubscription subscription = new UserSubscription(user, plan, billingKey);
         Instant start = Instant.now().minusSeconds(60L);
         subscription.activate(start, start.plusSeconds(30L * 24L * 60L * 60L), 12);

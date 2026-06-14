@@ -221,7 +221,7 @@ class OneTimePaymentRefundServiceTest {
             "payment-1",
             PaymentTransactionType.ONE_TIME,
             "PORTONE",
-            "payment-channel-key",
+            "one-time-channel-key",
             "500 tokens"
         );
         transaction.markPaid(paidAt);

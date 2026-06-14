@@ -8,16 +8,19 @@ public class PortOnePaymentProperties {
 
     private final String apiSecret;
     private final String storeId;
-    private final String paymentChannelKey;
+    private final String oneTimePaymentChannelKey;
+    private final String billingPaymentChannelKey;
 
     public PortOnePaymentProperties(
         @Value("${portone.api-secret:}") String apiSecret,
         @Value("${portone.store-id:}") String storeId,
-        @Value("${portone.payment.channel-key:}") String paymentChannelKey
+        @Value("${portone.payment.kg-inicis.one-time-channel-key:}") String oneTimePaymentChannelKey,
+        @Value("${portone.payment.kg-inicis.billing-channel-key:}") String billingPaymentChannelKey
     ) {
         this.apiSecret = apiSecret;
         this.storeId = storeId;
-        this.paymentChannelKey = paymentChannelKey;
+        this.oneTimePaymentChannelKey = oneTimePaymentChannelKey;
+        this.billingPaymentChannelKey = billingPaymentChannelKey;
     }
 
     public String apiSecret() {
@@ -28,12 +31,19 @@ public class PortOnePaymentProperties {
         return storeId;
     }
 
-    public String paymentChannelKey() {
-        return paymentChannelKey;
+    public String oneTimePaymentChannelKey() {
+        return oneTimePaymentChannelKey;
+    }
+
+    public String billingPaymentChannelKey() {
+        return billingPaymentChannelKey;
     }
 
     public void validateReady() {
-        if (apiSecret.isBlank() || storeId.isBlank() || paymentChannelKey.isBlank()) {
+        if (apiSecret.isBlank()
+            || storeId.isBlank()
+            || oneTimePaymentChannelKey.isBlank()
+            || billingPaymentChannelKey.isBlank()) {
             throw new IllegalStateException("PortOne payment properties are not configured.");
         }
     }

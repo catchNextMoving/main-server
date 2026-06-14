@@ -180,7 +180,7 @@ PortOne 콘솔:
 - 비즈니스 정보 등록 완료.
 - 결제대행사/결제수단 신청.
 - 결제 채널 생성.
-- `PORTONE_PAYMENT_CHANNEL_KEY` 확보.
+- `PORTONE_KG_INICIS_ONE_TIME_CHANNEL_KEY`와 `PORTONE_KG_INICIS_BILLING_CHANNEL_KEY` 확보.
 - 웹훅 URL 등록: `/api/v1/payments/portone/webhook`.
 - 테스트/실연동 채널 구분.
 

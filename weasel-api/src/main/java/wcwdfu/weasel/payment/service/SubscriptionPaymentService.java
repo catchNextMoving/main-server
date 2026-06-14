@@ -68,7 +68,7 @@ public class SubscriptionPaymentService {
         PaymentProduct plan = PaymentProducts.subscriptionPlan(paymentProductRepository, request.planCode());
         return new PrepareSubscriptionResponse(
             portOnePaymentProperties.storeId(),
-            portOnePaymentProperties.paymentChannelKey(),
+            portOnePaymentProperties.billingPaymentChannelKey(),
             BILLING_KEY_METHOD_CARD,
             plan.getCode(),
             plan.getName(),
@@ -165,7 +165,7 @@ public class SubscriptionPaymentService {
                 user,
                 request.billingKey(),
                 PROVIDER_PORTONE,
-                portOnePaymentProperties.paymentChannelKey()
+                portOnePaymentProperties.billingPaymentChannelKey()
             )));
 
         String paymentId = "subscription-payment-" + UUID.randomUUID();
@@ -175,7 +175,7 @@ public class SubscriptionPaymentService {
             paymentId,
             PaymentTransactionType.SUBSCRIPTION,
             PROVIDER_PORTONE,
-            portOnePaymentProperties.paymentChannelKey(),
+            portOnePaymentProperties.billingPaymentChannelKey(),
             plan.getName() + " subscription"
         ));
         UserSubscription subscription = subscriptionRepository.save(new UserSubscription(user, plan, billingKey));
@@ -230,7 +230,7 @@ public class SubscriptionPaymentService {
             paymentId,
             PaymentTransactionType.SUBSCRIPTION,
             PROVIDER_PORTONE,
-            portOnePaymentProperties.paymentChannelKey(),
+            portOnePaymentProperties.billingPaymentChannelKey(),
             plan.getName() + " subscription"
         ));
     }

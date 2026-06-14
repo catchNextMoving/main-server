@@ -20,7 +20,7 @@
 아직 코드 밖에서 해야 하는 일:
 
 - PortOne 콘솔에서 KG이니시스 결제 채널을 테스트모드로 구성
-- PortOne API Secret, Store ID, 결제 Channel Key, Webhook Secret 발급 및 서버 환경변수 반영
+- PortOne API Secret, Store ID, 단건 결제 Channel Key, 빌링키/정기결제 Channel Key, Webhook Secret 발급 및 서버 환경변수 반영
 - 웹훅 URL을 외부 HTTPS 주소로 노출하고 PortOne 콘솔에 등록
 - 프론트에서 PortOne SDK 호출 연결
 - Flyway 마이그레이션 적용
@@ -34,11 +34,12 @@ PortOne 콘솔 메뉴명은 변경될 수 있으므로 아래 항목명 기준�
 3. 테스트모드 채널인지 확인한다.
 4. 단건 카드 결제가 가능한지 확인한다.
 5. 빌링키/정기결제/자동결제 사용이 가능한 채널인지 확인한다.
-6. 결제 Channel Key를 복사한다.
-7. API Secret을 발급한다.
-8. Store ID를 복사한다.
-9. Standard Webhooks를 생성하고 Webhook Secret을 복사한다.
-10. 웹훅 URL에 백엔드 수신 주소를 등록한다.
+6. KG이니시스 단건 결제 Channel Key를 복사한다.
+7. KG이니시스 빌링키/정기결제 Channel Key를 복사한다.
+8. API Secret을 발급한다.
+9. Store ID를 복사한다.
+10. Standard Webhooks를 생성하고 Webhook Secret을 복사한다.
+11. 웹훅 URL에 백엔드 수신 주소를 등록한다.
 
 웹훅 URL:
 
@@ -54,7 +55,8 @@ https://{백엔드_공개_도메인}/api/v1/payments/portone/webhook
 ```properties
 PORTONE_API_SECRET=...
 PORTONE_STORE_ID=...
-PORTONE_PAYMENT_CHANNEL_KEY=...
+PORTONE_KG_INICIS_ONE_TIME_CHANNEL_KEY=...
+PORTONE_KG_INICIS_BILLING_CHANNEL_KEY=...
 PORTONE_WEBHOOK_SECRET=...
 ```
 
@@ -64,7 +66,8 @@ PORTONE_WEBHOOK_SECRET=...
 | --- | --- | --- |
 | `PORTONE_API_SECRET` | PortOne 콘솔에서 발급한 API Secret | PortOne 결제 조회, 결제 취소, 빌링키 결제, 예약 결제 API 호출 |
 | `PORTONE_STORE_ID` | PortOne Store ID | 결제 조회/취소 요청 및 프론트 결제 준비 응답 |
-| `PORTONE_PAYMENT_CHANNEL_KEY` | KG이니시스 결제 채널 Key | 단건 결제와 구독 빌링키 발급에 사용할 결제 채널 |
+| `PORTONE_KG_INICIS_ONE_TIME_CHANNEL_KEY` | KG이니시스 일반/단건 결제 채널 Key | 단건 토큰 결제창 호출에 사용할 결제 채널 |
+| `PORTONE_KG_INICIS_BILLING_CHANNEL_KEY` | KG이니시스 빌링키/정기결제 채널 Key | 구독 빌링키 발급과 정기결제에 사용할 결제 채널 |
 | `PORTONE_WEBHOOK_SECRET` | PortOne Standard Webhooks Secret | 웹훅 `webhook-signature` 검증 |
 
 현재 `application.properties` 매핑:
@@ -72,7 +75,8 @@ PORTONE_WEBHOOK_SECRET=...
 ```properties
 portone.api-secret=${PORTONE_API_SECRET:}
 portone.store-id=${PORTONE_STORE_ID:}
-portone.payment.channel-key=${PORTONE_PAYMENT_CHANNEL_KEY:}
+portone.payment.kg-inicis.one-time-channel-key=${PORTONE_KG_INICIS_ONE_TIME_CHANNEL_KEY:}
+portone.payment.kg-inicis.billing-channel-key=${PORTONE_KG_INICIS_BILLING_CHANNEL_KEY:}
 portone.webhook.secret=${PORTONE_WEBHOOK_SECRET:}
 ```
 
@@ -177,13 +181,13 @@ https://{백엔드_공개_도메인}/api/v1/payments/portone/webhook
 ## 테스트모드 검증 순서
 최소 검증 순서:
 
-1. 서버에 환경변수 4개가 들어갔는지 확인한다.
+1. 서버에 결제 환경변수 5개가 들어갔는지 확인한다.
 2. 서버가 정상 기동되고 Flyway가 V5/V6를 적용했는지 확인한다.
-3. `POST /api/v1/payments/one-time/prepare` 응답의 `storeId`, `channelKey`, `amount`가 기대값인지 확인한다.
+3. `POST /api/v1/payments/one-time/prepare` 응답의 `storeId`, `channelKey`, `amount`가 기대값인지 확인한다. `channelKey`는 `PORTONE_KG_INICIS_ONE_TIME_CHANNEL_KEY` 값이어야 한다.
 4. 프론트 PortOne 결제창에서 `token_500` 단건 결제를 완료한다.
 5. `POST /api/v1/payments/one-time/confirm` 후 토큰 지갑과 `user_credit_lot`이 증가했는지 확인한다.
 6. 미사용 상태에서 `POST /api/v1/payments/one-time/refund`를 호출하고 환불 상태를 확인한다.
-7. `POST /api/v1/subscriptions/prepare`로 `plus` 빌링키 발급 준비 응답을 확인한다.
+7. `POST /api/v1/subscriptions/prepare`로 `plus` 빌링키 발급 준비 응답을 확인한다. `channelKey`는 `PORTONE_KG_INICIS_BILLING_CHANNEL_KEY` 값이어야 한다.
 8. 프론트 PortOne 빌링키 발급창에서 빌링키를 발급받는다.
 9. `POST /api/v1/subscriptions/start`로 첫 결제를 진행한다.
 10. `GET /api/v1/subscriptions/me`에서 `status=ACTIVE`, `planCode=plus`, `periodTokenRemaining=1650`인지 확인한다.
@@ -205,6 +209,7 @@ https://{백엔드_공개_도메인}/api/v1/payments/portone/webhook
 - 결제 실패/환불 실패 시 고객센터 처리 프로세스
 - 운영자가 수동으로 상태 확인할 DB 조회/로그 확인 절차
 - 테스트 채널과 운영 채널의 환경변수 분리
+- KG이니시스 단건 결제 채널과 빌링키/정기결제 채널의 환경변수 분리
 
 ## 운영 전 남은 기술 작업
 현재 결제 도메인 코드 기준으로 남은 주요 기술 작업:
@@ -216,4 +221,3 @@ https://{백엔드_공개_도메인}/api/v1/payments/portone/webhook
 - 질문/검색 API에서 구독제 토큰 차감 및 1주 질문 제한 적용
 - 결제 내역 조회 API가 필요하면 별도 구현
 - 관리자용 환불/결제 상태 조회 도구가 필요하면 별도 구현
-

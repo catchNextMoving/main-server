@@ -89,7 +89,7 @@ class SubscriptionCancelServiceTest {
             true
         );
         ReflectionTestUtils.setField(plan, "id", 100L);
-        BillingKey billingKey = new BillingKey(user, "billing-key-1", "PORTONE", "payment-channel-key");
+        BillingKey billingKey = new BillingKey(user, "billing-key-1", "PORTONE", "billing-channel-key");
         UserSubscription subscription = new UserSubscription(user, plan, billingKey);
         Instant start = Instant.parse("2026-06-12T00:00:00Z");
         subscription.activate(start, Instant.parse("2026-07-12T00:00:00Z"), 12);

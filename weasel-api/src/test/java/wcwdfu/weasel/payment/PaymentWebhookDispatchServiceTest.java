@@ -64,7 +64,7 @@ class PaymentWebhookDispatchServiceTest {
             paymentId,
             PaymentTransactionType.SUBSCRIPTION,
             "PORTONE",
-            "payment-channel-key",
+            "billing-channel-key",
             "plus subscription"
         );
     }

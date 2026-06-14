@@ -118,7 +118,7 @@ public class SubscriptionPlanChangeService {
                 paymentId,
                 PaymentTransactionType.SUBSCRIPTION,
                 PROVIDER_PORTONE,
-                portOnePaymentProperties.paymentChannelKey(),
+                portOnePaymentProperties.billingPaymentChannelKey(),
                 orderName,
                 priceDiff,
                 targetPlan.getCurrency()
@@ -252,7 +252,7 @@ public class SubscriptionPlanChangeService {
             paymentId,
             PaymentTransactionType.SUBSCRIPTION,
             PROVIDER_PORTONE,
-            portOnePaymentProperties.paymentChannelKey(),
+            portOnePaymentProperties.billingPaymentChannelKey(),
             orderName
         );
         paymentTransactionRepository.save(transaction);

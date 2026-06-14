@@ -90,7 +90,7 @@ class OneTimePaymentServiceTest {
         );
 
         assertThat(response.storeId()).isEqualTo("store-id");
-        assertThat(response.channelKey()).isEqualTo("payment-channel-key");
+        assertThat(response.channelKey()).isEqualTo("one-time-channel-key");
         assertThat(response.paymentId()).startsWith("payment-");
         assertThat(response.amount()).isEqualTo(4900L);
         assertThat(response.currency()).isEqualTo("KRW");
@@ -185,7 +185,7 @@ class OneTimePaymentServiceTest {
 
     private OneTimePaymentService service() {
         return new OneTimePaymentService(
-            new PortOnePaymentProperties("api-secret", "store-id", "payment-channel-key"),
+            new PortOnePaymentProperties("api-secret", "store-id", "one-time-channel-key", "billing-channel-key"),
             portOnePaymentClient,
             userAccountService,
             paymentProductRepository,
@@ -220,7 +220,7 @@ class OneTimePaymentServiceTest {
             "payment-1",
             PaymentTransactionType.ONE_TIME,
             "PORTONE",
-            "payment-channel-key",
+            "one-time-channel-key",
             "500 tokens"
         );
     }
