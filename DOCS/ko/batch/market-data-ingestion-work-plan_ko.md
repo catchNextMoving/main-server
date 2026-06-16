@@ -64,10 +64,17 @@ market_symbol_id + interval_code + open_time
 ### Candle Aggregation
 첫 파생 candle job은 `aggregateKlineCandlesJob`으로 구현되어 있으며 CLI에서는 `--job=aggregate-candles`로 실행한다.
 
-현재 지원하는 작업:
+기본 작업:
 
 ```text
 5m -> 15m,30m
+```
+
+명시 옵션으로 아래 집계도 처리할 수 있다.
+
+```text
+1h -> 2h,4h,6h,8h,12h
+1d -> 3d,1w
 ```
 
 완성된 묶음만 저장하고 `kline_candle`에 upsert하므로 같은 범위를 다시 실행해도 멱등적으로 동작한다.

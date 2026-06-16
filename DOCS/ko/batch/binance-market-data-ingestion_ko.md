@@ -152,7 +152,7 @@ aggregateKlineCandlesJob
 이 job이 성공한 뒤에는 ingestion worker들이 import 중 `CREATE TABLE ... PARTITION OF ...`를 실행하지 않고 해당 기간 candle을 insert할 수 있다.
 
 ### aggregateKlineCandlesJob
-이미 저장된 기본 interval candle에서 파생 candle을 생성한다. 첫 대상은 `5m`에서 `15m`, `30m`을 만드는 분봉 집계다.
+이미 저장된 기본 interval candle에서 파생 candle을 생성한다. 기본 실행은 `5m`에서 `15m`, `30m`을 만드는 분봉 집계이며, 명시 옵션으로 `1h -> 2h,4h,6h,8h,12h`와 `1d -> 3d,1w` 집계도 처리할 수 있다.
 
 예시:
 
@@ -161,6 +161,8 @@ aggregateKlineCandlesJob
 ```
 
 집계 결과는 `kline_candle` primary key 기준으로 멱등 upsert된다. 완성된 묶음만 저장한다. 예를 들어 `15m`은 `5m` candle 3개가 모두 있을 때만 만들고, `30m`은 `5m` candle 6개가 모두 있을 때만 만든다.
+
+일봉 집계는 별도 bucket 정책을 사용한다. `3d`는 각 symbol의 최초 `1d` open time을 기준으로 3개씩 묶고, `1w`는 UTC 월요일 00:00 기준으로 묶는다.
 
 ### ingestSingleKlineFileJob
 특정 ZIP 하나를 수동으로 import한다. 디버깅, 검증, 수동 복구용이다.
@@ -230,7 +232,7 @@ wcwdfu.weasel.batch.binance.infra
 - `intervals=TARGET`은 지원하며 배치 수집 대상인 `5m,1h,1d`로 해석한다. Binance 전체 interval을 뜻하는 `intervals=ALL`은 사용하지 않는다.
 - ZIP 내부 CSV row를 Spring Batch row chunk로 streaming 처리하지는 않는다. 현재는 파일 단위 처리 안에서 CSV를 파싱하고 JDBC batch upsert한다.
 - 병렬 worker는 DB claim으로 중복 처리를 방지하지만, 내부 스레드 풀 방식은 아직 사용하지 않는다.
-- `aggregateKlineCandlesJob`은 현재 `5m -> 15m,30m` 같은 고정 길이 interval 집계를 우선 지원한다. `1d -> 3d,1w`의 경계 정책은 해당 기능 구현 시 별도로 다룬다.
+- `aggregateKlineCandlesJob`은 저장된 기본 interval에서 파생 interval을 만든다. 현재 `5m -> 15m,30m`, `1h -> 2h,4h,6h,8h,12h`, `1d -> 3d,1w` 집계를 지원한다.
 
 ## 다음 개선
 1. `COIN_M_FUTURES symbols=ALL` 지원

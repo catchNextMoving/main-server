@@ -7,6 +7,7 @@ import java.util.List;
 import org.springframework.jdbc.core.BatchPreparedStatementSetter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 @Component
 public class BinanceKlineCandleWriter {
@@ -17,6 +18,7 @@ public class BinanceKlineCandleWriter {
         this.jdbcTemplate = jdbcTemplate;
     }
 
+    @Transactional
     public int upsertAll(
         Long marketSymbolId,
         String interval,

@@ -2,7 +2,6 @@ package wcwdfu.weasel.batch.binance.job;
 
 import org.springframework.batch.core.job.Job;
 import org.springframework.batch.core.job.parameters.JobParameters;
-import org.springframework.batch.core.job.parameters.JobParametersBuilder;
 import org.springframework.batch.core.launch.JobOperator;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.ApplicationArguments;
@@ -21,6 +20,7 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner {
     private final Job ensureCandlePartitionsJob;
     private final Job aggregateKlineCandlesJob;
     private final Environment environment;
+    private final BinanceJobParameterFactory parameterFactory;
 
     public BinanceKlineIngestionJobRunner(
         JobOperator jobOperator,
@@ -30,7 +30,8 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner {
         @Qualifier("discoverAndIngestKlineJob") Job discoverAndIngestKlineJob,
         @Qualifier("ensureCandlePartitionsJob") Job ensureCandlePartitionsJob,
         @Qualifier("aggregateKlineCandlesJob") Job aggregateKlineCandlesJob,
-        Environment environment
+        Environment environment,
+        BinanceJobParameterFactory parameterFactory
     ) {
         this.jobOperator = jobOperator;
         this.discoverMonthlyKlineJob = discoverMonthlyKlineJob;
@@ -40,6 +41,7 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner {
         this.ensureCandlePartitionsJob = ensureCandlePartitionsJob;
         this.aggregateKlineCandlesJob = aggregateKlineCandlesJob;
         this.environment = environment;
+        this.parameterFactory = parameterFactory;
     }
 
     @Override
@@ -49,10 +51,7 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner {
         }
 
         String requestedJob = requestedJob();
-        JobParameters parameters = addOptionalParameters(new JobParametersBuilder()
-            .addString("requestedJob", requestedJob)
-            .addLong("requestedAt", System.currentTimeMillis())
-        ).toJobParameters();
+        JobParameters parameters = parameterFactory.build(requestedJob);
         jobOperator.start(selectJob(requestedJob), parameters);
     }
 
@@ -83,33 +82,4 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner {
         };
     }
 
-    private JobParametersBuilder addOptionalParameters(JobParametersBuilder builder) {
-        addOptionalString(builder, "marketType", BinanceJobProperties.get(environment, "market-type"));
-        addOptionalString(builder, "marketTypes", BinanceJobProperties.get(environment, "market-types"));
-        addOptionalString(builder, "symbol", BinanceJobProperties.get(environment, "symbol"));
-        addOptionalString(builder, "symbols", BinanceJobProperties.get(environment, "symbols"));
-        addOptionalString(builder, "quoteAsset", BinanceJobProperties.get(environment, "quote-asset"));
-        addOptionalString(builder, "quoteAssets", BinanceJobProperties.get(environment, "quote-assets"));
-        addOptionalString(builder, "interval", BinanceJobProperties.get(environment, "interval"));
-        addOptionalString(builder, "intervals", BinanceJobProperties.get(environment, "intervals"));
-        addOptionalString(builder, "periodType", BinanceJobProperties.get(environment, "period-type"));
-        addOptionalString(builder, "periodStart", BinanceJobProperties.get(environment, "period-start"));
-        addOptionalString(builder, "limit", BinanceJobProperties.get(environment, "limit"));
-        addOptionalString(builder, "claimSize", BinanceJobProperties.get(environment, "claim-size"));
-        addOptionalString(builder, "maxSymbols", BinanceJobProperties.get(environment, "max-symbols"));
-        addOptionalString(builder, "status", BinanceJobProperties.get(environment, "status"));
-        addOptionalString(builder, "statuses", BinanceJobProperties.get(environment, "statuses"));
-        addOptionalString(builder, "startMonth", BinanceJobProperties.get(environment, "start-month"));
-        addOptionalString(builder, "endMonth", BinanceJobProperties.get(environment, "end-month"));
-        addOptionalString(builder, "sourceInterval", BinanceJobProperties.get(environment, "source-interval"));
-        addOptionalString(builder, "targetInterval", BinanceJobProperties.get(environment, "target-interval"));
-        addOptionalString(builder, "targetIntervals", BinanceJobProperties.get(environment, "target-intervals"));
-        return builder;
-    }
-
-    private void addOptionalString(JobParametersBuilder builder, String key, String value) {
-        if (value != null && !value.isBlank()) {
-            builder.addString(key, value.trim());
-        }
-    }
 }

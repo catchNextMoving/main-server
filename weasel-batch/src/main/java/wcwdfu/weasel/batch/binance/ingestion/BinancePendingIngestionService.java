@@ -87,7 +87,10 @@ public class BinancePendingIngestionService {
     }
 
     private List<String> resolveIntervals(List<String> intervals) {
-        if (intervals.size() == 1 && "TARGET".equalsIgnoreCase(intervals.get(0))) {
+        if (
+            intervals.size() == 1
+                && BinanceJobProperties.TARGET_INTERVALS_TOKEN.equalsIgnoreCase(intervals.get(0))
+        ) {
             return BinanceJobProperties.TARGET_INTERVALS;
         }
         for (String interval : intervals) {

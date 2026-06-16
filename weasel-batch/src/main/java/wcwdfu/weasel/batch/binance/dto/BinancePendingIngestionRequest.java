@@ -23,10 +23,10 @@ public record BinancePendingIngestionRequest(
             limit,
             claimSize,
             parseStatuses(environment),
-            parseMarketTypes(environment),
-            parseSymbols(environment),
+            BinanceJobProperties.getOptionalMarketTypes(environment),
+            BinanceJobProperties.getOptionalSymbolFilter(environment),
             BinanceJobProperties.getOptionalCsv(environment, "quote-assets", "quote-asset", true),
-            parseIntervals(environment)
+            BinanceJobProperties.getOptionalIntervals(environment)
         );
         if (request.limit() < 1) {
             throw new IllegalArgumentException("limit must be greater than zero.");
@@ -47,32 +47,4 @@ public record BinancePendingIngestionRequest(
             .toList();
     }
 
-    private static List<MarketType> parseMarketTypes(Environment environment) {
-        List<String> marketTypes = BinanceJobProperties.getOptionalCsv(environment, "market-types", "market-type", true);
-        return marketTypes.stream()
-            .map(marketType -> MarketType.valueOf(marketType.replace('-', '_')))
-            .toList();
-    }
-
-    private static List<String> parseSymbols(Environment environment) {
-        List<String> symbols = BinanceJobProperties.getOptionalCsv(environment, "symbols", "symbol", true);
-        if (symbols.size() == 1 && "ALL".equals(symbols.get(0))) {
-            return List.of();
-        }
-        if (symbols.contains("ALL")) {
-            throw new IllegalArgumentException("symbols=ALL cannot be combined with explicit symbols.");
-        }
-        return symbols;
-    }
-
-    private static List<String> parseIntervals(Environment environment) {
-        List<String> intervals = BinanceJobProperties.getOptionalCsv(environment, "intervals", "interval", false);
-        if (intervals.size() == 1 && "TARGET".equalsIgnoreCase(intervals.get(0))) {
-            return List.of("TARGET");
-        }
-        if (intervals.stream().anyMatch("TARGET"::equalsIgnoreCase)) {
-            throw new IllegalArgumentException("intervals=TARGET cannot be combined with explicit intervals.");
-        }
-        return intervals;
-    }
 }

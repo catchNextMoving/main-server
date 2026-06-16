@@ -121,7 +121,7 @@ public class BinanceMonthlyDiscoveryService {
     }
 
     private List<BinanceSymbolInfo> resolveSymbols(BinanceMonthlyDiscoveryRequest request, MarketType marketType) {
-        if (request.symbols().size() == 1 && "ALL".equals(request.symbols().get(0))) {
+        if (request.symbols().size() == 1 && BinanceJobProperties.ALL_SYMBOLS.equals(request.symbols().get(0))) {
             List<BinanceSymbolInfo> symbols = exchangeInfoClient.listTradingSymbols(marketType, request.quoteAssets());
             if (request.maxSymbols() == null) {
                 return symbols;
@@ -142,7 +142,10 @@ public class BinanceMonthlyDiscoveryService {
     }
 
     private List<String> resolveIntervals(BinanceMonthlyDiscoveryRequest request) {
-        if (request.intervals().size() == 1 && "TARGET".equalsIgnoreCase(request.intervals().get(0))) {
+        if (
+            request.intervals().size() == 1
+                && BinanceJobProperties.TARGET_INTERVALS_TOKEN.equalsIgnoreCase(request.intervals().get(0))
+        ) {
             return BinanceJobProperties.TARGET_INTERVALS;
         }
 

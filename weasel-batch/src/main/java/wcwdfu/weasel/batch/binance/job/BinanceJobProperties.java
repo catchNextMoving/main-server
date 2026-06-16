@@ -3,9 +3,12 @@ package wcwdfu.weasel.batch.binance.job;
 import java.util.Arrays;
 import java.util.List;
 import org.springframework.core.env.Environment;
+import wcwdfu.weasel.market.symbol.domain.MarketType;
 
 public final class BinanceJobProperties {
 
+    public static final String ALL_SYMBOLS = "ALL";
+    public static final String TARGET_INTERVALS_TOKEN = "TARGET";
     public static final List<String> TARGET_INTERVALS = List.of("5m", "1h", "1d");
 
     private BinanceJobProperties() {
@@ -90,6 +93,40 @@ public final class BinanceJobProperties {
         return splitCsv(value, uppercase);
     }
 
+    public static List<MarketType> getOptionalMarketTypes(Environment environment) {
+        return getOptionalCsv(environment, "market-types", "market-type", true).stream()
+            .map(BinanceJobProperties::marketType)
+            .toList();
+    }
+
+    public static List<String> getOptionalSymbolFilter(Environment environment) {
+        List<String> symbols = getOptionalCsv(environment, "symbols", "symbol", true);
+        if (symbols.size() == 1 && ALL_SYMBOLS.equals(symbols.get(0))) {
+            return List.of();
+        }
+        validateExclusiveToken(symbols, ALL_SYMBOLS, "symbols=ALL cannot be combined with explicit symbols.");
+        return symbols;
+    }
+
+    public static List<String> getOptionalIntervals(Environment environment) {
+        List<String> intervals = getOptionalCsv(environment, "intervals", "interval", false);
+        if (intervals.size() == 1 && TARGET_INTERVALS_TOKEN.equalsIgnoreCase(intervals.get(0))) {
+            return List.of(TARGET_INTERVALS_TOKEN);
+        }
+        validateExclusiveToken(
+            intervals,
+            TARGET_INTERVALS_TOKEN,
+            "intervals=TARGET cannot be combined with explicit intervals."
+        );
+        return intervals;
+    }
+
+    public static void validateExclusiveToken(List<String> values, String token, String message) {
+        if (values.stream().anyMatch(value -> token.equalsIgnoreCase(value)) && values.size() > 1) {
+            throw new IllegalArgumentException(message);
+        }
+    }
+
     public static List<String> getCsv(
         Environment environment,
         String pluralKey,
@@ -116,5 +153,9 @@ public final class BinanceJobProperties {
             .filter(item -> !item.isBlank())
             .map(item -> uppercase ? item.toUpperCase() : item)
             .toList();
+    }
+
+    private static MarketType marketType(String value) {
+        return MarketType.valueOf(value.replace('-', '_'));
     }
 }

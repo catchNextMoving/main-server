@@ -1,0 +1,40 @@
+package wcwdfu.weasel.batch.binance.job;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.batch.core.job.parameters.JobParameters;
+import org.springframework.mock.env.MockEnvironment;
+
+class BinanceJobParameterFactoryTest {
+
+    @Test
+    void buildShouldIncludeRequestedJobRequestedAtAndOptionalCliParameters() {
+        MockEnvironment environment = new MockEnvironment()
+            .withProperty("market-types", "SPOT,USD_M_FUTURES")
+            .withProperty("symbols", "BTCUSDT,ETHUSDT")
+            .withProperty("claim-size", "500")
+            .withProperty("target-intervals", "15m,30m");
+        BinanceJobParameterFactory factory = new BinanceJobParameterFactory(environment);
+
+        JobParameters parameters = factory.build("aggregate-candles");
+
+        assertThat(parameters.getString("requestedJob")).isEqualTo("aggregate-candles");
+        assertThat(parameters.getLong("requestedAt")).isNotNull();
+        assertThat(parameters.getString("marketTypes")).isEqualTo("SPOT,USD_M_FUTURES");
+        assertThat(parameters.getString("symbols")).isEqualTo("BTCUSDT,ETHUSDT");
+        assertThat(parameters.getString("claimSize")).isEqualTo("500");
+        assertThat(parameters.getString("targetIntervals")).isEqualTo("15m,30m");
+    }
+
+    @Test
+    void buildShouldTrimOptionalCliParameters() {
+        MockEnvironment environment = new MockEnvironment()
+            .withProperty("symbol", " BTCUSDT ");
+        BinanceJobParameterFactory factory = new BinanceJobParameterFactory(environment);
+
+        JobParameters parameters = factory.build("ingest-one");
+
+        assertThat(parameters.getString("symbol")).isEqualTo("BTCUSDT");
+    }
+}

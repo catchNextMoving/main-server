@@ -152,7 +152,7 @@ Example:
 After this job succeeds, ingestion workers can insert candles for that period without running `CREATE TABLE ... PARTITION OF ...` during import.
 
 ### aggregateKlineCandlesJob
-This job creates derived candles from already stored base candles. The first supported use case is minute aggregation from `5m` into `15m` and `30m`.
+This job creates derived candles from already stored base candles. The default execution aggregates `5m` candles into `15m` and `30m`, and explicit options can also aggregate supported higher base intervals such as `1h -> 2h,4h,6h,8h,12h` and `1d -> 3d,1w`.
 
 Example:
 
@@ -161,6 +161,8 @@ Example:
 ```
 
 Aggregation is idempotent through the `kline_candle` primary key. It only writes complete target buckets. For example, a `15m` candle is created only when all three source `5m` candles exist, and a `30m` candle is created only when all six source `5m` candles exist.
+
+Daily aggregation uses explicit bucket policies. `3d` buckets are anchored from each symbol's first stored `1d` open time, while `1w` buckets are aligned to UTC Monday 00:00.
 
 ### ingestSingleKlineFileJob
 This job imports one specific ZIP file. It is intended for debugging, verification, and manual recovery.
@@ -230,7 +232,7 @@ wcwdfu.weasel.batch.binance.infra
 - `intervals=TARGET` is supported and resolves to `5m,1h,1d` for batch ingestion. `intervals=ALL` is intentionally not used because the batch should ingest only target storage intervals.
 - ZIP CSV rows are not streamed through a Spring Batch row chunk step yet. The current implementation parses the file inside file-level processing and writes candles with JDBC batch.
 - Parallel workers avoid duplicate work through DB claiming, but the batch does not use an internal thread pool yet.
-- `aggregateKlineCandlesJob` currently covers fixed-duration interval aggregation such as `5m -> 15m,30m`. Daily-to-weekly boundary policy should be handled separately when implementing `1d -> 3d,1w`.
+- `aggregateKlineCandlesJob` supports fixed-duration interval aggregation from stored base intervals, including `5m -> 15m,30m`, `1h -> 2h,4h,6h,8h,12h`, and `1d -> 3d,1w`.
 
 ## Next Improvements
 1. Add `COIN_M_FUTURES symbols=ALL` support.

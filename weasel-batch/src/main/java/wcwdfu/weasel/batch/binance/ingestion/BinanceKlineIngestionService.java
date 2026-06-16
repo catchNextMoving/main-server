@@ -4,8 +4,6 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 import wcwdfu.weasel.batch.binance.dto.BinanceKlineIngestionRequest;
 import wcwdfu.weasel.batch.binance.dto.BinanceKlineIngestionResult;
 import wcwdfu.weasel.batch.binance.infra.BinancePublicDataUrlBuilder;
@@ -48,7 +46,6 @@ public class BinanceKlineIngestionService {
         this.dataFileRepository = dataFileRepository;
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public BinanceKlineIngestionResult ingest(BinanceKlineIngestionRequest request) {
         validateInterval(request.interval());
         MarketSymbol marketSymbol = marketSymbolResolver.findOrCreate(request.marketType(), request.symbol());
@@ -73,7 +70,6 @@ public class BinanceKlineIngestionService {
         return ingest(dataFile);
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public BinanceKlineIngestionResult ingest(MarketDataFile dataFile) {
         BinanceKlineIngestionRequest request = BinanceKlineIngestionRequest.from(dataFile);
         validateInterval(request.interval());

@@ -64,10 +64,17 @@ market_symbol_id + interval_code + open_time
 ### Candle Aggregation
 The first derived-candle job is implemented as `aggregateKlineCandlesJob`, exposed through `--job=aggregate-candles`.
 
-Current supported operation:
+Default operation:
 
 ```text
 5m -> 15m,30m
+```
+
+Explicit options can also aggregate:
+
+```text
+1h -> 2h,4h,6h,8h,12h
+1d -> 3d,1w
 ```
 
 The job writes only complete buckets and upserts into `kline_candle`, so reruns are idempotent.

@@ -24,10 +24,11 @@ public record BinanceMonthlyDiscoveryRequest(
         if (request.symbols().contains("ALL") && request.symbols().size() > 1) {
             throw new IllegalArgumentException("symbols=ALL cannot be combined with explicit symbols.");
         }
-        boolean hasTargetIntervals = request.intervals().stream().anyMatch("TARGET"::equalsIgnoreCase);
-        if (hasTargetIntervals && request.intervals().size() > 1) {
-            throw new IllegalArgumentException("intervals=TARGET cannot be combined with explicit intervals.");
-        }
+        BinanceJobProperties.validateExclusiveToken(
+            request.intervals(),
+            BinanceJobProperties.TARGET_INTERVALS_TOKEN,
+            "intervals=TARGET cannot be combined with explicit intervals."
+        );
         if (request.maxSymbols() != null && request.maxSymbols() < 1) {
             throw new IllegalArgumentException("max-symbols must be greater than zero.");
         }
