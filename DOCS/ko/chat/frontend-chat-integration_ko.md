@@ -22,7 +22,7 @@ Content-Type: multipart/form-data
 ```text
 title       optional string
 content     optional string
-contentJson required JSON string for search
+contentJson required application/json part for search
 images      required file[] for search
 ```
 
@@ -36,7 +36,7 @@ Content-Type: multipart/form-data
 
 ```text
 content     optional string
-contentJson required JSON string for search
+contentJson required application/json part for search
 images      required file[] for search
 ```
 

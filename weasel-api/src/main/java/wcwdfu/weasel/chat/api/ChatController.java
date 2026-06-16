@@ -1,6 +1,7 @@
 package wcwdfu.weasel.chat.api;
 
 import java.util.List;
+import java.util.Map;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -14,8 +15,10 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import wcwdfu.weasel.chat.api.request.ChatContentJsonRequest;
 import wcwdfu.weasel.chat.api.response.ChatMessageListResponse;
 import wcwdfu.weasel.chat.api.response.ChatMessageResponse;
 import wcwdfu.weasel.chat.api.response.ChatThreadListResponse;
@@ -48,10 +51,10 @@ public class ChatController {
         @AuthenticationPrincipal OAuth2User principal,
         @RequestParam(required = false) String title,
         @RequestParam(required = false) String content,
-        @RequestParam(required = false) String contentJson,
+        @RequestPart(required = false) ChatContentJsonRequest contentJson,
         @RequestParam(required = false) List<MultipartFile> images
     ) {
-        return chatService.createThread(googleSub(principal), title, content, contentJson, images);
+        return chatService.createThread(googleSub(principal), title, content, contentJson(contentJson), images);
     }
 
     @GetMapping("/threads/{threadId}")
@@ -86,10 +89,10 @@ public class ChatController {
         @AuthenticationPrincipal OAuth2User principal,
         @PathVariable Long threadId,
         @RequestParam(required = false) String content,
-        @RequestParam(required = false) String contentJson,
+        @RequestPart(required = false) ChatContentJsonRequest contentJson,
         @RequestParam(required = false) List<MultipartFile> images
     ) {
-        return chatService.createUserMessage(googleSub(principal), threadId, content, contentJson, images);
+        return chatService.createUserMessage(googleSub(principal), threadId, content, contentJson(contentJson), images);
     }
 
     @GetMapping("/attachments/{attachmentId}/content")
@@ -109,5 +112,9 @@ public class ChatController {
 
     private String googleSub(OAuth2User principal) {
         return principal.getAttribute("sub");
+    }
+
+    private Map<String, Object> contentJson(ChatContentJsonRequest request) {
+        return request == null ? null : request.toMap();
     }
 }

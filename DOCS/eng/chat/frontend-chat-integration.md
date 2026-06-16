@@ -22,7 +22,7 @@ Fields:
 ```text
 title       optional string
 content     optional string
-contentJson required JSON string when submitting a search request
+contentJson required application/json part when submitting a search request
 images      required file[] when submitting a search request
 ```
 
@@ -36,7 +36,7 @@ Fields:
 
 ```text
 content     optional string
-contentJson required JSON string when submitting a search request
+contentJson required application/json part when submitting a search request
 images      required file[] when submitting a search request
 ```
 

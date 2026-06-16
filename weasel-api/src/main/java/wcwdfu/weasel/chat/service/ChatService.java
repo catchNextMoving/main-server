@@ -109,7 +109,7 @@ public class ChatService {
         String googleSub,
         String title,
         String content,
-        String contentJson,
+        Map<String, Object> contentJson,
         List<MultipartFile> images
     ) {
         UserAccount user = userAccountService.getByGoogleSubOrThrow(googleSub);
@@ -122,10 +122,9 @@ public class ChatService {
                 user,
                 contentSupport.normalizeTitle(title, payload.content())
             ));
-            Map<String, Object> parsedContentJson = contentSupport.parseJson(contentJson, "contentJson");
-            SavedUserMessage savedMessage = saveUserMessage(thread, user, payload.content(), parsedContentJson, storedImages);
+            SavedUserMessage savedMessage = saveUserMessage(thread, user, payload.content(), contentJson, storedImages);
 
-            recordUserAndAssistant(thread, user, savedMessage, payload.content(), parsedContentJson);
+            recordUserAndAssistant(thread, user, savedMessage, payload.content(), contentJson);
             threadRepository.flush();
             return responseMapper.toThreadResponse(thread);
         } catch (RuntimeException exception) {
@@ -200,7 +199,7 @@ public class ChatService {
         String googleSub,
         Long threadId,
         String content,
-        String contentJson,
+        Map<String, Object> contentJson,
         List<MultipartFile> images
     ) {
         UserAccount user = userAccountService.getByGoogleSubOrThrow(googleSub);
@@ -211,16 +210,15 @@ public class ChatService {
 
         List<StoredChatAttachment> storedImages = attachmentService.storeImages(user.getId(), payload.images());
         try {
-            Map<String, Object> parsedContentJson = contentSupport.parseJson(contentJson, "contentJson");
             SavedUserMessage savedMessage = saveUserMessage(
                 thread,
                 user,
                 payload.content(),
-                parsedContentJson,
+                contentJson,
                 storedImages
             );
 
-            recordUserAndAssistant(thread, user, savedMessage, payload.content(), parsedContentJson);
+            recordUserAndAssistant(thread, user, savedMessage, payload.content(), contentJson);
             threadRepository.flush();
             return responseMapper.toMessageResponse(savedMessage.message(), savedMessage.attachments());
         } catch (RuntimeException exception) {
