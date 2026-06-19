@@ -33,6 +33,18 @@ final class ChartSearchAssistantContent {
         return json;
     }
 
+    static Map<String, Object> needsInput(
+        ChartSearchRequest request,
+        String message,
+        String errorCode,
+        String errorMessage
+    ) {
+        Map<String, Object> json = base(request, "NEEDS_INPUT", message, null);
+        json.put("errorCode", errorCode);
+        json.put("errorMessage", errorMessage);
+        return json;
+    }
+
     private static Map<String, Object> base(
         ChartSearchRequest request,
         String status,

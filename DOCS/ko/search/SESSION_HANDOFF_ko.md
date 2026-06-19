@@ -25,6 +25,7 @@ prompt-only 검색: MVP 제외
 {
   "resultLimit": 20,
   "searchPreferences": {
+    "searchProfile": "multi_scale",
     "timeframeMode": "EXACT_TIMEFRAME",
     "symbolMode": "ANY_SYMBOL",
     "assetScope": "ANY_ASSET_CLASS",
@@ -36,6 +37,7 @@ prompt-only 검색: MVP 제외
 허용값:
 
 ```text
+searchProfile: fixed_window | multi_scale
 timeframeMode: ANY_TIMEFRAME | EXACT_TIMEFRAME | SAME_TIME_UNIT
 symbolMode: ANY_SYMBOL | SAME_SYMBOL_ONLY
 assetScope: SAME_ASSET_CLASS | ANY_ASSET_CLASS
@@ -44,8 +46,9 @@ instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
 
 ## 메타데이터 규칙
 ```text
-symbol/date range/timeframe은 기본 필수가 아니다.
-이미지만으로 차트 모양 feature를 뽑아 검색할 수 있어야 한다.
+MVP에서는 이미지 또는 사용자 설정에서 symbol/interval/date_range를 확보해야 한다.
+누락 시 검색엔진 서버는 needs_clarification과 missingFields를 반환한다.
+DB 원본 OHLCV 조회가 실패할 때만 image_extracted fallback을 사용할 수 있다.
 ```
 
 재질문이 필요한 경우:
@@ -81,13 +84,31 @@ prompt intent: "반복적으로 위로 쏘고 되돌리는 패턴", "4번째 spi
 chat_thread / chat_message / chat_attachment
 chart_search_request
 chart_search_result_set
-chart_window_feature
+chart_window_feature 초안 테이블
+pgvector 기반 fixed_window chart window feature 테이블
+fixed_window table rename V8 migration
+chart_window_feature 사전 생성 batch 초기 구현
+검색엔진 서버 request/response DTO와 `SearchEngineClient` 초기 구현
+검색 설정 searchProfile 파싱과 검색엔진 요청 전달
 ASSISTANT RUNNING 메시지 생성
-mock background search job
+검색엔진 서버 호출 job
 SSE stream API
 polling status API
 ASSISTANT SUCCEEDED/FAILED 업데이트
 frontend resultSet DTO 초안
+```
+
+주의:
+
+```text
+현재 chart_window_feature는 window_bars + shape_feature_json 기반 초안이다.
+검색엔진 서버 최신 문서 기준의 fixed_window pgvector embedding 저장 스키마는 V7 migration에서 추가했고, V8에서 `chart_window_feature_fixed_*` 이름으로 변경한다.
+fixed_window 기준은 window_size 12/24/48/96, 캔들당 feature 4개, vector(48/96/192/384), interval partition, HNSW index다.
+신규 batch job `generate-chart-window-features`는 `chart_window_feature_fixed_*` table에 embedding과 metadata summary를 upsert한다.
+multi_scale feature 저장 스키마와 batch generation은 아직 구현하지 않는다. 별도 지시 전까지 추가하지 않는다.
+로컬 PostgreSQL 18.3에는 pgvector 0.8.3이 설치되어 있고, V7 migration과 작은 범위 feature generation 검증이 완료됐다.
+검증 범위: BTCUSDT, SPOT/USD_M_FUTURES, 1h, window_size 12, 2024-01, 368 rows.
+검색엔진 서버 응답 DTO는 최신 계약의 고정 필드를 typed record로 받는다. mock 결과 생성 경로는 제거했다.
 ```
 
 주요 코드 위치:
@@ -101,29 +122,28 @@ DOCS/ko/search/frontend-search-response_ko.md
 
 ## 미구현
 ```text
-분석 서버 호출
+검색엔진 서버 endpoint 통합 검증
 이미지 chart region 추출
 이미지 feature 추출
 prompt intent 추출
-chart_window_feature 사전 생성 batch
+feature generation 운영 검증
+multi_scale feature 저장 스키마와 batch generation
 실제 유사도 검색
-실제 결과 mapper
+실제 결과 mapper 검증
 outcome 계산 기준 확정
 ```
 
 ## 다음 논의 시작점
-1. `chart_window_feature`를 vector/index 기준으로 재검토한다.
-2. OHLCV window normalization v1을 확정한다.
-3. 자연어 `pattern_spec` schema를 확정한다.
-4. feature generation batch와 feature_version 정책을 정한다.
-5. MVP 검색 방식을 `event_summary filter + vector distance`로 확정한다.
+1. 검색엔진 서버 endpoint와 `SearchEngineClient` 통합 검증을 한다.
+2. 실패 응답과 timeout을 `FAILED` 또는 `NEEDS_INPUT`으로 매핑하는 기준을 보강한다.
+3. 실제 검색 기능이 end-to-end로 동작하는 것을 확인한다.
 
 ## 설계 메모
 ```text
 Spring API 서버: chat/search orchestration, DB 저장, SSE, 권한, 응답 계약
-분석 서버: 이미지 분석, feature 추출, 자연어 intent 추출, 후보 검색/랭킹 후보
+검색엔진 서버: 이미지 분석, feature 추출, 자연어 intent 추출, 후보 검색/랭킹 후보
 DB: 원본 candle, window feature, search request/result set
 Frontend: 작업실 메시지 표시, SSE 수신, 상위 4개 chart card, 나머지 접힘 목록
 ```
 
-분석 서버는 Python/FastAPI가 현실적이다. 이미지 처리, embedding, feature extraction, vector search 실험을 Spring 내부에 넣으면 코어 API 서버가 과하게 무거워진다.
+검색엔진 서버는 Python/FastAPI가 현실적이다. 이미지 처리, embedding, feature extraction, vector search 실험을 Spring 내부에 넣으면 코어 API 서버가 과하게 무거워진다.

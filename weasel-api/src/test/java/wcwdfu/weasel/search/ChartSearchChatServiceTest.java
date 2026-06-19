@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -70,7 +71,47 @@ class ChartSearchChatServiceTest {
         ChartSearchRequest request = captor.getValue();
         assertThat(request.getAssetScope()).isEqualTo(ChartSearchAssetScope.ANY_ASSET_CLASS);
         assertThat(request.getSearchSettingsJson()).containsEntry("assetScope", "ANY_ASSET_CLASS");
+        assertThat(request.getSearchSettingsJson()).containsEntry("searchProfile", "fixed_window");
         verify(jobLauncher).launch(100L);
+    }
+
+    @Test
+    void searchSettingsAcceptsMultiScaleSearchProfile() {
+        ChartSearchChatService service = new ChartSearchChatService(
+            searchRequestRepository,
+            messageRepository,
+            jobLauncher,
+            streamService
+        );
+        UserAccount user = user();
+        ChatThread thread = thread(user);
+        ChatMessage userMessage = message(thread, user);
+        ChatAttachment attachment = attachment(userMessage);
+        when(searchRequestRepository.saveAndFlush(any(ChartSearchRequest.class))).thenAnswer(invocation -> {
+            ChartSearchRequest request = invocation.getArgument(0);
+            ReflectionTestUtils.setField(request, "id", 101L);
+            return request;
+        });
+        when(messageRepository.saveAndFlush(any(ChatMessage.class))).thenAnswer(invocation -> {
+            ChatMessage assistantMessage = invocation.getArgument(0);
+            ReflectionTestUtils.setField(assistantMessage, "id", 201L);
+            ReflectionTestUtils.setField(assistantMessage, "createdAt", Instant.parse("2026-06-13T00:00:00Z"));
+            return assistantMessage;
+        });
+
+        service.createAssistantMessageIfSearch(
+            user,
+            thread,
+            userMessage,
+            "",
+            Map.of("searchPreferences", Map.of("searchProfile", "multi_scale")),
+            List.of(attachment)
+        );
+
+        ArgumentCaptor<ChartSearchRequest> captor = ArgumentCaptor.forClass(ChartSearchRequest.class);
+        verify(searchRequestRepository).saveAndFlush(captor.capture());
+        assertThat(captor.getValue().getSearchSettingsJson()).containsEntry("searchProfile", "multi_scale");
+        verify(jobLauncher).launch(101L);
     }
 
     private UserAccount user() {

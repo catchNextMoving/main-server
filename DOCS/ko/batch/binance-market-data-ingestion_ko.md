@@ -29,7 +29,7 @@ DISCOVERED -> DOWNLOADED -> IMPORTING -> IMPORTED
 `market_data_file`은 수집 계획이자 작업 큐 역할을 한다. 동일 파일은 `market_symbol_id + data_type + interval_code + period_type + period_start` unique key로 중복 생성하지 않는다.
 
 ## 현재 Job 구조
-Binance kline 수집은 Spring Batch Job 여섯 개로 분리되어 있다.
+Binance kline 수집과 검색 feature 생성은 Spring Batch Job 일곱 개로 분리되어 있다.
 
 ```text
 discoverMonthlyKlineJob
@@ -38,6 +38,7 @@ ingestSingleKlineFileJob
 discoverAndIngestKlineJob
 ensureCandlePartitionsJob
 aggregateKlineCandlesJob
+generateChartWindowFeaturesJob
 ```
 
 기존 CLI 인자는 유지한다.
@@ -49,6 +50,7 @@ aggregateKlineCandlesJob
 --job=discover-and-ingest -> discoverAndIngestKlineJob
 --job=ensure-candle-partitions -> ensureCandlePartitionsJob
 --job=aggregate-candles -> aggregateKlineCandlesJob
+--job=generate-chart-window-features -> generateChartWindowFeaturesJob
 ```
 
 각 실행은 Batch metadata에 실제 Job 이름으로 남고, `requestedJob`, `marketType`, `symbol(s)`, `interval(s)`, `limit` 같은 주요 입력은 JobParameters에 기록한다.
@@ -164,6 +166,45 @@ aggregateKlineCandlesJob
 
 일봉 집계는 별도 bucket 정책을 사용한다. `3d`는 각 symbol의 최초 `1d` open time을 기준으로 3개씩 묶고, `1w`는 UTC 월요일 00:00 기준으로 묶는다.
 
+### generateChartWindowFeaturesJob
+검색엔진 서버가 사용할 `fixed_window` 과거 chart window embedding을 사전 생성한다. 입력 candle은 `kline_candle`이고, 출력은 `chart_window_feature_fixed_12`, `chart_window_feature_fixed_24`, `chart_window_feature_fixed_48`, `chart_window_feature_fixed_96` 테이블이다.
+
+이 job은 V7 pgvector feature table과 V8 fixed table rename migration이 적용된 뒤 실행할 수 있다. PostgreSQL 서버에 pgvector가 설치되어 있지 않으면 V7 migration의 `create extension vector` 단계에서 실패한다.
+
+`multi_scale` feature table과 batch generation은 아직 구현하지 않는다. 별도 지시가 있기 전까지 이 job은 `fixed_window` 전용이다.
+
+로컬 검증:
+
+```text
+PostgreSQL 18.3 + pgvector 0.8.3
+BTCUSDT / SPOT,USD_M_FUTURES / 1h / window_size 12 / 2024-01
+368 rows generated
+```
+
+기본 대상:
+
+```text
+intervals: 1h,4h,1d,3d,1w
+window-sizes: 12,24,48,96
+feature-version: chart-window-v1
+```
+
+`start-month`, `end-month`는 필수다. 기간은 UTC 기준으로 `start-month` 첫날 이상, `end-month` 다음 달 첫날 미만이다.
+
+예시:
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=generate-chart-window-features --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --start-month=2017-01 --end-month=2026-05"
+```
+
+작은 검증 실행:
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=generate-chart-window-features --market-types=SPOT --symbols=BTCUSDT --intervals=1h --window-sizes=48 --start-month=2024-01 --end-month=2024-01"
+```
+
+같은 `market_symbol_id + interval_code + window_start_time + feature_version`은 upsert되므로 재실행해도 멱등적으로 동작한다.
+
 ### ingestSingleKlineFileJob
 특정 ZIP 하나를 수동으로 import한다. 디버깅, 검증, 수동 복구용이다.
 
@@ -215,6 +256,9 @@ wcwdfu.weasel.batch.binance.ingestion
 
 wcwdfu.weasel.batch.binance.infra
   Binance public data URL 생성, directory listing HTTP client, ZIP downloader, exchangeInfo client
+
+wcwdfu.weasel.batch.search.feature
+  저장된 kline_candle에서 chart window embedding 생성, metadata summary 계산, pgvector feature table upsert
 ```
 
 ## 저장 정책

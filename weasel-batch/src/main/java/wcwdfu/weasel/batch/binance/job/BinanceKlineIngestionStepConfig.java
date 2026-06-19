@@ -23,6 +23,9 @@ import wcwdfu.weasel.batch.binance.dto.KlineCandlePartitionEnsureResult;
 import wcwdfu.weasel.batch.binance.ingestion.BinanceKlineIngestionService;
 import wcwdfu.weasel.batch.binance.ingestion.BinancePendingIngestionService;
 import wcwdfu.weasel.batch.binance.ingestion.KlineCandlePartitionManager;
+import wcwdfu.weasel.batch.search.dto.ChartWindowFeatureGenerationRequest;
+import wcwdfu.weasel.batch.search.dto.ChartWindowFeatureGenerationResult;
+import wcwdfu.weasel.batch.search.feature.ChartWindowFeatureGenerationService;
 
 @Configuration
 public class BinanceKlineIngestionStepConfig {
@@ -140,6 +143,31 @@ public class BinanceKlineIngestionStepConfig {
             .tasklet((contribution, chunkContext) -> {
                 KlineCandleAggregationRequest request = KlineCandleAggregationRequest.from(environment);
                 KlineCandleAggregationResult result = aggregationService.aggregate(request);
+                contribution.getStepExecution()
+                    .getExecutionContext()
+                    .putInt("affectedRowCount", result.affectedRowCount());
+                return RepeatStatus.FINISHED;
+            }, transactionManager)
+            .build();
+    }
+
+    @Bean
+    Step generateChartWindowFeaturesStep(
+        JobRepository jobRepository,
+        PlatformTransactionManager transactionManager,
+        Environment environment,
+        ChartWindowFeatureGenerationService featureGenerationService
+    ) {
+        return new StepBuilder("generateChartWindowFeaturesStep", jobRepository)
+            .tasklet((contribution, chunkContext) -> {
+                ChartWindowFeatureGenerationRequest request = ChartWindowFeatureGenerationRequest.from(environment);
+                ChartWindowFeatureGenerationResult result = featureGenerationService.generate(request);
+                contribution.getStepExecution()
+                    .getExecutionContext()
+                    .putInt("selectedSymbolCount", result.selectedSymbolCount());
+                contribution.getStepExecution()
+                    .getExecutionContext()
+                    .putInt("generatedWindowCount", result.generatedWindowCount());
                 contribution.getStepExecution()
                     .getExecutionContext()
                     .putInt("affectedRowCount", result.affectedRowCount());

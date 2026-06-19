@@ -12,6 +12,7 @@ messages[].contentJson
 {
   "resultLimit": 20,
   "searchPreferences": {
+    "searchProfile": "multi_scale",
     "timeframeMode": "EXACT_TIMEFRAME",
     "symbolMode": "ANY_SYMBOL",
     "assetScope": "ANY_ASSET_CLASS",
@@ -24,6 +25,7 @@ messages[].contentJson
 
 ```text
 resultLimit: 10 | 20 | 30
+searchProfile: fixed_window | multi_scale
 timeframeMode: ANY_TIMEFRAME | EXACT_TIMEFRAME | SAME_TIME_UNIT
 symbolMode: ANY_SYMBOL | SAME_SYMBOL_ONLY
 assetScope: SAME_ASSET_CLASS | ANY_ASSET_CLASS
@@ -75,6 +77,7 @@ chart-search
   "requestedResultLimit": 20,
   "requestedResultOffset": 0,
   "resultSet": {
+    "searchProfile": "multi_scale",
     "resultCount": 20,
     "chartPreviewLimit": 4,
     "results": [
@@ -94,7 +97,10 @@ chart-search
         "window": {
           "startTime": 1760000000,
           "endTime": 1760100000,
-          "windowBars": 80
+          "searchProfile": "multi_scale",
+          "rawWindowSize": 192,
+          "embeddingResolution": 48,
+          "timeScaleRatio": 4.8
         },
         "outcome": {
           "afterReturn1": -0.0123,
@@ -135,11 +141,30 @@ chart-search
 }
 ```
 
+추가 입력 필요:
+
+```json
+{
+  "requestId": 100,
+  "status": "NEEDS_INPUT",
+  "message": "Search needs additional chart metadata.",
+  "errorCode": "SEARCH_NEEDS_INPUT",
+  "errorMessage": "Missing chart metadata: symbol, interval"
+}
+```
+
 ## 표시 규칙
 ```text
 resultSet.results[0..3] -> 작은 차트 카드
 resultSet.results[4..n] -> 접히는 목록/텍스트 목록
 chartPreviewLimit       -> 기본 4
+```
+
+`resultSet.searchProfile`은 검색 방식 표시와 탭/섹션 분리에 사용한다.
+
+```text
+fixed_window
+multi_scale
 ```
 
 `resultSet.results[]`는 similarity 내림차순이어야 한다.
@@ -152,6 +177,7 @@ market.displayName
 market.timeframe
 window.startTime
 window.endTime
+window.searchProfile
 chartTarget.listingId
 chartTarget.timeframe
 chartTarget.startTime

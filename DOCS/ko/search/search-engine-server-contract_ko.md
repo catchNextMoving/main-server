@@ -2,7 +2,7 @@
 
 이 문서는 검색엔진 서버가 메인서버와 연동할 때 참고할 요청/응답 계약을 정의한다.
 
-현재 메인서버는 검색엔진 서버를 아직 호출하지 않는다. 검색 요청은 `chart_search_request`로 저장한 뒤 mock job이 결과를 만든다. 이 문서는 mock을 실제 검색엔진 서버 호출로 교체할 때 맞출 계약 초안이다.
+현재 메인서버에는 검색엔진 서버 HTTP client와 request/response DTO 초안이 있다. 검색 job은 mock 결과를 만들지 않고 검색엔진 서버를 호출한 뒤 응답을 저장한다.
 
 ## 용어
 ```text
@@ -29,28 +29,56 @@ chat_thread / chat_message / chat_attachment 저장
 chart_search_request 저장
 chart_search_result_set 저장
 ASSISTANT RUNNING 메시지 생성
-mock 검색 job
+검색엔진 서버 호출 job
+chart window feature fixed_window table
+chart window feature generation batch 초기 구현
 SSE stream API
 polling status API
 ASSISTANT SUCCEEDED/FAILED 업데이트
 ```
 
+현재 DB migration에는 기존 `chart_window_feature` 초안 테이블과 신규 pgvector embedding table이 함께 있다.
+
+```text
+기존 V4 초안:
+- chart_window_feature.window_bars
+- chart_window_feature.shape_feature_json
+- chart_window_feature.event_summary_json
+
+신규 fixed_window feature table:
+- chart_window_feature_fixed_12.embedding vector(48)
+- chart_window_feature_fixed_24.embedding vector(96)
+- chart_window_feature_fixed_48.embedding vector(192)
+- chart_window_feature_fixed_96.embedding vector(384)
+- interval_code list partition: 1h, 4h, 1d, 3d, 1w
+- partition별 HNSW index
+- metadata filter용 요약 컬럼
+```
+
 미구현:
 
 ```text
-검색엔진 서버 HTTP client
-검색엔진 서버 호출 request/response DTO
-검색엔진 서버 응답 -> chart_search_request 분석 JSON 저장
-검색엔진 서버 응답 -> chart_search_result_set 저장
 검색엔진 서버 장애/타임아웃 처리
+feature generation 운영 검증
+multi_scale feature 저장 스키마와 batch generation
 ```
+
+초기 구현:
+
+```text
+SearchEngineProperties
+SearchEngineClient
+SearchEngineSearchRequest
+SearchEngineSearchResponse
+```
+
+`ChartSearchJobService`는 `SearchEngineClient` 응답을 `chart_search_request.query_feature_json`, `chart_search_result_set.summary_json`, `chart_search_result_set.results_json`, assistant message contentJson에 저장한다.
 
 관련 코드:
 
 ```text
 weasel-api/src/main/java/wcwdfu/weasel/search/service/ChartSearchJobLauncher.java
 weasel-api/src/main/java/wcwdfu/weasel/search/service/ChartSearchJobService.java
-weasel-api/src/main/java/wcwdfu/weasel/search/service/MockChartSearchResultFactory.java
 weasel-core/src/main/java/wcwdfu/weasel/search/domain/ChartSearchRequest.java
 weasel-core/src/main/java/wcwdfu/weasel/search/domain/ChartSearchResultSet.java
 ```
@@ -94,6 +122,7 @@ image   image/jpeg | image/png
   "resultLimit": 20,
   "resultOffset": 0,
   "searchPreferences": {
+    "searchProfile": "multi_scale",
     "timeframeMode": "EXACT_TIMEFRAME",
     "symbolMode": "ANY_SYMBOL",
     "assetScope": "ANY_ASSET_CLASS",
@@ -119,6 +148,7 @@ searchPreferences  검색 범위와 필터 설정
 ### Search Preferences
 ```json
 {
+  "searchProfile": "multi_scale",
   "timeframeMode": "EXACT_TIMEFRAME",
   "symbolMode": "ANY_SYMBOL",
   "assetScope": "ANY_ASSET_CLASS",
@@ -133,6 +163,10 @@ timeframeMode:
 - ANY_TIMEFRAME
 - EXACT_TIMEFRAME
 - SAME_TIME_UNIT
+
+searchProfile:
+- fixed_window
+- multi_scale
 
 symbolMode:
 - ANY_SYMBOL
@@ -158,125 +192,128 @@ Content-Type: application/json
 
 ```json
 {
-  "detectedMetadata": {
+  "status": "ok",
+  "requestId": "100",
+  "searchProfile": "multi_scale",
+  "querySource": "db_ohlcv",
+  "query": {
     "symbol": "BTCUSDT",
-    "timeframe": "1h",
-    "exchange": "BINANCE",
-    "marketType": "USD_M_FUTURES",
-    "confidence": 0.87
+    "interval": "1h",
+    "rangeStart": "2026-01-01T00:00:00Z",
+    "rangeEnd": "2026-01-02T16:00:00Z",
+    "detectedCandleCount": 40,
+    "searchProfile": "multi_scale",
+    "queryRawWindowSize": 40,
+    "embeddingResolution": 48,
+    "distanceMetric": "l2",
+    "featureVersion": "embedding_v1"
   },
-  "interpretedIntent": {
-    "patternType": "repeated_up_spike_rejection",
-    "direction": "UP",
-    "previousSpikeCount": 3,
-    "currentAttempt": true,
-    "tolerance": "LOOSE"
-  },
-  "queryFeature": {
-    "featureVersion": "chart-shape-v1",
-    "windowBars": 80,
-    "shapeVector": [],
-    "eventSummary": {
-      "eventTags": ["UP_SPIKE_REJECTION", "REPEATED_SPIKE"],
-      "trend": "UP_THEN_REJECT",
-      "volatilityRegime": "EXPANDING"
+  "searchOptions": {
+    "searchProfile": "multi_scale",
+    "interval": "1h",
+    "queryRawWindowSize": 40,
+    "embeddingResolution": 48,
+    "candidateRawWindowSizes": [48, 96, 192, 384],
+    "distanceMetric": "l2",
+    "topK": 1500,
+    "filters": {
+      "minMaxQuoteVolume": 10000000000
     },
-    "quality": {
-      "chartRegionDetected": true,
-      "score": 0.94
+    "rerankWeights": {
+      "priceShape": 0.3,
+      "candleShape": 0.25,
+      "wick": 0.15,
+      "relativeTurningPoint": 0.15,
+      "timeScalePenalty": 0.1,
+      "volumePattern": 0.05
     }
   },
-  "resultSet": {
-    "resultCount": 20,
-    "chartPreviewLimit": 4,
-    "results": [
-      {
-        "rank": 1,
-        "similarityScore": 0.9123,
-        "distance": 0.0877,
-        "market": {
-          "listingId": "binance-perp-btcusdt",
-          "exchange": "BINANCE",
-          "marketType": "USD_M_FUTURES",
-          "market": "futures",
-          "symbol": "BTCUSDT",
-          "displayName": "BTC/USDT Perp",
-          "timeframe": "1h"
-        },
-        "window": {
-          "startTime": 1760000000,
-          "endTime": 1760100000,
-          "windowBars": 80
-        },
-        "outcome": {
-          "afterReturn1": -0.0123,
-          "afterReturn3": -0.0312,
-          "afterReturn7": 0.0441,
-          "maxRunup": 0.0812,
-          "maxDrawdown": -0.0521
-        },
-        "chartTarget": {
-          "listingId": "binance-perp-btcusdt",
-          "timeframe": "1h",
-          "startTime": 1759980000,
-          "endTime": 1760140000,
-          "highlightStartTime": 1760000000,
-          "highlightEndTime": 1760100000
-        },
-        "previewFeature": null
-      }
-    ],
-    "summary": {
-      "topScore": 0.9123,
-      "searchedTimeframes": ["1h", "4h"],
-      "searchedMarketScope": "FUTURES_ONLY"
+  "warnings": [],
+  "missingFields": [],
+  "results": [
+    {
+      "rank": 1,
+      "symbol": "ETHUSDT",
+      "interval": "1h",
+      "startTime": "2024-03-01T00:00:00Z",
+      "endTime": "2024-03-09T00:00:00Z",
+      "window": {
+        "searchProfile": "multi_scale",
+        "rawWindowSize": 192,
+        "embeddingResolution": 48,
+        "timeScaleRatio": 4.8
+      },
+      "distance": 0.184,
+      "score": 0.87,
+      "scores": {
+        "total": 0.87,
+        "priceShape": 0.91,
+        "candleShape": 0.84,
+        "wick": 0.78,
+        "volatility": 0.66,
+        "volumePattern": 0.52,
+        "relativeTurningPoint": 0.88,
+        "timeScalePenalty": 0.12
+      },
+      "metadata": {
+        "marketType": "crypto",
+        "priceChangePct": 12.4,
+        "volatility": 0.038,
+        "avgQuoteVolume": 18000000000,
+        "maxQuoteVolume": 44000000000,
+        "totalQuoteVolume": 3450000000000,
+        "volumeSpikeRatio": 2.7,
+        "volumeTrendSlope": 0.18,
+        "featureVersion": "embedding_v1"
+      },
+      "chartDataRef": "ohlcv:ETHUSDT:1h:2024-03-01T00:00:00Z:2024-03-09T00:00:00Z",
+      "explanation": "Price shape and relative turning points are similar after time-scale normalization."
     }
-  }
+  ]
 }
 ```
 
 ### Response Fields
 ```text
-detectedMetadata   이미지에서 추출한 symbol, timeframe, market 등 메타데이터
-interpretedIntent  prompt를 검색 조건/가중치로 해석한 결과
-queryFeature       이미지에서 추출한 검색 feature
-resultSet          프론트에 전달할 유사 구간 결과
+status         ok | needs_clarification | invalid_request | not_found | failed
+requestId      검색 요청 식별자
+searchProfile  fixed_window | multi_scale
+querySource    db_ohlcv | image_extracted
+query          검색에 사용한 query chart 정보
+searchOptions  검색엔진 서버가 실제 적용한 SearchOption
+warnings       경고 목록
+missingFields  needs_clarification일 때 누락 필드 목록
+results        유사 구간 결과 목록
 ```
 
 메인서버 저장 위치:
 
 ```text
-detectedMetadata  -> chart_search_request.detected_metadata_json
-interpretedIntent -> chart_search_request.interpreted_intent_json
-queryFeature      -> chart_search_request.query_feature_json
-resultSet.summary -> chart_search_result_set.summary_json
-resultSet         -> chart_search_result_set.results_json
+query/searchOptions/warnings/missingFields -> chart_search_request.query_feature_json 또는 후속 스키마 확장 대상
+summary-like top-level fields              -> chart_search_result_set.summary_json
+results                                    -> chart_search_result_set.results_json
 ```
 
-## ResultSet 계약
-`resultSet.results[]`는 `similarityScore` 내림차순으로 정렬한다.
+## Results 계약
+`results[]`는 `score` 내림차순으로 정렬한다.
 
 필수 필드:
 
 ```text
 rank
-similarityScore
+symbol
+interval
+startTime
+endTime
+window.searchProfile
 distance
-market.listingId
-market.symbol
-market.displayName
-market.timeframe
-window.startTime
-window.endTime
-chartTarget.listingId
-chartTarget.timeframe
-chartTarget.startTime
-chartTarget.endTime
-chartTarget.highlightStartTime
-chartTarget.highlightEndTime
+score
+scores.total
+metadata.featureVersion
+chartDataRef
 ```
 
-시간 값은 Unix epoch seconds다.
+시간 값은 ISO-8601 문자열이다.
 
 프론트는 `chartTarget`으로 차트 상세 화면에 이동한다.
 
@@ -311,7 +348,7 @@ SEARCH_ENGINE_TIMEOUT
 SEARCH_ENGINE_INTERNAL_ERROR
 ```
 
-현재 메인서버는 실패 시 `chart_search_request.status = FAILED`로 저장하고 ASSISTANT 메시지를 FAILED로 업데이트하는 흐름만 구현되어 있다. `NEEDS_INPUT` 상태는 도메인에는 있지만 실제 검색 job 흐름에는 아직 연결되어 있지 않다.
+현재 메인서버는 실패 시 `chart_search_request.status = FAILED`로 저장하고 ASSISTANT 메시지를 FAILED로 업데이트한다. 검색엔진 서버가 `needs_clarification`을 반환하면 `chart_search_request.status = NEEDS_INPUT`과 ASSISTANT `contentJson.status = NEEDS_INPUT`으로 매핑한다.
 
 ## 메타데이터 확인 규칙
 아래 경우는 검색엔진 서버가 정상 검색 대신 확인 필요 에러를 반환할 수 있다.
@@ -324,7 +361,7 @@ chart region not detected           -> CHART_REGION_NOT_DETECTED
 metadata conflict                   -> METADATA_CONFLICT
 ```
 
-MVP에서는 메인서버가 이 응답을 `FAILED`로 처리할 수 있다. 이후 사용자에게 추가 입력을 요청하는 UX가 붙으면 `NEEDS_INPUT`으로 연결한다.
+MVP에서는 검색엔진 서버가 구조화된 `needs_clarification` 응답을 반환하면 메인서버가 `NEEDS_INPUT`으로 저장한다. 일반 4xx/5xx 에러 JSON 매핑은 별도 보강 대상이다.
 
 ## 비기능 요구사항
 ```text
@@ -332,13 +369,11 @@ idempotency: requestId 기준으로 같은 요청 재시도는 같은 결과를 
 timeout: 메인서버 기본 timeout은 60초를 권장한다.
 result limit: resultLimit보다 많은 결과를 반환하지 않는다.
 payload size: MVP에서는 최대 30개 결과를 resultSet에 직접 담는다.
-compatibility: 알 수 없는 JSON 필드는 무시할 수 있어야 한다.
+compatibility: 응답 JSON 필드는 이 문서의 계약에 맞춰 고정한다. 계약 변경 시 문서와 DTO를 함께 변경한다.
 ```
 
 ## 구현 순서 제안
 1. 검색엔진 서버에 `POST /api/v1/searches` multipart endpoint를 만든다.
-2. `request` JSON을 검증하고 `image`를 수신한다.
-3. 우선 mock 또는 rule-based 결과를 위 응답 형태로 반환한다.
-4. 메인서버에서 mock job을 검색엔진 서버 HTTP 호출로 교체한다.
-5. `detectedMetadata`, `interpretedIntent`, `queryFeature`, `resultSet` 저장을 연결한다.
-6. 실패 응답과 timeout을 `FAILED` 또는 `NEEDS_INPUT` 상태로 매핑한다.
+2. 메인서버 client와 검색엔진 서버 endpoint를 통합 검증한다.
+3. 실패 응답과 timeout을 `FAILED` 또는 `NEEDS_INPUT` 상태로 매핑한다.
+4. 실제 검색 기능이 end-to-end로 동작하는 것을 확인한다.

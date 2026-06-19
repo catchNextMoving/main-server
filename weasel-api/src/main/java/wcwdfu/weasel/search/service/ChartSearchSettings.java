@@ -13,6 +13,7 @@ import wcwdfu.weasel.search.domain.ChartSearchTimeframeMode;
 record ChartSearchSettings(
     int resultLimit,
     int resultOffset,
+    String searchProfile,
     ChartSearchTimeframeMode timeframeMode,
     ChartSearchSymbolMode symbolMode,
     ChartSearchAssetScope assetScope,
@@ -29,6 +30,7 @@ record ChartSearchSettings(
         return new ChartSearchSettings(
             resultLimit,
             resultOffset,
+            searchProfile(preferences.get("searchProfile")),
             timeframeMode(stringValue(preferences.get("timeframeMode"), "ANY_TIMEFRAME")),
             symbolMode(stringValue(preferences.get("symbolMode"), "ANY_SYMBOL")),
             assetScope(stringValue(preferences.get("assetScope"), "ANY_ASSET_CLASS")),
@@ -40,6 +42,7 @@ record ChartSearchSettings(
         Map<String, Object> json = new LinkedHashMap<>();
         json.put("resultLimit", resultLimit);
         json.put("resultOffset", resultOffset);
+        json.put("searchProfile", searchProfile);
         json.put("timeframeMode", timeframeMode.name());
         json.put("symbolMode", symbolMode.name());
         json.put("assetScope", assetScope.name());
@@ -57,6 +60,15 @@ record ChartSearchSettings(
             throw invalidSearchPreference("resultLimit must be 10, 20, or 30.", "resultLimit", value);
         }
         return limit;
+    }
+
+    private static String searchProfile(Object value) {
+        String normalized = normalize(stringValue(value, "fixed_window"));
+        return switch (normalized) {
+            case "FIXED_WINDOW" -> "fixed_window";
+            case "MULTI_SCALE" -> "multi_scale";
+            default -> throw invalidSearchPreference("Unsupported searchProfile.", "searchProfile", value);
+        };
     }
 
     private static ChartSearchTimeframeMode timeframeMode(String value) {

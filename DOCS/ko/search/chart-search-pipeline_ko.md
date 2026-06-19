@@ -1,391 +1,330 @@
 # 차트 이미지 검색 파이프라인
 
-## 목표
-이미지/자연어를 검색 가능한 `query feature + pattern_spec`으로 바꾸고, 미리 만든 과거 `chart_window_feature`에서 유사 window를 찾는다.
+이 문서는 메인 서버가 검색엔진 서버와 연동하기 위해 참고해야 하는 검색 파이프라인 책임을 정리한다.
 
-## 핵심 구조
+최신 검색 로직 기준은 검색엔진 서버 문서 `DOCS/ko/search-engine/CORE_ko.md`다. 이 문서에는 메인 서버, 배치, DB 스키마가 알아야 하는 내용만 옮긴다. 이미지 분석, 자연어 해석, 후보 검색, reranking의 상세 알고리즘은 검색엔진 서버 문서를 따른다.
+
+## 목표
+```text
+사용자가 작업실에 차트 이미지와 선택적 설명을 올리면
+메인 서버는 요청/파일/상태를 저장하고 검색엔진 서버를 호출한다.
+검색엔진 서버는 유사 과거 구간을 찾고,
+메인 서버는 결과를 chart_search_request / chart_search_result_set / assistant message에 저장한다.
+```
+
+## 책임 경계
+```text
+메인 API 서버
+- 사용자 권한 확인
+- chat_message / chat_attachment 저장
+- chart_search_request 생성과 상태 전이
+- 검색엔진 서버 HTTP 호출
+- 검색엔진 서버 응답 저장
+- chart_search_result_set 저장
+- ASSISTANT 메시지 업데이트
+- SSE / polling 응답
+
+weasel-batch
+- 원본 OHLCV 수집과 집계
+- kline_candle partition 준비
+- 검색 대상 chart window feature 사전 생성
+- window_size / interval별 feature table upsert
+
+weasel-core / DB
+- market_symbol, kline_interval, kline_candle 보관
+- chart_search_request, chart_search_result_set 보관
+- chart window embedding / metadata 저장
+
+검색엔진 서버
+- 이미지 차트 메타데이터 인식
+- query chart source 결정
+- query embedding 생성
+- SearchOption 생성
+- pgvector 후보 검색
+- metadata filter 적용
+- 원본 OHLCV 기반 reranking
+- 최종 Top N resultSet 구성
+```
+
+## 검색 범위
+MVP에서 검색엔진 서버 문서 기준으로 우선 지원하는 interval:
+
+```text
+1h
+4h
+1d
+3d
+1w
+```
+
+MVP에서 우선 지원하는 window_size:
+
+```text
+12
+24
+48
+96
+```
+
+window_size별 stride:
+
+```text
+window_size 12 -> stride 4
+window_size 24 -> stride 8
+window_size 48 -> stride 16
+window_size 96 -> stride 32
+```
+
+기존 문서의 `80/120봉` 기준은 최신 검색엔진 서버 문서와 다르므로 더 이상 기준으로 삼지 않는다.
+
+## Feature 생성 대상
+원본 캔들 테이블에 직접 vector index를 걸지 않는다.
+
 ```text
 kline_candle
-- 원본 OHLCV
-
-chart_window_feature
-- 과거 차트 window 1개당 1 row
-- 80봉/120봉 같은 고정 window 검색 단위
-- shape_vector
-- event_summary
-- future_return_summary
-
-chart_window_event
-- window 안의 개별 이벤트
-- UP_SPIKE_REJECTION, BREAKOUT, FAKE_BREAKOUT 등
-- MVP 이후 추가
-
-chart_search_request
-- 사용자 검색 요청
-- 이미지
-- 자연어
-- interpreted_intent / pattern_spec
-
-chart_search_result_set
-- 유사 과거 구간 결과
+-> interval별 정렬
+-> fixed_window: window_size 단위로 구간 분할
+-> stride 기준으로 이동
+-> window feature embedding 생성
+-> chart_window_feature_fixed_* 저장
+-> interval partition별 vector index 생성
 ```
 
-`chart_window_feature`는 “패턴별 row”가 아니라 “과거 차트 구간별 검색 요약본”이다.
+원본 캔들은 query 구간 복원, 후보 구간 복원, reranking에 사용한다. 검색 대상은 사전 생성된 chart window feature다.
 
-## 입력
-```text
-image: required
-prompt/content: optional
-contentJson: required search settings
-```
-
-MVP 제외:
+## Embedding v1
+MVP embedding v1은 캔들 1개당 4개 feature를 사용한다.
 
 ```text
-prompt-only search
-자연어 기반 load more
-결과 참조형 follow-up
-이전 검색 context 기반 follow-up
+price_level
+signed_body_ratio
+upper_wick_ratio
+lower_wick_ratio
 ```
 
-## 요청 설정
-```json
-{
-  "resultLimit": 20,
-  "searchPreferences": {
-    "timeframeMode": "EXACT_TIMEFRAME",
-    "symbolMode": "ANY_SYMBOL",
-    "assetScope": "ANY_ASSET_CLASS",
-    "instrumentTypeScope": "ANY"
-  }
-}
-```
-
-허용값:
+계산 기준:
 
 ```text
-resultLimit: 10 | 20 | 30
-timeframeMode: ANY_TIMEFRAME | EXACT_TIMEFRAME | SAME_TIME_UNIT
-symbolMode: ANY_SYMBOL | SAME_SYMBOL_ONLY
-assetScope: SAME_ASSET_CLASS | ANY_ASSET_CLASS
-instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
+price_level = log(close)
+normalized_price_level = (x - min) / (max - min)
+
+signed_body_ratio = (close - open) / (high - low)
+upper_wick_ratio = (high - max(open, close)) / (high - low)
+lower_wick_ratio = (min(open, close) - low) / (high - low)
 ```
 
-## Window 생성
-대상:
+거래량은 1차 embedding에 넣지 않고 metadata filter 또는 reranking에서 반영한다.
+
+embedding 차원:
 
 ```text
-market_symbol_id
-interval_code
-window_bars: 80 | 120
-stride_bars: 5 또는 10
+per_candle_feature_count = 4
+
+window_size 12 -> 48 dimensions
+window_size 24 -> 96 dimensions
+window_size 48 -> 192 dimensions
+window_size 96 -> 384 dimensions
+```
+
+## Feature 저장 스키마 방향
+pgvector의 vector column과 index는 고정 차원을 전제로 하므로 서로 다른 window_size의 embedding을 하나의 vector column에 섞지 않는다.
+
+`fixed_window` 저장 구조:
+
+```text
+chart_window_feature_fixed_12   # parent table, vector(48)
+  -> chart_window_feature_fixed_12_1h
+  -> chart_window_feature_fixed_12_4h
+  -> chart_window_feature_fixed_12_1d
+  -> chart_window_feature_fixed_12_3d
+  -> chart_window_feature_fixed_12_1w
+
+chart_window_feature_fixed_24   # parent table, vector(96)
+  -> interval partitions
+
+chart_window_feature_fixed_48   # parent table, vector(192)
+  -> interval partitions
+
+chart_window_feature_fixed_96   # parent table, vector(384)
+  -> interval partitions
+```
+
+각 interval partition마다 별도 HNSW index를 둔다.
+
+`multi_scale` feature table은 별도 profile/index로 분리해야 하지만 아직 구현하지 않는다. 별도 지시가 있기 전까지 메인서버/배치는 `multi_scale` 저장 스키마나 batch generation을 추가하지 않는다.
+
+저장해야 하는 metadata:
+
+```text
+market_type
+symbol
+interval
+window_size
+start_time
+end_time
 feature_version
+
+price_change_pct
+volatility
+
+avg_quote_volume
+max_quote_volume
+total_quote_volume
+volume_spike_ratio
+volume_trend_slope
 ```
 
-각 window는 OHLCV를 잘라 아래 값을 만든다.
+## 현재 스키마 상태
+`V4__create_chart_search_tables.sql`에는 기존 `chart_window_feature` 초안 테이블이 있다.
+
+다만 이 테이블은 실제 pgvector embedding 저장용 최종 스키마가 아니다.
+
+현재 구조:
 
 ```text
-shape_vector
-event_summary
-future_return_summary
+chart_window_feature
+- window_bars integer
+- shape_feature_json jsonb
+- event_summary_json jsonb
 ```
 
-## OHLCV 정규화
-절대 가격은 버린다.
-
-기본 방향:
+한계:
 
 ```text
-close_path      = log(close_i / close_0)
-return_seq      = log(close_i / close_{i-1})
-range_seq       = (high_i - low_i) / atr
-body_seq        = abs(close_i - open_i) / atr
-upper_wick_seq  = (high_i - max(open_i, close_i)) / atr
-lower_wick_seq  = (min(open_i, close_i) - low_i) / atr
-volume_seq      = zscore(log(volume_i + 1))
+pgvector vector column 없음
+window_size별 vector dimension 분리 없음
+interval별 partition 없음
+HNSW index 없음
+metadata filter용 요약 컬럼 부족
 ```
 
-정규화 기준:
+따라서 V4 테이블은 “임베딩 데이터를 저장할 수 있는 초안 테이블”로만 본다.
+
+검색엔진 서버 최신 문서 기준의 `fixed_window` vector embedding 저장 스키마는 `V7__create_chart_window_vector_feature_tables.sql`에서 추가하고, `V8__rename_fixed_chart_window_feature_tables.sql`에서 fixed profile임을 드러내도록 이름을 변경한다.
+
+V8 적용 후 구조:
 
 ```text
-atr: window 내부 true range 평균
-scale: return std 또는 atr 기반
-clip: 극단값 winsorize
-resample: 80/120봉 -> 고정 길이 64 bins
+chart_window_feature_fixed_12   # embedding vector(48)
+chart_window_feature_fixed_24   # embedding vector(96)
+chart_window_feature_fixed_48   # embedding vector(192)
+chart_window_feature_fixed_96   # embedding vector(384)
 ```
 
-`shape_vector`는 아래 축을 이어 붙인다.
+각 table은 `interval_code` 기준 list partition을 사용한다.
 
 ```text
-close_path
-return_seq
-range_seq
-body_seq
-upper_wick_seq
-lower_wick_seq
-volume_seq(optional)
+1h
+4h
+1d
+3d
+1w
 ```
 
-## Event Summary
-빠른 필터용 요약이다.
+각 interval partition에는 `embedding vector_l2_ops` HNSW index를 둔다. Batch feature generation과 검색엔진 서버는 `chart_window_feature_fixed_*` 테이블을 기준으로 연동한다. 기존 V4 `chart_window_feature`는 legacy 초안 테이블로만 남긴다.
+
+V7 migration은 PostgreSQL 서버에 pgvector가 설치되어 있어야 적용된다. migration 안에는 `create extension if not exists vector;`가 있지만, 서버의 extension 디렉터리에 pgvector 파일이 없으면 Flyway가 실패한다.
+
+로컬 검증 상태:
 
 ```text
-eventTags
-trend
-volatilityRegime
-upperSpikeCount
-lowerSpikeCount
-rejectionCount
-breakoutAttemptCount
-lastClosePosition
-currentAttemptDirection
+PostgreSQL 18.3 + pgvector 0.8.3
+Flyway V7 적용 완료
+generate-chart-window-features 작은 범위 검증 완료
+대상: BTCUSDT, SPOT/USD_M_FUTURES, 1h, window_size 12, 2024-01
+생성 결과: 368 rows
 ```
 
-예:
+`V8__rename_fixed_chart_window_feature_tables.sql`는 fixed table rename migration으로 추가했다. 실제 DB 적용 검증은 다음 Flyway 실행에서 확인한다.
 
-```json
-{
-  "eventTags": ["UP_SPIKE_REJECTION", "REPEATED_SPIKE"],
-  "trend": "UP_THEN_REJECT",
-  "volatilityRegime": "EXPANDING",
-  "upperSpikeCount": 3,
-  "rejectionCount": 2,
-  "currentAttemptDirection": "UP"
-}
-```
-
-## Future Return
-검색 점수에는 넣지 않는다.
-
-결과 설명/통계용이다.
-
-```text
-afterReturn1
-afterReturn3
-afterReturn7
-maxRunup
-maxDrawdown
-```
-
-초기에는 `event_summary_json.futureReturn`에 넣을 수 있다.
-
-추후 별도 컬럼 또는 `future_return_json` 분리 검토.
-
-## 자연어 해석
-자연어는 직접 검색하지 않는다.
-
-LLM은 자연어를 `pattern_spec`으로 바꾼다.
+## Batch 작업
+weasel-batch에 feature generation job이 필요하다.
 
 입력:
 
 ```text
-3번 위로 쏘고 떨어진 뒤 지금 4번째로 위로 쏘는 중
+market_type
+symbol 또는 symbol 범위
+interval: 1h, 4h, 1d, 3d, 1w
+window_size: 12, 24, 48, 96
+feature_version
+start_time / end_time
 ```
 
-출력:
-
-```json
-{
-  "pattern_type": "repeated_up_spike_rejection",
-  "direction": "UP",
-  "previous_spike_count": 3,
-  "current_attempt": true,
-  "tolerance": "LOOSE"
-}
-```
-
-`pattern_spec` 역할:
+처리:
 
 ```text
-event_summary 1차 필터
-similarity weight 조정
-event sequence 재점수화
-결과 설명 문구 생성
+1. kline_candle에서 대상 OHLCV 조회
+2. interval별 시간 정렬
+3. window_size / stride 기준 sliding window 생성
+4. embedding v1 계산
+5. metadata summary 계산
+6. chart_window_feature_fixed_* partition에 upsert
 ```
 
-## 이미지 해석
-이미지 분석 결과:
+feature generation은 멱등적으로 동작해야 한다. 같은 `market_symbol_id + interval + window_start_time + window_size + feature_version`을 다시 생성하면 기존 feature를 갱신한다.
 
-```text
-chartRegion
-detectedMetadata
-queryFeature
-```
-
-`queryFeature`는 과거 `chart_window_feature.shape_vector`와 같은 방식으로 만든다.
-
-필수:
-
-```text
-featureVersion
-windowBars
-shape_vector
-event_summary
-quality
-```
-
-## 메타데이터 규칙
-`symbol`, `date range`, `timeframe`은 기본 필수가 아니다.
-
-선택 설정이 요구할 때만 멈춘다.
-
-```text
-EXACT_TIMEFRAME + timeframe unknown -> TIMEFRAME_REQUIRED
-SAME_TIME_UNIT + time unit unknown  -> TIME_UNIT_REQUIRED
-SAME_SYMBOL_ONLY + symbol unknown   -> SYMBOL_REQUIRED
-chart region not detected           -> CHART_REGION_NOT_DETECTED
-metadata conflict                   -> METADATA_CONFLICT
-```
-
-## 검색 흐름
-```text
-1. 이미지 -> queryFeature
-2. 자연어 -> pattern_spec
-3. 설정/메타데이터로 universe 제한
-4. event_summary로 1차 필터
-5. shape_vector ANN 검색
-6. chart_window_event로 sequence 재점수화
-7. future_return_summary 붙임
-8. resultSet 반환
-```
-
-MVP는 6번을 생략할 수 있다.
-
-## 점수
-```text
-finalScore =
-  shapeScore        * 0.55
-+ eventSummaryScore * 0.25
-+ intentScore       * 0.15
-+ qualityScore      * 0.05
-```
-
-`pattern_spec`이 있으면 가중치를 조정한다.
-
-예:
-
-```text
-repeated_up_spike_rejection:
-- eventSummaryScore 비중 증가
-- upperSpikeCount/rejectionCount mismatch penalty 증가
-```
-
-## 인덱스 전략
-MVP:
-
-```text
-btree:
-- feature_version, window_bars, interval_code
-- market_symbol_id, interval_code, window_start_time
-
-jsonb/gin:
-- event_summary_json
-
-ranking:
-- 후보를 좁힌 뒤 application 또는 analysis server에서 vector distance 계산
-```
-
-대량화:
-
-```text
-pgvector:
-- shape_vector vector(N)
-- hnsw index
-- partition key: feature_version, window_bars
-
-jsonb/gin:
-- eventTags
-- trend
-- volatilityRegime
-
-btree:
-- market_symbol_id
-- interval_code
-- window_start_time
-```
-
-검색 순서:
-
-```text
-structured filter -> event_summary filter -> ANN topK -> rerank
-```
-
-## 결과 저장
-```text
-chart_search_request: 1 row
-chart_search_result_set: 1 row
-top-N 후보별 row: 생성하지 않음
-MVP result limit: max 30
-```
-
-`chart_search_request` 저장:
-
-```text
-detected_metadata_json
-interpreted_intent_json
-query_feature_json
-```
-
-## 결과 응답
-각 결과:
-
-```text
-rank
-similarityScore
-distance
-market
-window
-outcome
-chartTarget
-previewFeature
-```
-
-`chartTarget` 필수:
-
-```text
-listingId
-timeframe
-startTime
-endTime
-highlightStartTime
-highlightEndTime
-```
-
-표시:
-
-```text
-results[0..3] -> 작은 차트 카드
-results[4..n] -> 접히는 목록/텍스트 목록
-```
-
-SUCCEEDED/FAILED 응답 계약은 `DOCS/ko/search/frontend-search-response_ko.md`를 따른다.
-
-## 처리 흐름
+## 메인 서버 처리 흐름
 ```text
 1. USER chat_message / chat_attachment 저장
 2. chart_search_request RUNNING 생성
 3. ASSISTANT RUNNING 메시지 저장
-4. analysis image 준비
-5. 이미지 분석
-6. 자연어 pattern_spec 생성
-7. queryFeature / pattern_spec 저장
-8. 후보 검색
-9. resultSet 저장
-10. ASSISTANT contentJson 업데이트
-11. SSE 발행
-12. polling API는 fallback
+4. 검색엔진 서버 요청 생성
+5. 검색엔진 서버 호출
+6. 검색엔진 응답의 query/searchOptions/warnings/missingFields 저장
+7. 검색엔진 응답의 results 저장
+8. ASSISTANT contentJson 업데이트
+9. chart_search_request SUCCEEDED 또는 FAILED 처리
+10. SSE 발행
+11. polling API는 fallback
 ```
 
-## 현재 상태
+## 검색엔진 응답 저장
+검색엔진 서버 응답은 아래 위치에 저장한다.
+
+```text
+status/searchProfile/querySource/searchOptions/warnings/missingFields
+  -> chart_search_result_set.summary_json
+
+query
+  -> chart_search_request.query_feature_json 또는 후속 스키마 확장 대상
+
+results
+  -> chart_search_result_set.results_json
+```
+
+top-N 후보별 row는 MVP에서 만들지 않는다.
+
+## 에러와 확인 필요 상태
+검색엔진 서버가 아래 오류를 반환할 수 있다.
+
+```text
+CHART_REGION_NOT_DETECTED
+TIMEFRAME_REQUIRED
+TIME_UNIT_REQUIRED
+SYMBOL_REQUIRED
+METADATA_CONFLICT
+SEARCH_ENGINE_TIMEOUT
+SEARCH_ENGINE_INTERNAL_ERROR
+```
+
+현재 메인 서버는 일반 실패를 `FAILED`로 처리한다. 검색엔진 서버가 `needs_clarification`을 반환하면 `NEEDS_INPUT`으로 저장한다.
+
+## 현재 구현 상태
 구현됨:
 
 ```text
 chat_thread / chat_message / chat_attachment
 chart_search_request
 chart_search_result_set
-chart_window_feature
+chart_window_feature 초안 테이블
+pgvector 기반 fixed_window chart window feature 테이블
+fixed_window table rename V8 migration
+chart window feature generation batch 초기 구현
+검색엔진 서버 request/response DTO와 HTTP client 초기 구현
+검색 설정 searchProfile 파싱과 검색엔진 요청 전달
 ASSISTANT RUNNING 메시지 생성
-mock background search job
+검색엔진 서버 호출 job
 polling status API
 SSE stream API
 ASSISTANT SUCCEEDED/FAILED 업데이트
@@ -395,22 +334,13 @@ frontend resultSet DTO 초안
 미구현:
 
 ```text
-OHLCV window feature 생성
-shape_vector 저장/검색
-event_summary 생성
-future_return_summary 생성
-pattern_spec 생성
-이미지 queryFeature 추출
-실제 유사도 검색
-실제 result mapper
+검색엔진 서버 장애/타임아웃 처리
+multi_scale feature 저장 스키마와 batch generation
 ```
 
-## 다음 작업
+## 작업 순서
 ```text
-1. chart_window_feature schema를 vector/index 기준으로 재검토
-2. OHLCV window normalization v1 확정
-3. pattern_spec schema 확정
-4. feature generation batch 설계
-5. MVP 검색: event_summary filter + vector distance
-6. 대량화 검색: pgvector/HNSW 검토
+1. 검색엔진 서버 endpoint와 HTTP client 통합 검증
+2. 실패 응답과 timeout을 FAILED 또는 NEEDS_INPUT으로 매핑
+3. 실제 검색 기능이 end-to-end로 동작하는 것을 확인
 ```

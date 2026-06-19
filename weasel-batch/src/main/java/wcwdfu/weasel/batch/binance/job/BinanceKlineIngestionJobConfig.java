@@ -17,6 +17,7 @@ public class BinanceKlineIngestionJobConfig {
     public static final String DISCOVER_AND_INGEST_JOB_NAME = "discoverAndIngestKlineJob";
     public static final String ENSURE_CANDLE_PARTITIONS_JOB_NAME = "ensureCandlePartitionsJob";
     public static final String AGGREGATE_CANDLES_JOB_NAME = "aggregateKlineCandlesJob";
+    public static final String GENERATE_CHART_WINDOW_FEATURES_JOB_NAME = "generateChartWindowFeaturesJob";
 
     @Bean
     Job discoverMonthlyKlineJob(
@@ -77,6 +78,16 @@ public class BinanceKlineIngestionJobConfig {
     ) {
         return new JobBuilder(AGGREGATE_CANDLES_JOB_NAME, jobRepository)
             .start(aggregateKlineCandlesStep)
+            .build();
+    }
+
+    @Bean
+    Job generateChartWindowFeaturesJob(
+        JobRepository jobRepository,
+        @Qualifier("generateChartWindowFeaturesStep") Step generateChartWindowFeaturesStep
+    ) {
+        return new JobBuilder(GENERATE_CHART_WINDOW_FEATURES_JOB_NAME, jobRepository)
+            .start(generateChartWindowFeaturesStep)
             .build();
     }
 }

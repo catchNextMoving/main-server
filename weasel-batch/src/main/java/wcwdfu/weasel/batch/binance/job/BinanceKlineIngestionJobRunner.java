@@ -19,6 +19,7 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner {
     private final Job discoverAndIngestKlineJob;
     private final Job ensureCandlePartitionsJob;
     private final Job aggregateKlineCandlesJob;
+    private final Job generateChartWindowFeaturesJob;
     private final Environment environment;
     private final BinanceJobParameterFactory parameterFactory;
 
@@ -30,6 +31,7 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner {
         @Qualifier("discoverAndIngestKlineJob") Job discoverAndIngestKlineJob,
         @Qualifier("ensureCandlePartitionsJob") Job ensureCandlePartitionsJob,
         @Qualifier("aggregateKlineCandlesJob") Job aggregateKlineCandlesJob,
+        @Qualifier("generateChartWindowFeaturesJob") Job generateChartWindowFeaturesJob,
         Environment environment,
         BinanceJobParameterFactory parameterFactory
     ) {
@@ -40,6 +42,7 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner {
         this.discoverAndIngestKlineJob = discoverAndIngestKlineJob;
         this.ensureCandlePartitionsJob = ensureCandlePartitionsJob;
         this.aggregateKlineCandlesJob = aggregateKlineCandlesJob;
+        this.generateChartWindowFeaturesJob = generateChartWindowFeaturesJob;
         this.environment = environment;
         this.parameterFactory = parameterFactory;
     }
@@ -78,6 +81,8 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner {
                 ensureCandlePartitionsJob;
             case "aggregate-candles", BinanceKlineIngestionJobConfig.AGGREGATE_CANDLES_JOB_NAME ->
                 aggregateKlineCandlesJob;
+            case "generate-chart-window-features", BinanceKlineIngestionJobConfig.GENERATE_CHART_WINDOW_FEATURES_JOB_NAME ->
+                generateChartWindowFeaturesJob;
             default -> throw new IllegalArgumentException("Unsupported Binance ingestion job: " + requestedJob);
         };
     }

@@ -133,7 +133,7 @@ market_symbol_id + interval_code + open_time
 `ingest-pending`은 `FOR UPDATE SKIP LOCKED` 기반 claim을 사용하므로, 같은 명령어를 여러 프로세스에서 동시에 실행해도 서로 다른 `market_data_file` row를 처리한다. 대량 수집은 `discover-monthly`로 큐를 먼저 만든 뒤 `ingest-pending` worker를 여러 개 실행하는 방식을 기본 운영 형태로 본다. `limit`은 프로세스 전체 처리 상한이고, `claim-size`는 한 번에 선점하는 묶음 크기다.
 
 ## 현재 Batch Job 구조
-현재 Binance kline batch는 하나의 tasklet switch가 아니라 실제 Spring Batch Job 여섯 개로 분리되어 있다.
+현재 batch는 하나의 tasklet switch가 아니라 실제 Spring Batch Job 일곱 개로 분리되어 있다.
 
 ```text
 discoverMonthlyKlineJob
@@ -142,6 +142,7 @@ ingestSingleKlineFileJob
 discoverAndIngestKlineJob
 ensureCandlePartitionsJob
 aggregateKlineCandlesJob
+generateChartWindowFeaturesJob
 ```
 
 각 Job은 Batch metadata에 별도 Job 이름으로 기록된다. 실행 인자는 JobParameters에 함께 기록한다.
@@ -158,9 +159,10 @@ binance.aggregation
 binance.discovery
 binance.ingestion
 binance.infra
+search.feature
 ```
 
-`dto`에는 request/result record를 둔다. `aggregation`은 저장된 기본 candle에서 파생 candle을 만들고, `discovery`는 수집 계획 생성, `ingestion`은 ZIP import와 pending 처리, `infra`는 Binance public data HTTP 접근과 URL 생성을 담당한다.
+`dto`에는 request/result record를 둔다. `aggregation`은 저장된 기본 candle에서 파생 candle을 만들고, `discovery`는 수집 계획 생성, `ingestion`은 ZIP import와 pending 처리, `infra`는 Binance public data HTTP 접근과 URL 생성을 담당한다. `search.feature`는 저장된 candle에서 검색엔진 서버용 chart window embedding을 생성한다.
 
 ## WebSocket 수집 위치
 WebSocket 기반 실시간 수집은 현재 단계에서는 구현하지 않는다.

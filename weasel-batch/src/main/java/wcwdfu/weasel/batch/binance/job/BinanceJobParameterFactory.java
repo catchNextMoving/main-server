@@ -29,7 +29,10 @@ public class BinanceJobParameterFactory {
         new Option("endMonth", "end-month"),
         new Option("sourceInterval", "source-interval"),
         new Option("targetInterval", "target-interval"),
-        new Option("targetIntervals", "target-intervals")
+        new Option("targetIntervals", "target-intervals"),
+        new Option("windowSize", "window-size"),
+        new Option("windowSizes", "window-sizes"),
+        new Option("featureVersion", "feature-version")
     );
 
     private final Environment environment;
