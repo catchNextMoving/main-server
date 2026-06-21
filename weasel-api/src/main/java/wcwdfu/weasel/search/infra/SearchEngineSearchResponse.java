@@ -1,6 +1,7 @@
 package wcwdfu.weasel.search.infra;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -8,12 +9,17 @@ import java.util.List;
 @JsonIgnoreProperties(ignoreUnknown = false)
 public record SearchEngineSearchResponse(
     String status,
+    @JsonProperty("request_id")
     String requestId,
+    @JsonProperty("search_profile")
     String searchProfile,
+    @JsonProperty("query_source")
     String querySource,
     Query query,
+    @JsonProperty("search_options")
     SearchOptions searchOptions,
-    List<Warning> warnings,
+    List<String> warnings,
+    @JsonProperty("missing_fields")
     List<String> missingFields,
     List<Result> results
 ) {
@@ -22,55 +28,85 @@ public record SearchEngineSearchResponse(
     public record Query(
         String symbol,
         String interval,
+        @JsonProperty("range_start")
         Instant rangeStart,
+        @JsonProperty("range_end")
         Instant rangeEnd,
+        @JsonProperty("detected_candle_count")
         Integer detectedCandleCount,
+        @JsonProperty("search_profile")
         String searchProfile,
+        @JsonProperty("window_size")
         Integer windowSize,
+        @JsonProperty("query_raw_window_size")
         Integer queryRawWindowSize,
+        @JsonProperty("embedding_resolution")
         Integer embeddingResolution,
+        @JsonProperty("distance_metric")
         String distanceMetric,
+        @JsonProperty("feature_version")
         String featureVersion
     ) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = false)
     public record SearchOptions(
+        @JsonProperty("search_profile")
         String searchProfile,
         String interval,
+        @JsonProperty("window_size")
         Integer windowSize,
+        @JsonProperty("query_raw_window_size")
         Integer queryRawWindowSize,
+        @JsonProperty("embedding_resolution")
         Integer embeddingResolution,
+        @JsonProperty("candidate_raw_window_sizes")
         List<Integer> candidateRawWindowSizes,
+        @JsonProperty("distance_metric")
         String distanceMetric,
+        @JsonProperty("top_k")
         Integer topK,
         Filters filters,
+        @JsonProperty("rerank_weights")
         RerankWeights rerankWeights
     ) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = false)
     public record Filters(
-        BigDecimal minMaxQuoteVolume
+        @JsonProperty("market_types")
+        List<String> marketTypes,
+        @JsonProperty("start_time_from")
+        Instant startTimeFrom,
+        @JsonProperty("end_time_to")
+        Instant endTimeTo,
+        @JsonProperty("exclude_symbols")
+        List<String> excludeSymbols,
+        @JsonProperty("min_avg_quote_volume")
+        BigDecimal minAvgQuoteVolume,
+        @JsonProperty("min_max_quote_volume")
+        BigDecimal minMaxQuoteVolume,
+        @JsonProperty("min_total_quote_volume")
+        BigDecimal minTotalQuoteVolume,
+        @JsonProperty("min_volume_spike_ratio")
+        BigDecimal minVolumeSpikeRatio
     ) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = false)
     public record RerankWeights(
+        @JsonProperty("price_shape")
         Double priceShape,
+        @JsonProperty("candle_shape")
         Double candleShape,
         Double wick,
         Double volatility,
+        @JsonProperty("volume_pattern")
         Double volumePattern,
+        @JsonProperty("relative_turning_point")
         Double relativeTurningPoint,
+        @JsonProperty("time_scale_penalty")
         Double timeScalePenalty
-    ) {
-    }
-
-    @JsonIgnoreProperties(ignoreUnknown = false)
-    public record Warning(
-        String code,
-        String message
     ) {
     }
 
@@ -79,13 +115,16 @@ public record SearchEngineSearchResponse(
         Integer rank,
         String symbol,
         String interval,
+        @JsonProperty("start_time")
         Instant startTime,
+        @JsonProperty("end_time")
         Instant endTime,
         Window window,
         Double distance,
         Double score,
         Scores scores,
         Metadata metadata,
+        @JsonProperty("chart_data_ref")
         String chartDataRef,
         String explanation
     ) {
@@ -93,10 +132,15 @@ public record SearchEngineSearchResponse(
 
     @JsonIgnoreProperties(ignoreUnknown = false)
     public record Window(
+        @JsonProperty("search_profile")
         String searchProfile,
+        @JsonProperty("window_size")
         Integer windowSize,
+        @JsonProperty("raw_window_size")
         Integer rawWindowSize,
+        @JsonProperty("embedding_resolution")
         Integer embeddingResolution,
+        @JsonProperty("time_scale_ratio")
         Double timeScaleRatio
     ) {
     }
@@ -104,26 +148,39 @@ public record SearchEngineSearchResponse(
     @JsonIgnoreProperties(ignoreUnknown = false)
     public record Scores(
         Double total,
+        @JsonProperty("price_shape")
         Double priceShape,
+        @JsonProperty("candle_shape")
         Double candleShape,
         Double wick,
         Double volatility,
+        @JsonProperty("volume_pattern")
         Double volumePattern,
+        @JsonProperty("relative_turning_point")
         Double relativeTurningPoint,
+        @JsonProperty("time_scale_penalty")
         Double timeScalePenalty
     ) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = false)
     public record Metadata(
+        @JsonProperty("market_type")
         String marketType,
+        @JsonProperty("price_change_pct")
         Double priceChangePct,
         Double volatility,
+        @JsonProperty("avg_quote_volume")
         BigDecimal avgQuoteVolume,
+        @JsonProperty("max_quote_volume")
         BigDecimal maxQuoteVolume,
+        @JsonProperty("total_quote_volume")
         BigDecimal totalQuoteVolume,
+        @JsonProperty("volume_spike_ratio")
         Double volumeSpikeRatio,
+        @JsonProperty("volume_trend_slope")
         Double volumeTrendSlope,
+        @JsonProperty("feature_version")
         String featureVersion
     ) {
     }

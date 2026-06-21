@@ -29,14 +29,29 @@ class SearchEngineSearchRequestTest {
         .build();
 
     @Test
-    void serializesOnlyDocumentedSearchPreferenceFields() throws Exception {
-        ChartSearchRequest request = request(Map.of("searchProfile", "multi_scale"));
+    void serializesAnalysisSearchRequestContract() throws Exception {
+        ChartSearchRequest request = request(Map.of(
+            "search_options",
+            Map.of(
+                "window_size", 96,
+                "distance_metric", "l2",
+                "top_k", 30
+            )
+        ));
 
         JsonNode json = OBJECT_MAPPER.readTree(OBJECT_MAPPER.writeValueAsString(SearchEngineSearchRequest.from(request)));
 
-        assertThat(json.path("searchPreferences").path("searchProfile").asText()).isEqualTo("multi_scale");
-        assertThat(json.path("searchPreferences").path("timeframeMode").asText()).isEqualTo("ANY_TIMEFRAME");
-        assertThat(json.path("searchPreferences").has("rawSettings")).isFalse();
+        assertThat(json.path("request_id").asText()).isEqualTo("100");
+        assertThat(json.path("thread_id").asText()).isEqualTo("10");
+        assertThat(json.path("user_message_id").asText()).isEqualTo("20");
+        assertThat(json.path("image_ref").asText()).isEqualTo("30");
+        assertThat(json.path("prompt_text").asText()).isEqualTo("find similar setup");
+        assertThat(json.path("search_options").path("search_profile").asText()).isEqualTo("fixed_window");
+        assertThat(json.path("search_options").path("window_size").asInt()).isEqualTo(96);
+        assertThat(json.path("search_options").path("distance_metric").asText()).isEqualTo("l2");
+        assertThat(json.path("search_options").path("top_k").asInt()).isEqualTo(30);
+        assertThat(json.path("search_options").path("filters").path("market_types").isArray()).isTrue();
+        assertThat(json.has("searchPreferences")).isFalse();
     }
 
     private ChartSearchRequest request(Map<String, Object> searchSettingsJson) {

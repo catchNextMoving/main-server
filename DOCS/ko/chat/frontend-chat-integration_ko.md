@@ -22,7 +22,7 @@ Content-Type: multipart/form-data
 ```text
 title       optional string
 content     optional string
-contentJson required application/json part for search
+contentJson optional application/json part for search
 images      required file[] for search
 ```
 
@@ -36,7 +36,7 @@ Content-Type: multipart/form-data
 
 ```text
 content     optional string
-contentJson required application/json part for search
+contentJson optional application/json part for search
 images      required file[] for search
 ```
 
@@ -66,6 +66,8 @@ instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
 ```
 
 `resultLimit: null`은 보내지 않는다. 기본값은 `20`을 보낸다.
+
+검색 프로필은 현재 MVP에서 `fixed_window`만 지원한다. 프론트는 `searchProfile`을 보내지 않아도 된다.
 
 ## thread 목록 조회
 ```text
@@ -193,11 +195,34 @@ SSE 재연결 실패 또는 새로고침 이후 상태 복구용 fallback으로 
   "requestedResultLimit": 20,
   "requestedResultOffset": 0,
   "resultSet": {
+    "status": "ok",
+    "searchProfile": "fixed_window",
+    "querySource": "image_extracted",
     "resultCount": 20,
     "chartPreviewLimit": 4,
+    "warnings": [],
+    "missingFields": [],
+    "query": {},
+    "appliedOptions": {},
     "results": [],
     "summary": {}
   }
+}
+```
+
+검색 결과가 0건이어도 백엔드는 `SUCCEEDED`로 응답할 수 있다. 이 경우 `resultSet.resultCount == 0`이고 메시지는 `No similar historical chart windows were found.` 형태다.
+
+추가 입력 필요:
+
+```json
+{
+  "status": "NEEDS_INPUT",
+  "message": "Search needs additional chart metadata.",
+  "requestedResultLimit": 20,
+  "requestedResultOffset": 0,
+  "resultSet": null,
+  "errorCode": "SEARCH_NEEDS_INPUT",
+  "errorMessage": "Missing chart metadata: symbol, interval"
 }
 ```
 
@@ -218,7 +243,8 @@ SSE 재연결 실패 또는 새로고침 이후 상태 복구용 fallback으로 
 요청 중 중복 전송 방지
 POST 성공 후 메시지 재조회 또는 업데이트 구독
 RUNNING은 로딩으로 렌더링
-SUCCEEDED는 contentJson.resultSet 렌더링
+SUCCEEDED는 contentJson.resultSet 렌더링. 차트 이동은 result.chartTarget.listingId/timeframe/startTime/endTime 사용
+NEEDS_INPUT은 보완 요청 메시지 렌더링
 FAILED는 실패 메시지 렌더링
 ```
 
@@ -232,16 +258,14 @@ thread soft delete
 thread/process 제한
 chart_search_request 생성
 ASSISTANT RUNNING 메시지 저장
-백그라운드 mock 검색 job
+백그라운드 검색엔진 호출 job
 polling 상태 조회 API
 SSE stream API
-ASSISTANT를 SUCCEEDED/FAILED로 업데이트
+ASSISTANT를 SUCCEEDED/NEEDS_INPUT/FAILED로 업데이트
 ```
 
 미구현:
 
 ```text
-분석 서버 호출
-이미지 feature 추출
-실제 유사도 결과 채우기
+검색엔진 서버 장애/타임아웃 상세 매핑
 ```

@@ -248,6 +248,7 @@ symbol 또는 symbol 범위
 interval: 1h, 4h, 1d, 3d, 1w
 window_size: 12, 24, 48, 96
 feature_version
+worker_count
 start_time / end_time
 ```
 
@@ -264,6 +265,12 @@ start_time / end_time
 
 feature generation은 멱등적으로 동작해야 한다. 같은 `market_symbol_id + interval + window_start_time + window_size + feature_version`을 다시 생성하면 기존 feature를 갱신한다.
 
+feature generation batch는 기본적으로 symbol 단위 멀티스레딩으로 처리한다. 전체 symbol 목록을 먼저 선택하고, bounded worker pool의 worker들이 symbol 목록에서 다음 작업을 하나씩 가져간다. worker 하나는 해당 symbol의 모든 interval/window_size를 순차 처리하므로 같은 JVM 안에서는 symbol 작업이 중복되지 않는다. worker 수 기본값은 DB connection pool과 HNSW index upsert 부하를 고려해 `CPU 절반, 최대 4, 최소 1`로 둔다.
+
+재실행 시에는 symbol/interval/window_size별로 candle 수에서 생성될 window 개수를 계산하고, 같은 기간과 `feature_version`의 feature row 수가 이미 충분하면 해당 묶음을 건너뛴다. 이 방식은 별도 queue/status 테이블 없이 실패 후 재실행 비용을 줄이기 위한 보수적 skip 정책이다.
+
+현재 단계에서는 별도 queue/status 테이블을 만들지 않는다. 따라서 ingestion의 `FOR UPDATE SKIP LOCKED` 멀티프로세스 claim 방식과 달리, 같은 범위의 feature generation job을 여러 프로세스에서 동시에 실행하는 것을 기본 확장 방식으로 보지 않는다.
+
 ## 메인 서버 처리 흐름
 ```text
 1. USER chat_message / chat_attachment 저장
@@ -271,8 +278,8 @@ feature generation은 멱등적으로 동작해야 한다. 같은 `market_symbol
 3. ASSISTANT RUNNING 메시지 저장
 4. 검색엔진 서버 요청 생성
 5. 검색엔진 서버 호출
-6. 검색엔진 응답의 query/searchOptions/warnings/missingFields 저장
-7. 검색엔진 응답의 results 저장
+6. 검색엔진 응답을 프론트용 camelCase resultSet으로 정규화
+7. 정규화된 query/appliedOptions/warnings/missingFields/results 저장
 8. ASSISTANT contentJson 업데이트
 9. chart_search_request SUCCEEDED 또는 FAILED 처리
 10. SSE 발행
@@ -283,13 +290,13 @@ feature generation은 멱등적으로 동작해야 한다. 같은 `market_symbol
 검색엔진 서버 응답은 아래 위치에 저장한다.
 
 ```text
-status/searchProfile/querySource/searchOptions/warnings/missingFields
+status/requestId/searchProfile/querySource/resultCount/topScore
   -> chart_search_result_set.summary_json
 
-query
+query/appliedOptions/warnings/missingFields
   -> chart_search_request.query_feature_json 또는 후속 스키마 확장 대상
 
-results
+정규화된 resultSet 전체
   -> chart_search_result_set.results_json
 ```
 

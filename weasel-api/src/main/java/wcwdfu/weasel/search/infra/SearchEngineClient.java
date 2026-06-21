@@ -1,5 +1,7 @@
 package wcwdfu.weasel.search.infra;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpEntity;
@@ -19,9 +21,11 @@ public class SearchEngineClient {
 
     private final RestClient restClient;
     private final SearchEngineProperties properties;
+    private final ObjectMapper objectMapper;
 
-    public SearchEngineClient(SearchEngineProperties properties) {
+    public SearchEngineClient(SearchEngineProperties properties, ObjectMapper objectMapper) {
         this.properties = properties;
+        this.objectMapper = objectMapper;
         this.restClient = RestClient.builder()
             .baseUrl(properties.baseUrl())
             .requestFactory(requestFactory(properties))
@@ -51,10 +55,14 @@ public class SearchEngineClient {
         return factory;
     }
 
-    private HttpEntity<SearchEngineSearchRequest> jsonPart(SearchEngineSearchRequest request) {
+    private HttpEntity<String> jsonPart(SearchEngineSearchRequest request) {
         HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_JSON);
-        return new HttpEntity<>(request, headers);
+        headers.setContentType(MediaType.TEXT_PLAIN);
+        try {
+            return new HttpEntity<>(objectMapper.writeValueAsString(request), headers);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Failed to serialize chart search engine request.", exception);
+        }
     }
 
     private HttpEntity<ByteArrayResource> imagePart(

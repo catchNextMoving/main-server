@@ -1,6 +1,7 @@
 package wcwdfu.weasel.search;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -17,6 +18,7 @@ import wcwdfu.weasel.chat.domain.ChatMessage;
 import wcwdfu.weasel.chat.domain.ChatMessageRole;
 import wcwdfu.weasel.chat.domain.ChatThread;
 import wcwdfu.weasel.chat.infra.ChatMessageRepository;
+import wcwdfu.weasel.chat.service.ChatApiException;
 import wcwdfu.weasel.search.domain.ChartSearchAssetScope;
 import wcwdfu.weasel.search.domain.ChartSearchRequest;
 import wcwdfu.weasel.search.infra.ChartSearchRequestRepository;
@@ -76,7 +78,7 @@ class ChartSearchChatServiceTest {
     }
 
     @Test
-    void searchSettingsAcceptsMultiScaleSearchProfile() {
+    void searchSettingsRejectsUnsupportedSearchProfile() {
         ChartSearchChatService service = new ChartSearchChatService(
             searchRequestRepository,
             messageRepository,
@@ -99,19 +101,14 @@ class ChartSearchChatServiceTest {
             return assistantMessage;
         });
 
-        service.createAssistantMessageIfSearch(
+        assertThatThrownBy(() -> service.createAssistantMessageIfSearch(
             user,
             thread,
             userMessage,
             "",
             Map.of("searchPreferences", Map.of("searchProfile", "multi_scale")),
             List.of(attachment)
-        );
-
-        ArgumentCaptor<ChartSearchRequest> captor = ArgumentCaptor.forClass(ChartSearchRequest.class);
-        verify(searchRequestRepository).saveAndFlush(captor.capture());
-        assertThat(captor.getValue().getSearchSettingsJson()).containsEntry("searchProfile", "multi_scale");
-        verify(jobLauncher).launch(101L);
+        )).isInstanceOf(ChatApiException.class);
     }
 
     private UserAccount user() {
