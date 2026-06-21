@@ -14,7 +14,7 @@ public class IdentityHashService {
 
     private final String hashSecret;
 
-    public IdentityHashService(@Value("${app.identity.hash-secret:}") String hashSecret) {
+    public IdentityHashService(@Value("${app.identity.hash-secret}") String hashSecret) {
         this.hashSecret = hashSecret;
     }
 

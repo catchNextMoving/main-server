@@ -36,7 +36,6 @@ public class SearchEngineClient {
         ChartSearchRequest request,
         StoredChatAttachmentContent imageContent
     ) {
-        properties.validateReady();
         MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
         body.add("request", jsonPart(SearchEngineSearchRequest.from(request)));
         body.add("image", imagePart(request, imageContent));

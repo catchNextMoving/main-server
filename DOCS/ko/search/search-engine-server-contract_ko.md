@@ -90,14 +90,7 @@ POST /api/v1/searches
 Content-Type: multipart/form-data
 ```
 
-검색엔진 서버의 실제 base URL은 메인서버 설정값으로 주입한다.
-
-예상 설정명:
-
-```properties
-app.search-engine.base-url=http://localhost:8000
-app.search-engine.timeout-seconds=60
-```
+검색엔진 서버의 실제 base URL과 timeout은 메인서버 실행 환경의 Spring 설정값으로 주입한다.
 
 ### Multipart Parts
 ```text
