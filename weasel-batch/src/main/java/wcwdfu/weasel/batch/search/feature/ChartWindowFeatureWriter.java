@@ -3,6 +3,7 @@ package wcwdfu.weasel.batch.search.feature;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.List;
 import org.springframework.jdbc.core.BatchPreparedStatementSetter;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -101,6 +102,33 @@ class ChartWindowFeatureWriter {
             }
         }
         return affectedRows;
+    }
+
+    int countExisting(
+        int windowSize,
+        long marketSymbolId,
+        String interval,
+        String featureVersion,
+        Instant startTime,
+        Instant endTime
+    ) {
+        Integer count = jdbcTemplate.queryForObject("""
+            select count(*)
+            from %s
+            where market_symbol_id = ?
+              and interval_code = ?
+              and feature_version = ?
+              and window_start_time >= ?
+              and window_start_time < ?
+            """.formatted(tableName(windowSize)),
+            Integer.class,
+            marketSymbolId,
+            interval,
+            featureVersion,
+            Timestamp.from(startTime),
+            Timestamp.from(endTime)
+        );
+        return count == null ? 0 : count;
     }
 
     private String tableName(int windowSize) {

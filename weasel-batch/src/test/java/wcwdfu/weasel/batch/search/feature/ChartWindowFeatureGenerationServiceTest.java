@@ -1,0 +1,197 @@
+package wcwdfu.weasel.batch.search.feature;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import wcwdfu.weasel.batch.search.dto.ChartWindowFeatureGenerationRequest;
+import wcwdfu.weasel.batch.search.dto.ChartWindowFeatureGenerationResult;
+
+class ChartWindowFeatureGenerationServiceTest {
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void generateShouldProcessSymbolsInParallel() {
+        NamedParameterJdbcTemplate jdbcTemplate = mock(NamedParameterJdbcTemplate.class);
+        when(jdbcTemplate.query(anyString(), any(Map.class), any(RowMapper.class)))
+            .thenAnswer(invocation -> {
+                String sql = invocation.getArgument(0, String.class);
+                if (sql.contains("from market_symbol")) {
+                    return List.of(
+                        new ChartWindowFeatureSymbol(1L, "BINANCE", "SPOT", "BTCUSDT"),
+                        new ChartWindowFeatureSymbol(2L, "BINANCE", "SPOT", "ETHUSDT")
+                    );
+                }
+                return candles(12);
+            });
+
+        BlockingWriter writer = new BlockingWriter();
+        ChartWindowFeatureGenerationService service = new ChartWindowFeatureGenerationService(
+            jdbcTemplate,
+            new ChartWindowFeatureCalculator(),
+            writer
+        );
+
+        ChartWindowFeatureGenerationResult result = service.generate(new ChartWindowFeatureGenerationRequest(
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of("1h"),
+            List.of(12),
+            2,
+            "chart-window-v1",
+            Instant.parse("2024-01-01T00:00:00Z"),
+            Instant.parse("2024-02-01T00:00:00Z")
+        ));
+
+        assertThat(result.selectedSymbolCount()).isEqualTo(2);
+        assertThat(result.generatedWindowCount()).isEqualTo(2L);
+        assertThat(result.affectedRowCount()).isEqualTo(2L);
+        assertThat(result.skippedWindowCount()).isZero();
+        assertThat(writer.maxActive()).isGreaterThan(1);
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void generateShouldSkipAlreadyCompleteWindows() {
+        NamedParameterJdbcTemplate jdbcTemplate = mock(NamedParameterJdbcTemplate.class);
+        when(jdbcTemplate.query(anyString(), any(Map.class), any(RowMapper.class)))
+            .thenAnswer(invocation -> {
+                String sql = invocation.getArgument(0, String.class);
+                if (sql.contains("from market_symbol")) {
+                    return List.of(new ChartWindowFeatureSymbol(1L, "BINANCE", "SPOT", "BTCUSDT"));
+                }
+                return candles(12);
+            });
+
+        CompleteWriter writer = new CompleteWriter();
+        ChartWindowFeatureGenerationService service = new ChartWindowFeatureGenerationService(
+            jdbcTemplate,
+            new ChartWindowFeatureCalculator(),
+            writer
+        );
+
+        ChartWindowFeatureGenerationResult result = service.generate(new ChartWindowFeatureGenerationRequest(
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of("1h"),
+            List.of(12),
+            1,
+            "chart-window-v1",
+            Instant.parse("2024-01-01T00:00:00Z"),
+            Instant.parse("2024-02-01T00:00:00Z")
+        ));
+
+        assertThat(result.selectedSymbolCount()).isEqualTo(1);
+        assertThat(result.generatedWindowCount()).isZero();
+        assertThat(result.affectedRowCount()).isZero();
+        assertThat(result.skippedWindowCount()).isEqualTo(1L);
+        assertThat(writer.upsertCallCount()).isZero();
+    }
+
+    private static List<ChartWindowFeatureCandle> candles(int count) {
+        Instant start = Instant.parse("2024-01-01T00:00:00Z");
+        return java.util.stream.IntStream.range(0, count)
+            .mapToObj(index -> {
+                BigDecimal open = BigDecimal.valueOf(100 + index);
+                BigDecimal close = BigDecimal.valueOf(101 + index);
+                return new ChartWindowFeatureCandle(
+                    start.plusSeconds(index * 3600L),
+                    start.plusSeconds((index + 1) * 3600L - 1),
+                    open,
+                    close.add(BigDecimal.ONE),
+                    open.subtract(BigDecimal.ONE),
+                    close,
+                    BigDecimal.valueOf(1000 + index)
+                );
+            })
+            .toList();
+    }
+
+    private static final class BlockingWriter extends ChartWindowFeatureWriter {
+
+        private final AtomicInteger active = new AtomicInteger();
+        private final AtomicInteger maxActive = new AtomicInteger();
+        private final CountDownLatch entered = new CountDownLatch(2);
+
+        BlockingWriter() {
+            super(null);
+        }
+
+        @Override
+        int upsertAll(int windowSize, List<ChartWindowFeatureRow> rows) {
+            int currentActive = active.incrementAndGet();
+            maxActive.accumulateAndGet(currentActive, Math::max);
+            entered.countDown();
+            try {
+                entered.await(1, TimeUnit.SECONDS);
+                return rows.size();
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Interrupted while waiting for parallel writer calls.", exception);
+            } finally {
+                active.decrementAndGet();
+            }
+        }
+
+        int maxActive() {
+            return maxActive.get();
+        }
+
+        @Override
+        int countExisting(
+            int windowSize,
+            long marketSymbolId,
+            String interval,
+            String featureVersion,
+            Instant startTime,
+            Instant endTime
+        ) {
+            return 0;
+        }
+    }
+
+    private static final class CompleteWriter extends ChartWindowFeatureWriter {
+
+        private final AtomicInteger upsertCallCount = new AtomicInteger();
+
+        CompleteWriter() {
+            super(null);
+        }
+
+        @Override
+        int upsertAll(int windowSize, List<ChartWindowFeatureRow> rows) {
+            upsertCallCount.incrementAndGet();
+            return rows.size();
+        }
+
+        @Override
+        int countExisting(
+            int windowSize,
+            long marketSymbolId,
+            String interval,
+            String featureVersion,
+            Instant startTime,
+            Instant endTime
+        ) {
+            return 1;
+        }
+
+        int upsertCallCount() {
+            return upsertCallCount.get();
+        }
+    }
+}
