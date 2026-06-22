@@ -32,6 +32,12 @@ class ChartSearchResultPayloadMapperTest {
             .containsEntry("windowSize", 48)
             .doesNotContainKey("range_start");
 
+        assertThat(map(map(resultSet.get("appliedOptions")).get("filters")))
+            .containsEntry("symbolMode", "SAME_SYMBOL_ONLY")
+            .containsEntry("assetScope", "SAME_ASSET_CLASS")
+            .containsEntry("instrumentTypeScope", "SAME_INSTRUMENT_TYPE")
+            .containsEntry("timeframeMode", "EXACT_TIMEFRAME");
+
         Map<String, Object> result = map(list(resultSet.get("results")).get(0));
         assertThat(result)
             .containsEntry("startTime", Instant.parse("2025-01-01T00:00:00Z"))
@@ -86,6 +92,10 @@ class ChartSearchResultPayloadMapperTest {
                 1500,
                 new SearchEngineSearchResponse.Filters(
                     List.of("USD_M_FUTURES"),
+                    "EXACT_TIMEFRAME",
+                    "SAME_SYMBOL_ONLY",
+                    "SAME_ASSET_CLASS",
+                    "SAME_INSTRUMENT_TYPE",
                     null,
                     null,
                     List.of(),

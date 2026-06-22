@@ -92,6 +92,10 @@ final class ChartSearchResultPayloadMapper {
         }
         Map<String, Object> value = new LinkedHashMap<>();
         value.put("marketTypes", listOrEmpty(filters.marketTypes()));
+        value.put("timeframeMode", filters.timeframeMode());
+        value.put("symbolMode", filters.symbolMode());
+        value.put("assetScope", filters.assetScope());
+        value.put("instrumentTypeScope", filters.instrumentTypeScope());
         value.put("startTimeFrom", filters.startTimeFrom());
         value.put("endTimeTo", filters.endTimeTo());
         value.put("excludeSymbols", listOrEmpty(filters.excludeSymbols()));

@@ -83,6 +83,14 @@ public record SearchEngineSearchResponse(
     public record Filters(
         @JsonProperty("market_types")
         List<String> marketTypes,
+        @JsonProperty("timeframe_mode")
+        String timeframeMode,
+        @JsonProperty("symbol_mode")
+        String symbolMode,
+        @JsonProperty("asset_scope")
+        String assetScope,
+        @JsonProperty("instrument_type_scope")
+        String instrumentTypeScope,
         @JsonProperty("start_time_from")
         Instant startTimeFrom,
         @JsonProperty("end_time_to")

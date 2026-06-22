@@ -45,6 +45,8 @@ assetScope: SAME_ASSET_CLASS | ANY_ASSET_CLASS
 instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
 ```
 
+메인서버는 확정된 검색 범위 설정을 검색엔진 요청의 `search_options.filters`에 `timeframe_mode`, `symbol_mode`, `asset_scope`, `instrument_type_scope`로 전달한다. 검색엔진 서버는 이 값을 후보군 제한 조건으로 사용해야 한다.
+
 ## 메타데이터 규칙
 ```text
 MVP에서는 이미지 또는 사용자 설정에서 symbol/interval/date_range를 확보해야 한다.

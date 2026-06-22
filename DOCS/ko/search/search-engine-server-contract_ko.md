@@ -137,6 +137,10 @@ image part:
     "top_k": 20,
     "filters": {
       "market_types": [],
+      "timeframe_mode": "EXACT_TIMEFRAME",
+      "symbol_mode": "ANY_SYMBOL",
+      "asset_scope": "ANY_ASSET_CLASS",
+      "instrument_type_scope": "ANY",
       "start_time_from": null,
       "end_time_to": null,
       "exclude_symbols": [],
@@ -168,6 +172,30 @@ interval         known candle interval or null
 date_range       known query date range or null
 search_options   search profile, filters, ranking weights
 ```
+
+### Search Scope Filters
+프론트의 검색 환경설정은 메인서버 DB에 저장될 뿐 아니라 검색엔진 서버 요청에도 반드시 전달한다. 검색엔진 서버는 아래 필드를 후보군 제한 조건으로 사용해야 한다.
+
+```text
+search_options.filters.timeframe_mode
+- EXACT_TIMEFRAME: query 차트와 완전히 동일한 interval만 검색한다.
+- SAME_TIME_UNIT: query 차트와 같은 시간 단위만 검색한다. 예: hour 계열은 hour 계열끼리, day 계열은 day 계열끼리 검색한다.
+- ANY_TIMEFRAME: interval을 제한하지 않는다.
+
+search_options.filters.symbol_mode
+- SAME_SYMBOL_ONLY: query 차트에서 식별한 symbol과 같은 symbol만 검색한다.
+- ANY_SYMBOL: symbol을 제한하지 않는다.
+
+search_options.filters.asset_scope
+- SAME_ASSET_CLASS: query 차트와 같은 자산군 안에서만 검색한다.
+- ANY_ASSET_CLASS: 자산군을 제한하지 않는다.
+
+search_options.filters.instrument_type_scope
+- SAME_INSTRUMENT_TYPE: query 차트와 같은 상품 유형, 예를 들어 현물/선물 유형 안에서만 검색한다.
+- ANY: 상품 유형을 제한하지 않는다.
+```
+
+`SAME_SYMBOL_ONLY`, `SAME_ASSET_CLASS`, `SAME_INSTRUMENT_TYPE`, `EXACT_TIMEFRAME`, `SAME_TIME_UNIT`을 적용하려면 검색엔진 서버가 이미지나 메타데이터에서 query 차트의 기준 symbol/asset/instrument/interval을 식별해야 한다. 식별하지 못하면 무시하고 전체 검색으로 넓히지 말고 `needs_clarification` 또는 대응 errorCode를 반환한다.
 
 ### Search Preferences
 ```json
@@ -237,7 +265,11 @@ Content-Type: application/json
     "distance_metric": "l2",
     "top_k": 1500,
     "filters": {
-      "min_max_quote_volume": 10000000000
+      "min_max_quote_volume": 10000000000,
+      "timeframe_mode": "EXACT_TIMEFRAME",
+      "symbol_mode": "SAME_SYMBOL_ONLY",
+      "asset_scope": "SAME_ASSET_CLASS",
+      "instrument_type_scope": "SAME_INSTRUMENT_TYPE"
     },
     "rerank_weights": {
       "price_shape": 0.3,

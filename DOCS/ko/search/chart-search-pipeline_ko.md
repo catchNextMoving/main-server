@@ -77,6 +77,17 @@ window_size 96 -> stride 32
 
 기존 문서의 `80/120봉` 기준은 최신 검색엔진 서버 문서와 다르므로 더 이상 기준으로 삼지 않는다.
 
+프론트의 검색 환경설정은 메인서버에 저장한 뒤 검색엔진 서버 요청의 `search_options.filters`에도 전달한다.
+
+```text
+timeframe_mode: EXACT_TIMEFRAME | SAME_TIME_UNIT | ANY_TIMEFRAME
+symbol_mode: SAME_SYMBOL_ONLY | ANY_SYMBOL
+asset_scope: SAME_ASSET_CLASS | ANY_ASSET_CLASS
+instrument_type_scope: SAME_INSTRUMENT_TYPE | ANY
+```
+
+검색엔진 서버는 위 값을 후보군 제한 조건으로 사용해야 한다. 예를 들어 `symbol_mode = SAME_SYMBOL_ONLY`면 query 차트에서 식별한 symbol과 같은 symbol만 검색해야 하며, 식별에 실패했을 때 전체 symbol 검색으로 넓히지 않는다.
+
 ## Feature 생성 대상
 원본 캔들 테이블에 직접 vector index를 걸지 않는다.
 

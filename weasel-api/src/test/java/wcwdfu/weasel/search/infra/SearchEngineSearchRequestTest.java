@@ -51,7 +51,34 @@ class SearchEngineSearchRequestTest {
         assertThat(json.path("search_options").path("distance_metric").asText()).isEqualTo("l2");
         assertThat(json.path("search_options").path("top_k").asInt()).isEqualTo(30);
         assertThat(json.path("search_options").path("filters").path("market_types").isArray()).isTrue();
+        assertThat(json.path("search_options").path("filters").path("timeframe_mode").asText())
+            .isEqualTo("ANY_TIMEFRAME");
+        assertThat(json.path("search_options").path("filters").path("symbol_mode").asText())
+            .isEqualTo("ANY_SYMBOL");
+        assertThat(json.path("search_options").path("filters").path("asset_scope").asText())
+            .isEqualTo("ANY_ASSET_CLASS");
+        assertThat(json.path("search_options").path("filters").path("instrument_type_scope").asText())
+            .isEqualTo("ANY");
         assertThat(json.has("searchPreferences")).isFalse();
+    }
+
+    @Test
+    void forwardsSearchScopePreferencesToSearchEngineFilters() throws Exception {
+        ChartSearchRequest request = request(Map.of());
+        ReflectionTestUtils.setField(request, "timeframeMode", ChartSearchTimeframeMode.EXACT_TIMEFRAME);
+        ReflectionTestUtils.setField(request, "symbolMode", ChartSearchSymbolMode.SAME_SYMBOL_ONLY);
+        ReflectionTestUtils.setField(request, "assetScope", ChartSearchAssetScope.SAME_ASSET_CLASS);
+        ReflectionTestUtils.setField(request, "instrumentTypeScope", ChartSearchInstrumentTypeScope.SAME_INSTRUMENT_TYPE);
+
+        JsonNode filters = OBJECT_MAPPER
+            .readTree(OBJECT_MAPPER.writeValueAsString(SearchEngineSearchRequest.from(request)))
+            .path("search_options")
+            .path("filters");
+
+        assertThat(filters.path("timeframe_mode").asText()).isEqualTo("EXACT_TIMEFRAME");
+        assertThat(filters.path("symbol_mode").asText()).isEqualTo("SAME_SYMBOL_ONLY");
+        assertThat(filters.path("asset_scope").asText()).isEqualTo("SAME_ASSET_CLASS");
+        assertThat(filters.path("instrument_type_scope").asText()).isEqualTo("SAME_INSTRUMENT_TYPE");
     }
 
     private ChartSearchRequest request(Map<String, Object> searchSettingsJson) {

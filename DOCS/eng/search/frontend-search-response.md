@@ -99,7 +99,28 @@ Succeeded:
       "distanceMetric": "l2",
       "featureVersion": "chart-window-v1"
     },
-    "appliedOptions": {},
+    "appliedOptions": {
+      "searchProfile": "fixed_window",
+      "interval": "1h",
+      "windowSize": 48,
+      "distanceMetric": "l2",
+      "topK": 20,
+      "filters": {
+        "marketTypes": ["USD_M_FUTURES"],
+        "timeframeMode": "EXACT_TIMEFRAME",
+        "symbolMode": "SAME_SYMBOL_ONLY",
+        "assetScope": "SAME_ASSET_CLASS",
+        "instrumentTypeScope": "SAME_INSTRUMENT_TYPE",
+        "startTimeFrom": null,
+        "endTimeTo": null,
+        "excludeSymbols": [],
+        "minAvgQuoteVolume": null,
+        "minMaxQuoteVolume": null,
+        "minTotalQuoteVolume": null,
+        "minVolumeSpikeRatio": null
+      },
+      "rerankWeights": {}
+    },
     "results": [
       {
         "rank": 1,

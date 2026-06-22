@@ -64,6 +64,10 @@ public record SearchEngineSearchRequest(
         Map<String, Object> filters = mapValue(value(settings, "search_options", "filters"));
         return new Filters(
             marketTypes(request),
+            request.getTimeframeMode().name(),
+            request.getSymbolMode().name(),
+            request.getAssetScope().name(),
+            request.getInstrumentTypeScope().name(),
             instantValue(filters, "startTimeFrom", "start_time_from"),
             instantValue(filters, "endTimeTo", "end_time_to"),
             stringListValue(filters, "excludeSymbols", "exclude_symbols"),
@@ -259,6 +263,14 @@ public record SearchEngineSearchRequest(
     public record Filters(
         @JsonProperty("market_types")
         List<String> marketTypes,
+        @JsonProperty("timeframe_mode")
+        String timeframeMode,
+        @JsonProperty("symbol_mode")
+        String symbolMode,
+        @JsonProperty("asset_scope")
+        String assetScope,
+        @JsonProperty("instrument_type_scope")
+        String instrumentTypeScope,
         @JsonProperty("start_time_from")
         Instant startTimeFrom,
         @JsonProperty("end_time_to")

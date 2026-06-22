@@ -41,6 +41,10 @@ class SearchEngineSearchResponseTest {
                 "top_k": 1500,
                 "filters": {
                   "market_types": ["USD_M_FUTURES"],
+                  "timeframe_mode": "EXACT_TIMEFRAME",
+                  "symbol_mode": "SAME_SYMBOL_ONLY",
+                  "asset_scope": "SAME_ASSET_CLASS",
+                  "instrument_type_scope": "SAME_INSTRUMENT_TYPE",
                   "start_time_from": "2024-01-01T00:00:00Z",
                   "end_time_to": "2026-01-01T00:00:00Z",
                   "exclude_symbols": ["DOGEUSDT"],
@@ -110,6 +114,10 @@ class SearchEngineSearchResponseTest {
         assertThat(response.searchOptions().filters().minMaxQuoteVolume())
             .isEqualByComparingTo(new BigDecimal("10000000000"));
         assertThat(response.searchOptions().filters().marketTypes()).containsExactly("USD_M_FUTURES");
+        assertThat(response.searchOptions().filters().timeframeMode()).isEqualTo("EXACT_TIMEFRAME");
+        assertThat(response.searchOptions().filters().symbolMode()).isEqualTo("SAME_SYMBOL_ONLY");
+        assertThat(response.searchOptions().filters().assetScope()).isEqualTo("SAME_ASSET_CLASS");
+        assertThat(response.searchOptions().filters().instrumentTypeScope()).isEqualTo("SAME_INSTRUMENT_TYPE");
         assertThat(response.warnings())
             .extracting(SearchEngineSearchResponse.Warning::code)
             .containsExactly("low_image_quality");

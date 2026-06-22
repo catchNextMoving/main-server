@@ -46,6 +46,7 @@ instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
 ```
 
 If `searchProfile` is omitted, Spring defaults it to `fixed_window`. Unsupported profiles are rejected with `CHAT_SEARCH_INVALID_PREFERENCE`.
+Spring forwards the effective scope preferences to the search engine under `search_options.filters`: `timeframe_mode`, `symbol_mode`, `asset_scope`, and `instrument_type_scope`.
 
 ## Metadata Rules
 ```text

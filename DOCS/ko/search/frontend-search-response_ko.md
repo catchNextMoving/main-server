@@ -149,6 +149,10 @@ GET /api/v1/chart-search/requests/{requestId}
       "topK": 1500,
       "filters": {
         "marketTypes": [],
+        "timeframeMode": "EXACT_TIMEFRAME",
+        "symbolMode": "SAME_SYMBOL_ONLY",
+        "assetScope": "SAME_ASSET_CLASS",
+        "instrumentTypeScope": "SAME_INSTRUMENT_TYPE",
         "startTimeFrom": null,
         "endTimeTo": null,
         "excludeSymbols": [],

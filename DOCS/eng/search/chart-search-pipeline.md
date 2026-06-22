@@ -38,6 +38,7 @@ instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
 
 The frontend sends `contentJson` as an `application/json` multipart part. The Spring API stores normalized search settings on `chart_search_request.search_settings_json`.
 If `searchProfile` is omitted, Spring stores `fixed_window`. Unsupported profiles are rejected before the search job is created.
+Spring also forwards the effective search scope preferences to the search engine under `search_options.filters` as `timeframe_mode`, `symbol_mode`, `asset_scope`, and `instrument_type_scope`. The search engine must use these fields as candidate restrictions, not just UI metadata.
 
 ## Search Cases
 ```text
