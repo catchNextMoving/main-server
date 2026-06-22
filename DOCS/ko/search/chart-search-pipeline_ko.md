@@ -328,7 +328,8 @@ chart_window_feature 초안 테이블
 pgvector 기반 fixed_window chart window feature 테이블
 fixed_window table rename V8 migration
 chart window feature generation batch 초기 구현
-검색엔진 서버 request/response DTO와 HTTP client 초기 구현
+검색엔진 서버 request/response DTO와 HTTP client 구현
+검색엔진 서버 request application/json multipart part 통합 검증
 검색 설정 searchProfile 파싱과 검색엔진 요청 전달
 ASSISTANT RUNNING 메시지 생성
 검색엔진 서버 호출 job
@@ -338,18 +339,19 @@ ASSISTANT SUCCEEDED/FAILED 업데이트
 frontend resultSet DTO 초안
 ```
 
+메인서버의 검색엔진 HTTP client는 FastAPI/uvicorn 검색엔진 서버와의 multipart 호환성을 위해 `SimpleClientHttpRequestFactory`를 사용한다. `JdkClientHttpRequestFactory`로 되돌릴 때는 실제 검색엔진 서버 통합 smoke test를 먼저 통과해야 한다.
+
 미구현:
 
 ```text
-검색엔진 서버 endpoint의 request application/json multipart part 통합 검증
 feature generation 운영 검증
 multi_scale feature 저장 스키마와 batch generation
 ```
 
 ## 작업 순서
 ```text
-1. 검색엔진 서버 endpoint가 메인서버의 request application/json multipart part를 받는지 검증
-2. 실제 검색 기능이 chat/SSE/polling까지 end-to-end로 동작하는지 확인
-3. 실패 응답과 timeout 매핑을 보강
-4. chart_window_feature_fixed_* batch generation 운영 검증
+1. 실제 검색 기능이 chat/SSE/polling까지 end-to-end로 동작하는 회귀 테스트 유지
+2. 실패 응답과 timeout 매핑을 보강
+3. chart_window_feature_fixed_* batch generation 운영 검증
+4. multi_scale은 별도 profile/index 설계 승인 전까지 제외
 ```

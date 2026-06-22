@@ -162,6 +162,7 @@ fixed_window pgvector feature tables
 initial chart window feature generation batch
 ASSISTANT RUNNING message creation
 search engine request/response DTOs and HTTP client
+search engine request application/json multipart part integration verified
 searchProfile parsing and forwarding
 search engine call job
 polling status API
@@ -170,10 +171,11 @@ ASSISTANT update to SUCCEEDED/FAILED
 frontend resultSet mapper
 ```
 
+The main-server search-engine HTTP client uses `SimpleClientHttpRequestFactory` for multipart compatibility with the FastAPI/uvicorn search engine server. Do not switch it back to `JdkClientHttpRequestFactory` without passing a live search-engine multipart smoke test.
+
 Not implemented:
 
 ```text
-search engine endpoint compatibility verification for request application/json multipart part
 feature generation operational verification
 multi_scale feature storage schema and batch generation
 result-reference follow-ups
@@ -181,9 +183,8 @@ result-reference follow-ups
 
 ## Next Work
 ```text
-1. Verify end-to-end integration with the search engine endpoint.
-2. Ensure the search engine accepts the multipart request part as application/json.
-3. Harden failure and timeout mapping.
-4. Operationally verify chart_window_feature_fixed_* batch generation.
-5. Keep multi_scale out until a separate profile/index design is approved.
+1. Keep an end-to-end regression path for chat/SSE/polling image search.
+2. Harden failure and timeout mapping.
+3. Operationally verify chart_window_feature_fixed_* batch generation.
+4. Keep multi_scale out until a separate profile/index design is approved.
 ```

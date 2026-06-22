@@ -58,18 +58,18 @@ ASSISTANT SUCCEEDED/FAILED 업데이트
 미구현:
 
 ```text
-검색엔진 서버 endpoint의 request application/json multipart part 통합 검증
 feature generation 운영 검증
 multi_scale feature 저장 스키마와 batch generation
 ```
 
-초기 구현:
+구현된 연동 코드:
 
 ```text
 SearchEngineProperties
 SearchEngineClient
 SearchEngineSearchRequest
 SearchEngineSearchResponse
+SearchEngineRequestException
 ```
 
 `ChartSearchJobService`는 `SearchEngineClient` 응답을 `chart_search_request.query_feature_json`, `chart_search_result_set.summary_json`, `chart_search_result_set.results_json`, assistant message contentJson에 저장한다.
@@ -114,6 +114,8 @@ image part:
 ```
 
 검색엔진 서버는 `request`를 multipart의 JSON part로 받아 `AnalysisSearchRequest`에 매핑해야 한다. 레거시 호환을 위해 문자열 form field도 추가로 받을 수 있지만, 메인 계약은 JSON part다.
+
+메인서버의 `SearchEngineClient`는 검색엔진 서버 multipart 호환성을 위해 `SimpleClientHttpRequestFactory`를 사용한다. `JdkClientHttpRequestFactory`는 로컬 FastAPI/uvicorn 검색엔진 서버와의 multipart 요청에서 400 응답을 유발하는 호환 문제가 확인됐으므로, 재변경 시 실제 검색엔진 서버를 띄운 통합 smoke test를 먼저 통과해야 한다.
 
 현재 메인서버는 업로드 이미지를 저장할 때 `display.jpg`와 `preview.jpg` 변형을 만든다. 검색엔진 서버에는 기본적으로 `display` 변형을 보낸다. 추후 분석 전용 고품질 변형이 추가되면 `analysis` 변형을 우선 사용한다.
 
@@ -388,7 +390,7 @@ compatibility: 응답 JSON 필드는 이 문서의 계약에 맞춰 고정한다
 ```
 
 ## 구현 순서 제안
-1. 검색엔진 서버의 `POST /api/v1/searches`가 multipart `request` application/json part와 `image` file part를 받도록 검증한다.
-2. 필요하면 레거시 `request` form string도 호환 입력으로 유지하되, 메인 계약은 JSON part로 둔다.
-3. 메인서버 client와 검색엔진 서버 endpoint를 통합 검증한다.
-4. 실제 검색 기능이 chat/SSE/polling까지 end-to-end로 동작하는 것을 확인한다.
+1. 실제 검색 기능이 chat/SSE/polling까지 end-to-end로 동작하는 회귀 테스트를 유지한다.
+2. 실패 응답 body와 timeout 매핑을 보강한다.
+3. chart_window_feature_fixed_* batch generation을 운영 데이터 범위로 검증한다.
+4. 필요하면 레거시 `request` form string도 호환 입력으로 유지하되, 메인 계약은 JSON part로 둔다.

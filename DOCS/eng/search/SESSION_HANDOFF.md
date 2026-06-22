@@ -92,6 +92,7 @@ fixed_window pgvector feature tables
 initial chart_window_feature precompute batch
 ASSISTANT RUNNING message creation
 search engine request/response DTOs and HTTP client
+search engine request application/json multipart part integration verified
 searchProfile parsing and forwarding
 search engine call job
 SSE stream API
@@ -99,6 +100,8 @@ polling status API
 ASSISTANT SUCCEEDED/FAILED update
 frontend resultSet mapper
 ```
+
+`SearchEngineClient` uses `SimpleClientHttpRequestFactory` for multipart compatibility with the FastAPI/uvicorn search engine server. Do not switch it back to `JdkClientHttpRequestFactory` without passing a live search-engine multipart smoke test.
 
 Main locations:
 
@@ -111,7 +114,6 @@ DOCS/eng/search/frontend-search-response.md
 
 ## Not Implemented
 ```text
-search engine endpoint compatibility verification for request application/json multipart part
 chart region extraction
 image feature extraction
 prompt intent extraction
@@ -121,10 +123,9 @@ outcome calculation policy
 ```
 
 ## Next Discussion
-1. Verify the search engine endpoint accepts Spring's multipart `request` as an application/json part.
-2. Confirm image search works end-to-end through chat, SSE, and polling.
-3. Harden failure and timeout mapping.
-4. Operationally verify chart_window_feature_fixed_* generation.
+1. Keep the chat/SSE/polling image-search regression path working end-to-end.
+2. Harden failure and timeout mapping.
+3. Operationally verify chart_window_feature_fixed_* generation.
 
 ## Architecture Note
 ```text

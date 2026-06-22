@@ -89,7 +89,8 @@ chart_window_feature 초안 테이블
 pgvector 기반 fixed_window chart window feature 테이블
 fixed_window table rename V8 migration
 chart_window_feature 사전 생성 batch 초기 구현
-검색엔진 서버 request/response DTO와 `SearchEngineClient` 초기 구현
+검색엔진 서버 request/response DTO와 `SearchEngineClient` 구현
+검색엔진 서버 request application/json multipart part 통합 검증
 검색 설정 searchProfile 파싱과 검색엔진 요청 전달
 ASSISTANT RUNNING 메시지 생성
 검색엔진 서버 호출 job
@@ -111,6 +112,7 @@ multi_scale feature 저장 스키마와 batch generation은 아직 구현하지 
 로컬 PostgreSQL 18.3에는 pgvector 0.8.3이 설치되어 있고, V7 migration과 작은 범위 feature generation 검증이 완료됐다.
 검증 범위: BTCUSDT, SPOT/USD_M_FUTURES, 1h, window_size 12, 2024-01, 368 rows.
 검색엔진 서버 응답 DTO는 최신 계약의 고정 필드를 typed record로 받는다. mock 결과 생성 경로는 제거했다.
+`SearchEngineClient`는 FastAPI/uvicorn 검색엔진 서버와의 multipart 호환성을 위해 `SimpleClientHttpRequestFactory`를 사용한다. `JdkClientHttpRequestFactory`로 되돌릴 때는 실제 검색엔진 서버 통합 smoke test를 먼저 통과해야 한다.
 ```
 
 주요 코드 위치:
@@ -124,7 +126,6 @@ DOCS/ko/search/frontend-search-response_ko.md
 
 ## 미구현
 ```text
-검색엔진 서버 endpoint의 request application/json multipart part 통합 검증
 이미지 chart region 추출
 이미지 feature 추출
 prompt intent 추출
@@ -136,9 +137,9 @@ outcome 계산 기준 확정
 ```
 
 ## 다음 논의 시작점
-1. 검색엔진 서버 endpoint가 메인서버의 multipart `request` application/json part를 받는지 검증한다.
-2. 실제 검색 기능이 chat/SSE/polling까지 end-to-end로 동작하는지 확인한다.
-3. 실패 응답과 timeout을 `FAILED` 또는 `NEEDS_INPUT`으로 매핑하는 기준을 보강한다.
+1. 실제 검색 기능이 chat/SSE/polling까지 end-to-end로 동작하는 회귀 테스트를 유지한다.
+2. 실패 응답과 timeout을 `FAILED` 또는 `NEEDS_INPUT`으로 매핑하는 기준을 보강한다.
+3. chart_window_feature_fixed_* batch generation을 운영 데이터 범위로 검증한다.
 
 ## 설계 메모
 ```text
