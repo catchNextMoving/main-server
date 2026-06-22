@@ -24,8 +24,9 @@ prompt-only 검색: MVP 제외
 ```json
 {
   "resultLimit": 20,
+  "resultOffset": 0,
   "searchPreferences": {
-    "searchProfile": "multi_scale",
+    "searchProfile": "fixed_window",
     "timeframeMode": "EXACT_TIMEFRAME",
     "symbolMode": "ANY_SYMBOL",
     "assetScope": "ANY_ASSET_CLASS",
@@ -37,7 +38,7 @@ prompt-only 검색: MVP 제외
 허용값:
 
 ```text
-searchProfile: fixed_window | multi_scale
+searchProfile: fixed_window
 timeframeMode: ANY_TIMEFRAME | EXACT_TIMEFRAME | SAME_TIME_UNIT
 symbolMode: ANY_SYMBOL | SAME_SYMBOL_ONLY
 assetScope: SAME_ASSET_CLASS | ANY_ASSET_CLASS
@@ -95,7 +96,7 @@ ASSISTANT RUNNING 메시지 생성
 SSE stream API
 polling status API
 ASSISTANT SUCCEEDED/FAILED 업데이트
-frontend resultSet DTO 초안
+frontend resultSet mapper
 ```
 
 주의:
@@ -105,6 +106,7 @@ frontend resultSet DTO 초안
 검색엔진 서버 최신 문서 기준의 fixed_window pgvector embedding 저장 스키마는 V7 migration에서 추가했고, V8에서 `chart_window_feature_fixed_*` 이름으로 변경한다.
 fixed_window 기준은 window_size 12/24/48/96, 캔들당 feature 4개, vector(48/96/192/384), interval partition, HNSW index다.
 신규 batch job `generate-chart-window-features`는 `chart_window_feature_fixed_*` table에 embedding과 metadata summary를 upsert한다.
+`searchProfile`은 생략 시 `fixed_window`가 기본값이며, 현재 메인서버는 `fixed_window`만 허용한다.
 multi_scale feature 저장 스키마와 batch generation은 아직 구현하지 않는다. 별도 지시 전까지 추가하지 않는다.
 로컬 PostgreSQL 18.3에는 pgvector 0.8.3이 설치되어 있고, V7 migration과 작은 범위 feature generation 검증이 완료됐다.
 검증 범위: BTCUSDT, SPOT/USD_M_FUTURES, 1h, window_size 12, 2024-01, 368 rows.
@@ -122,7 +124,7 @@ DOCS/ko/search/frontend-search-response_ko.md
 
 ## 미구현
 ```text
-검색엔진 서버 endpoint 통합 검증
+검색엔진 서버 endpoint의 request application/json multipart part 통합 검증
 이미지 chart region 추출
 이미지 feature 추출
 prompt intent 추출
@@ -134,9 +136,9 @@ outcome 계산 기준 확정
 ```
 
 ## 다음 논의 시작점
-1. 검색엔진 서버 endpoint와 `SearchEngineClient` 통합 검증을 한다.
-2. 실패 응답과 timeout을 `FAILED` 또는 `NEEDS_INPUT`으로 매핑하는 기준을 보강한다.
-3. 실제 검색 기능이 end-to-end로 동작하는 것을 확인한다.
+1. 검색엔진 서버 endpoint가 메인서버의 multipart `request` application/json part를 받는지 검증한다.
+2. 실제 검색 기능이 chat/SSE/polling까지 end-to-end로 동작하는지 확인한다.
+3. 실패 응답과 timeout을 `FAILED` 또는 `NEEDS_INPUT`으로 매핑하는 기준을 보강한다.
 
 ## 설계 메모
 ```text

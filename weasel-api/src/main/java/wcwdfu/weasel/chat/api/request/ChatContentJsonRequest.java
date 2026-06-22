@@ -24,6 +24,7 @@ public record ChatContentJsonRequest(
     }
 
     public record SearchPreferences(
+        String searchProfile,
         String timeframeMode,
         String symbolMode,
         String assetScope,
@@ -32,6 +33,9 @@ public record ChatContentJsonRequest(
 
         private Map<String, Object> toMap() {
             Map<String, Object> json = new LinkedHashMap<>();
+            if (searchProfile != null) {
+                json.put("searchProfile", searchProfile);
+            }
             if (timeframeMode != null) {
                 json.put("timeframeMode", timeframeMode);
             }

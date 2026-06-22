@@ -18,11 +18,18 @@ public record SearchEngineSearchResponse(
     Query query,
     @JsonProperty("search_options")
     SearchOptions searchOptions,
-    List<String> warnings,
+    List<Warning> warnings,
     @JsonProperty("missing_fields")
     List<String> missingFields,
     List<Result> results
 ) {
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record Warning(
+        String code,
+        String message
+    ) {
+    }
 
     @JsonIgnoreProperties(ignoreUnknown = false)
     public record Query(

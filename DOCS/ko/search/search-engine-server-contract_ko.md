@@ -58,7 +58,7 @@ ASSISTANT SUCCEEDED/FAILED 업데이트
 미구현:
 
 ```text
-검색엔진 서버 장애/타임아웃 처리
+검색엔진 서버 endpoint의 request application/json multipart part 통합 검증
 feature generation 운영 검증
 multi_scale feature 저장 스키마와 batch generation
 ```
@@ -100,52 +100,80 @@ image   image/jpeg | image/png
 
 `request`는 검색 메타데이터와 검색 설정을 담는다. `image`는 검색 대상 차트 이미지다.
 
+메인서버의 현재 전송 형식:
+
+```text
+request part:
+  Content-Disposition: form-data; name="request"
+  Content-Type: application/json
+  filename 없음
+
+image part:
+  Content-Disposition: form-data; name="image"; filename="{originalFilename}"
+  Content-Type: image/jpeg | image/png
+```
+
+검색엔진 서버는 `request`를 multipart의 JSON part로 받아 `AnalysisSearchRequest`에 매핑해야 한다. 레거시 호환을 위해 문자열 form field도 추가로 받을 수 있지만, 메인 계약은 JSON part다.
+
 현재 메인서버는 업로드 이미지를 저장할 때 `display.jpg`와 `preview.jpg` 변형을 만든다. 검색엔진 서버에는 기본적으로 `display` 변형을 보낸다. 추후 분석 전용 고품질 변형이 추가되면 `analysis` 변형을 우선 사용한다.
 
 ### Request JSON
 ```json
 {
-  "requestId": 100,
-  "userId": 1,
-  "threadId": 10,
-  "userMessageId": 20,
-  "imageAttachmentId": 30,
-  "searchMode": "IMAGE_WITH_PROMPT",
-  "prompt": "앞에서 3번 위로 쏘고 밀린 뒤 지금 4번째 시도처럼 보인다.",
-  "resultLimit": 20,
-  "resultOffset": 0,
-  "searchPreferences": {
-    "searchProfile": "multi_scale",
-    "timeframeMode": "EXACT_TIMEFRAME",
-    "symbolMode": "ANY_SYMBOL",
-    "assetScope": "ANY_ASSET_CLASS",
-    "instrumentTypeScope": "ANY"
+  "request_id": "100",
+  "thread_id": "10",
+  "user_message_id": "20",
+  "image_ref": "30",
+  "prompt_text": "Find historically similar chart windows.",
+  "symbol": null,
+  "interval": null,
+  "date_range": null,
+  "search_options": {
+    "search_profile": "fixed_window",
+    "window_size": 48,
+    "distance_metric": "l2",
+    "top_k": 20,
+    "filters": {
+      "market_types": [],
+      "start_time_from": null,
+      "end_time_to": null,
+      "exclude_symbols": [],
+      "min_avg_quote_volume": null,
+      "min_max_quote_volume": null,
+      "min_total_quote_volume": null,
+      "min_volume_spike_ratio": null
+    },
+    "rerank_weights": {
+      "price_shape": 0.3,
+      "candle_shape": 0.3,
+      "wick": 0.2,
+      "volume_pattern": 0.15,
+      "volatility": 0.05
+    }
   }
 }
 ```
 
 ### Request Fields
 ```text
-requestId          chart_search_request.id
-userId             user_account.id
-threadId           chat_thread.id
-userMessageId      USER chat_message.id
-imageAttachmentId  chat_attachment.id
-searchMode         IMAGE_ONLY | IMAGE_WITH_PROMPT
-prompt             사용자 텍스트. 없으면 null
-resultLimit        10 | 20 | 30
-resultOffset       0 이상 정수. 최초 검색은 0
-searchPreferences  검색 범위와 필터 설정
+request_id       chart_search_request.id
+thread_id        chat_thread.id
+user_message_id  USER chat_message.id
+image_ref        chat_attachment.id
+prompt_text      user prompt text or null
+symbol           known symbol or null
+interval         known candle interval or null
+date_range       known query date range or null
+search_options   search profile, filters, ranking weights
 ```
 
 ### Search Preferences
 ```json
 {
-  "searchProfile": "multi_scale",
-  "timeframeMode": "EXACT_TIMEFRAME",
-  "symbolMode": "ANY_SYMBOL",
-  "assetScope": "ANY_ASSET_CLASS",
-  "instrumentTypeScope": "ANY"
+  "search_profile": "fixed_window",
+  "window_size": 48,
+  "distance_metric": "l2",
+  "top_k": 20
 }
 ```
 
@@ -157,9 +185,8 @@ timeframeMode:
 - EXACT_TIMEFRAME
 - SAME_TIME_UNIT
 
-searchProfile:
+search_profile:
 - fixed_window
-- multi_scale
 
 symbolMode:
 - ANY_SYMBOL
@@ -175,6 +202,7 @@ instrumentTypeScope:
 ```
 
 메인서버는 현재 위 값들을 `chart_search_request`의 개별 컬럼과 `search_settings_json`에 저장한다.
+프론트 요청에서 `searchProfile`이 생략되면 메인서버는 `fixed_window`를 기본값으로 저장하고 검색엔진 서버에는 `search_options.search_profile = "fixed_window"`를 보낸다. 현재 메인서버는 `fixed_window`만 지원하며, `multi_scale` 같은 미지원 값은 검색 job 생성 전에 `CHAT_SEARCH_INVALID_PREFERENCE`로 거절한다.
 
 ## 검색엔진 서버 -> 메인서버
 ### Success Response
@@ -186,55 +214,49 @@ Content-Type: application/json
 ```json
 {
   "status": "ok",
-  "requestId": "100",
-  "searchProfile": "multi_scale",
-  "querySource": "db_ohlcv",
+  "request_id": "100",
+  "search_profile": "fixed_window",
+  "query_source": "db_ohlcv",
   "query": {
     "symbol": "BTCUSDT",
     "interval": "1h",
-    "rangeStart": "2026-01-01T00:00:00Z",
-    "rangeEnd": "2026-01-02T16:00:00Z",
-    "detectedCandleCount": 40,
-    "searchProfile": "multi_scale",
-    "queryRawWindowSize": 40,
-    "embeddingResolution": 48,
-    "distanceMetric": "l2",
-    "featureVersion": "embedding_v1"
+    "range_start": "2026-01-01T00:00:00Z",
+    "range_end": "2026-01-02T16:00:00Z",
+    "detected_candle_count": 40,
+    "search_profile": "fixed_window",
+    "window_size": 48,
+    "distance_metric": "l2",
+    "feature_version": "chart-window-v1"
   },
-  "searchOptions": {
-    "searchProfile": "multi_scale",
+  "search_options": {
+    "search_profile": "fixed_window",
     "interval": "1h",
-    "queryRawWindowSize": 40,
-    "embeddingResolution": 48,
-    "candidateRawWindowSizes": [48, 96, 192, 384],
-    "distanceMetric": "l2",
-    "topK": 1500,
+    "window_size": 48,
+    "distance_metric": "l2",
+    "top_k": 1500,
     "filters": {
-      "minMaxQuoteVolume": 10000000000
+      "min_max_quote_volume": 10000000000
     },
-    "rerankWeights": {
-      "priceShape": 0.3,
-      "candleShape": 0.25,
+    "rerank_weights": {
+      "price_shape": 0.3,
+      "candle_shape": 0.25,
       "wick": 0.15,
-      "relativeTurningPoint": 0.15,
-      "timeScalePenalty": 0.1,
-      "volumePattern": 0.05
+      "volume_pattern": 0.05,
+      "volatility": 0.05
     }
   },
   "warnings": [],
-  "missingFields": [],
+  "missing_fields": [],
   "results": [
     {
       "rank": 1,
       "symbol": "ETHUSDT",
       "interval": "1h",
-      "startTime": "2024-03-01T00:00:00Z",
-      "endTime": "2024-03-09T00:00:00Z",
+      "start_time": "2024-03-01T00:00:00Z",
+      "end_time": "2024-03-09T00:00:00Z",
       "window": {
-        "searchProfile": "multi_scale",
-        "rawWindowSize": 192,
-        "embeddingResolution": 48,
-        "timeScaleRatio": 4.8
+        "search_profile": "fixed_window",
+        "window_size": 48
       },
       "distance": 0.184,
       "score": 0.87,
@@ -269,20 +291,20 @@ Content-Type: application/json
 ### Response Fields
 ```text
 status         ok | needs_clarification | invalid_request | not_found | failed
-requestId      검색 요청 식별자
-searchProfile  fixed_window | multi_scale
-querySource    db_ohlcv | image_extracted
+request_id      search request id
+search_profile  fixed_window
+query_source    db_ohlcv | image_extracted
 query          검색에 사용한 query chart 정보
-searchOptions  검색엔진 서버가 실제 적용한 SearchOption
-warnings       경고 목록
-missingFields  needs_clarification일 때 누락 필드 목록
+search_options  applied SearchOption
+warnings        {code,message} warning object list
+missing_fields  missing field list for needs_clarification
 results        유사 구간 결과 목록
 ```
 
 메인서버 저장 위치:
 
 ```text
-query/searchOptions/warnings/missingFields -> chart_search_request.query_feature_json 또는 후속 스키마 확장 대상
+query/search_options/warnings/missing_fields -> chart_search_request.query_feature_json
 summary-like top-level fields              -> chart_search_result_set.summary_json
 results                                    -> chart_search_result_set.results_json
 ```
@@ -296,9 +318,9 @@ results                                    -> chart_search_result_set.results_js
 rank
 symbol
 interval
-startTime
-endTime
-window.searchProfile
+start_time
+end_time
+window.search_profile
 distance
 score
 scores.total
@@ -354,11 +376,11 @@ chart region not detected           -> CHART_REGION_NOT_DETECTED
 metadata conflict                   -> METADATA_CONFLICT
 ```
 
-MVP에서는 검색엔진 서버가 구조화된 `needs_clarification` 응답을 반환하면 메인서버가 `NEEDS_INPUT`으로 저장한다. 일반 4xx/5xx 에러 JSON 매핑은 별도 보강 대상이다.
+MVP에서는 검색엔진 서버가 구조화된 `needs_clarification` 응답을 반환하면 메인서버가 `NEEDS_INPUT`으로 저장한다. HTTP 400/422는 `SEARCH_ENGINE_INVALID_REQUEST`로 실패 처리하고, 5xx는 `SEARCH_ENGINE_UNAVAILABLE`로 실패 처리한다. 에러 응답 body의 세부 필드 매핑은 후속 보강 대상이다.
 
 ## 비기능 요구사항
 ```text
-idempotency: requestId 기준으로 같은 요청 재시도는 같은 결과를 반환할 수 있어야 한다.
+idempotency: request_id 기준으로 같은 요청 재시도는 같은 결과를 반환할 수 있어야 한다.
 timeout: 메인서버 기본 timeout은 60초를 권장한다.
 result limit: resultLimit보다 많은 결과를 반환하지 않는다.
 payload size: MVP에서는 최대 30개 결과를 resultSet에 직접 담는다.
@@ -366,7 +388,7 @@ compatibility: 응답 JSON 필드는 이 문서의 계약에 맞춰 고정한다
 ```
 
 ## 구현 순서 제안
-1. 검색엔진 서버에 `POST /api/v1/searches` multipart endpoint를 만든다.
-2. 메인서버 client와 검색엔진 서버 endpoint를 통합 검증한다.
-3. 실패 응답과 timeout을 `FAILED` 또는 `NEEDS_INPUT` 상태로 매핑한다.
-4. 실제 검색 기능이 end-to-end로 동작하는 것을 확인한다.
+1. 검색엔진 서버의 `POST /api/v1/searches`가 multipart `request` application/json part와 `image` file part를 받도록 검증한다.
+2. 필요하면 레거시 `request` form string도 호환 입력으로 유지하되, 메인 계약은 JSON part로 둔다.
+3. 메인서버 client와 검색엔진 서버 endpoint를 통합 검증한다.
+4. 실제 검색 기능이 chat/SSE/polling까지 end-to-end로 동작하는 것을 확인한다.

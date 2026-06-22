@@ -46,7 +46,9 @@ images      required file[] for search
 ```json
 {
   "resultLimit": 20,
+  "resultOffset": 0,
   "searchPreferences": {
+    "searchProfile": "fixed_window",
     "timeframeMode": "EXACT_TIMEFRAME",
     "symbolMode": "ANY_SYMBOL",
     "assetScope": "ANY_ASSET_CLASS",
@@ -59,6 +61,8 @@ images      required file[] for search
 
 ```text
 resultLimit: 10 | 20 | 30
+resultOffset: 0 이상
+searchProfile: fixed_window
 timeframeMode: ANY_TIMEFRAME | EXACT_TIMEFRAME | SAME_TIME_UNIT
 symbolMode: ANY_SYMBOL | SAME_SYMBOL_ONLY
 assetScope: SAME_ASSET_CLASS | ANY_ASSET_CLASS
@@ -67,7 +71,8 @@ instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
 
 `resultLimit: null`은 보내지 않는다. 기본값은 `20`을 보낸다.
 
-검색 프로필은 현재 MVP에서 `fixed_window`만 지원한다. 프론트는 `searchProfile`을 보내지 않아도 된다.
+검색 프로필은 현재 MVP에서 `fixed_window`만 지원한다. 프론트가 `searchProfile`을 보내는 경우 `fixed_window`만 허용된다.
+`searchProfile`을 생략하면 Spring API가 `fixed_window`를 기본값으로 저장한다.
 
 ## thread 목록 조회
 ```text

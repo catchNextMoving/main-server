@@ -7,10 +7,11 @@ import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestClient;
 import wcwdfu.weasel.chat.storage.StoredChatAttachmentContent;
 import wcwdfu.weasel.search.config.SearchEngineProperties;
@@ -40,23 +41,28 @@ public class SearchEngineClient {
         body.add("request", jsonPart(SearchEngineSearchRequest.from(request)));
         body.add("image", imagePart(request, imageContent));
 
-        return restClient.post()
-            .uri("/api/v1/searches")
-            .contentType(MediaType.MULTIPART_FORM_DATA)
-            .body(body)
-            .retrieve()
-            .body(SearchEngineSearchResponse.class);
+        try {
+            return restClient.post()
+                .uri("/api/v1/searches")
+                .contentType(MediaType.MULTIPART_FORM_DATA)
+                .body(body)
+                .retrieve()
+                .body(SearchEngineSearchResponse.class);
+        } catch (RestClientResponseException exception) {
+            throw SearchEngineRequestException.from(exception);
+        }
     }
 
-    private JdkClientHttpRequestFactory requestFactory(SearchEngineProperties properties) {
-        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory();
-        factory.setReadTimeout(properties.timeout());
+    private SimpleClientHttpRequestFactory requestFactory(SearchEngineProperties properties) {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setReadTimeout((int) properties.timeout().toMillis());
         return factory;
     }
 
     private HttpEntity<String> jsonPart(SearchEngineSearchRequest request) {
         HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.TEXT_PLAIN);
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.setContentDispositionFormData("request", null);
         try {
             return new HttpEntity<>(objectMapper.writeValueAsString(request), headers);
         } catch (JsonProcessingException exception) {
@@ -69,10 +75,12 @@ public class SearchEngineClient {
         StoredChatAttachmentContent imageContent
     ) {
         HttpHeaders headers = new HttpHeaders();
+        String filename = filename(request);
         headers.setContentType(MediaType.parseMediaType(imageContent.mimeType()));
+        headers.setContentDispositionFormData("image", filename);
         ByteArrayResource resource = new NamedByteArrayResource(
             bytes(imageContent),
-            filename(request)
+            filename
         );
         return new HttpEntity<>(resource, headers);
     }

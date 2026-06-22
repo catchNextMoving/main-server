@@ -22,7 +22,7 @@ Fields:
 ```text
 title       optional string
 content     optional string
-contentJson required application/json part when submitting a search request
+contentJson optional application/json part for search settings
 images      required file[] when submitting a search request
 ```
 
@@ -36,7 +36,7 @@ Fields:
 
 ```text
 content     optional string
-contentJson required application/json part when submitting a search request
+contentJson optional application/json part for search settings
 images      required file[] when submitting a search request
 ```
 
@@ -46,7 +46,9 @@ Search requests require at least one image. `content` is optional.
 ```json
 {
   "resultLimit": 20,
+  "resultOffset": 0,
   "searchPreferences": {
+    "searchProfile": "fixed_window",
     "timeframeMode": "EXACT_TIMEFRAME",
     "symbolMode": "ANY_SYMBOL",
     "assetScope": "ANY_ASSET_CLASS",
@@ -59,6 +61,8 @@ Allowed values:
 
 ```text
 resultLimit: 10 | 20 | 30
+resultOffset: 0 or greater
+searchProfile: fixed_window
 timeframeMode: ANY_TIMEFRAME | EXACT_TIMEFRAME | SAME_TIME_UNIT
 symbolMode: ANY_SYMBOL | SAME_SYMBOL_ONLY
 assetScope: SAME_ASSET_CLASS | ANY_ASSET_CLASS
@@ -66,6 +70,8 @@ instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
 ```
 
 Do not send `resultLimit: null`. Use `20` as the default.
+If `searchProfile` is omitted, Spring defaults it to `fixed_window`.
+The current Spring API accepts only `fixed_window`; unsupported profiles are rejected before a search job is created.
 
 ## Load Threads
 ```text
@@ -232,16 +238,18 @@ thread soft delete
 thread/process limit enforcement
 chart_search_request creation
 ASSISTANT RUNNING message persistence
-background mock search job
+search engine HTTP client job
 polling status API
 SSE stream API
 ASSISTANT update to SUCCEEDED/FAILED
+search engine response mapping to frontend resultSet
 ```
 
 Not implemented yet:
 
 ```text
-analysis server call
-image feature extraction
-real similarity result population
+prompt-only search
+natural-language load more
+result-reference follow-ups
+multi_scale search profile
 ```

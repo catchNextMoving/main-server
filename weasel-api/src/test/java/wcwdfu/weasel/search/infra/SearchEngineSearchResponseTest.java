@@ -57,7 +57,12 @@ class SearchEngineSearchResponseTest {
                   "volume_pattern": 0.05
                 }
               },
-              "warnings": ["low_image_quality"],
+              "warnings": [
+                {
+                  "code": "low_image_quality",
+                  "message": "Image quality is low."
+                }
+              ],
               "missing_fields": [],
               "results": [
                 {
@@ -105,7 +110,9 @@ class SearchEngineSearchResponseTest {
         assertThat(response.searchOptions().filters().minMaxQuoteVolume())
             .isEqualByComparingTo(new BigDecimal("10000000000"));
         assertThat(response.searchOptions().filters().marketTypes()).containsExactly("USD_M_FUTURES");
-        assertThat(response.warnings()).containsExactly("low_image_quality");
+        assertThat(response.warnings())
+            .extracting(SearchEngineSearchResponse.Warning::code)
+            .containsExactly("low_image_quality");
         assertThat(response.results()).hasSize(1);
         SearchEngineSearchResponse.Result result = response.results().get(0);
         assertThat(result.startTime()).isEqualTo(Instant.parse("2024-03-01T00:00:00Z"));

@@ -11,7 +11,9 @@ messages[].contentJson
 ```json
 {
   "resultLimit": 20,
+  "resultOffset": 0,
   "searchPreferences": {
+    "searchProfile": "fixed_window",
     "timeframeMode": "EXACT_TIMEFRAME",
     "symbolMode": "ANY_SYMBOL",
     "assetScope": "ANY_ASSET_CLASS",
@@ -24,11 +26,15 @@ Allowed values:
 
 ```text
 resultLimit: 10 | 20 | 30
+resultOffset: 0 or greater
+searchProfile: fixed_window
 timeframeMode: ANY_TIMEFRAME | EXACT_TIMEFRAME | SAME_TIME_UNIT
 symbolMode: ANY_SYMBOL | SAME_SYMBOL_ONLY
 assetScope: SAME_ASSET_CLASS | ANY_ASSET_CLASS
 instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
 ```
+
+If `searchProfile` is omitted, Spring defaults it to `fixed_window`. Unsupported profiles are rejected with `CHAT_SEARCH_INVALID_PREFERENCE` before a search job is created.
 
 ## Polling
 ```text
@@ -75,49 +81,64 @@ Succeeded:
   "requestedResultLimit": 20,
   "requestedResultOffset": 0,
   "resultSet": {
+    "status": "ok",
+    "searchProfile": "fixed_window",
+    "querySource": "image_extracted",
     "resultCount": 20,
     "chartPreviewLimit": 4,
+    "warnings": [],
+    "missingFields": [],
+    "query": {
+      "symbol": "BTCUSDT",
+      "interval": "1h",
+      "rangeStart": "2026-01-01T00:00:00Z",
+      "rangeEnd": "2026-01-02T16:00:00Z",
+      "detectedCandleCount": 48,
+      "searchProfile": "fixed_window",
+      "windowSize": 48,
+      "distanceMetric": "l2",
+      "featureVersion": "chart-window-v1"
+    },
+    "appliedOptions": {},
     "results": [
       {
         "rank": 1,
-        "similarityScore": 0.9123,
-        "distance": 0.0877,
-        "market": {
-          "listingId": "binance-perp-btcusdt",
-          "exchange": "BINANCE",
-          "marketType": "USD_M_FUTURES",
-          "market": "futures",
-          "symbol": "BTCUSDT",
-          "displayName": "BTC/USDT Perp",
-          "timeframe": "1h"
-        },
-        "window": {
-          "startTime": 1760000000,
-          "endTime": 1760100000,
-          "windowBars": 80
-        },
-        "outcome": {
-          "afterReturn1": -0.0123,
-          "afterReturn3": -0.0312,
-          "afterReturn7": 0.0441,
-          "maxRunup": 0.0812,
-          "maxDrawdown": -0.0521
-        },
+        "symbol": "BTCUSDT",
+        "interval": "1h",
+        "startTime": "2025-01-01T00:00:00Z",
+        "endTime": "2025-01-03T00:00:00Z",
+        "distance": 0.184,
+        "score": 0.87,
+        "marketType": "USD_M_FUTURES",
+        "listingId": "binance-perp-btcusdt",
+        "chartDataRef": "ohlcv:BTCUSDT:1h:2025-01-01T00:00:00Z:2025-01-03T00:00:00Z",
         "chartTarget": {
           "listingId": "binance-perp-btcusdt",
+          "symbol": "BTCUSDT",
           "timeframe": "1h",
-          "startTime": 1759980000,
-          "endTime": 1760140000,
-          "highlightStartTime": 1760000000,
-          "highlightEndTime": 1760100000
+          "startTime": 1735689600,
+          "endTime": 1735862400,
+          "highlightStartTime": 1735689600,
+          "highlightEndTime": 1735862400,
+          "marketType": "USD_M_FUTURES",
+          "chartDataRef": "ohlcv:BTCUSDT:1h:2025-01-01T00:00:00Z:2025-01-03T00:00:00Z"
         },
-        "previewFeature": null
+        "window": {
+          "searchProfile": "fixed_window",
+          "windowSize": 48
+        },
+        "scores": {},
+        "metadata": {},
+        "explanation": "Similar fixed window."
       }
     ],
     "summary": {
-      "topScore": 0.9123,
-      "searchedTimeframes": ["1h", "4h"],
-      "searchedMarketScope": "FUTURES_ONLY"
+      "status": "ok",
+      "requestId": "100",
+      "searchProfile": "fixed_window",
+      "querySource": "image_extracted",
+      "resultCount": 20,
+      "topScore": 0.87
     }
   }
 }
@@ -142,16 +163,18 @@ resultSet.results[4..n] -> collapsed/text list
 chartPreviewLimit       -> default 4
 ```
 
-`resultSet.results[]` must be sorted by similarity descending.
+`resultSet.results[]` must be sorted by score descending.
+`resultSet.warnings` is a list of warning code strings normalized by Spring from search-engine warning objects.
 
 ## Required Result Fields
 ```text
-market.listingId
-market.symbol
-market.displayName
-market.timeframe
-window.startTime
-window.endTime
+symbol
+interval
+startTime
+endTime
+score
+distance
+listingId
 chartTarget.listingId
 chartTarget.timeframe
 chartTarget.startTime

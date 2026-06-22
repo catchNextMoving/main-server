@@ -66,7 +66,11 @@ record ChartSearchSettings(
         String normalized = normalize(stringValue(value, "fixed_window"));
         return switch (normalized) {
             case "FIXED_WINDOW" -> "fixed_window";
-            default -> throw invalidSearchPreference("Unsupported searchProfile.", "searchProfile", value);
+            default -> throw invalidSearchPreference(
+                "Unsupported searchProfile. Supported values: fixed_window.",
+                "searchProfile",
+                value
+            );
         };
     }
 

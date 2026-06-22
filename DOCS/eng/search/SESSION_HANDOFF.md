@@ -24,7 +24,9 @@ Current backend request shape:
 ```json
 {
   "resultLimit": 20,
+  "resultOffset": 0,
   "searchPreferences": {
+    "searchProfile": "fixed_window",
     "timeframeMode": "EXACT_TIMEFRAME",
     "symbolMode": "ANY_SYMBOL",
     "assetScope": "ANY_ASSET_CLASS",
@@ -37,10 +39,13 @@ Allowed values:
 
 ```text
 timeframeMode: ANY_TIMEFRAME | EXACT_TIMEFRAME | SAME_TIME_UNIT
+searchProfile: fixed_window
 symbolMode: ANY_SYMBOL | SAME_SYMBOL_ONLY
 assetScope: SAME_ASSET_CLASS | ANY_ASSET_CLASS
 instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
 ```
+
+If `searchProfile` is omitted, Spring defaults it to `fixed_window`. Unsupported profiles are rejected with `CHAT_SEARCH_INVALID_PREFERENCE`.
 
 ## Metadata Rules
 ```text
@@ -82,13 +87,17 @@ Implemented:
 chat_thread / chat_message / chat_attachment
 chart_search_request
 chart_search_result_set
-chart_window_feature
+legacy chart_window_feature draft table
+fixed_window pgvector feature tables
+initial chart_window_feature precompute batch
 ASSISTANT RUNNING message creation
-mock background search job
+search engine request/response DTOs and HTTP client
+searchProfile parsing and forwarding
+search engine call job
 SSE stream API
 polling status API
 ASSISTANT SUCCEEDED/FAILED update
-frontend resultSet DTO draft
+frontend resultSet mapper
 ```
 
 Main locations:
@@ -102,34 +111,27 @@ DOCS/eng/search/frontend-search-response.md
 
 ## Not Implemented
 ```text
-analysis server call
+search engine endpoint compatibility verification for request application/json multipart part
 chart region extraction
 image feature extraction
 prompt intent extraction
-OHLCV window feature generation
-shape_vector storage/search
-event_summary generation
-future_return_summary generation
-pattern_spec generation
-chart_window_feature precompute batch and feature_version policy
-real similarity search
-real result mapper
+feature generation operational verification
+multi_scale feature storage schema and batch generation
+outcome calculation policy
 ```
 
 ## Next Discussion
-1. Revisit `chart_window_feature` around vector/index requirements.
-2. Finalize OHLCV window normalization v1.
-3. Finalize the natural-language `pattern_spec` schema.
-4. Define the feature generation batch and `feature_version` policy.
-5. Confirm the MVP search approach as `event_summary` filtering plus vector distance.
-6. Evaluate pgvector/HNSW for larger-scale search.
+1. Verify the search engine endpoint accepts Spring's multipart `request` as an application/json part.
+2. Confirm image search works end-to-end through chat, SSE, and polling.
+3. Harden failure and timeout mapping.
+4. Operationally verify chart_window_feature_fixed_* generation.
 
 ## Architecture Note
 ```text
 Spring API server: chat/search orchestration, DB persistence, SSE, auth, response contract
-Analysis server: image analysis, feature extraction, prompt intent extraction, candidate ranking
+Search engine server: image analysis, feature extraction, prompt intent extraction, candidate ranking
 DB: raw candles, window features, search request/result set
 Frontend: workspace messages, SSE updates, top 4 chart cards, collapsed result list
 ```
 
-A separate Python/FastAPI analysis server is the practical default. Image processing, embeddings, feature extraction, and vector-search experiments would make the Spring API server too heavy.
+A separate Python/FastAPI search engine server is the practical default. Image processing, embeddings, feature extraction, and vector-search experiments would make the Spring API server too heavy.

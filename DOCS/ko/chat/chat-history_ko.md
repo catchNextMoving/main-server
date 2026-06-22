@@ -95,7 +95,7 @@ Content-Type: multipart/form-data
 ```text
 title optional
 content optional
-contentJson optional JSON string
+contentJson optional application/json part
 images optional file[]
 ```
 
@@ -110,7 +110,7 @@ Content-Type: multipart/form-data
 
 ```text
 content optional
-contentJson optional JSON string
+contentJson optional application/json part
 images optional file[]
 ```
 

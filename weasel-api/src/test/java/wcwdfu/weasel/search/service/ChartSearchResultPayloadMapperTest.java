@@ -23,6 +23,7 @@ class ChartSearchResultPayloadMapperTest {
             .containsEntry("searchProfile", "fixed_window")
             .containsEntry("querySource", "image_extracted")
             .containsEntry("resultCount", 1)
+            .containsEntry("warnings", List.of("low_image_quality"))
             .containsKey("appliedOptions")
             .doesNotContainKey("searchOptions");
 
@@ -95,7 +96,7 @@ class ChartSearchResultPayloadMapperTest {
                 ),
                 new SearchEngineSearchResponse.RerankWeights(0.3, 0.3, 0.2, 0.05, 0.15, null, null)
             ),
-            List.of("low_image_quality"),
+            List.of(new SearchEngineSearchResponse.Warning("low_image_quality", "Image quality is low.")),
             List.of(),
             List.of(new SearchEngineSearchResponse.Result(
                 1,

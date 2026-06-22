@@ -341,13 +341,15 @@ frontend resultSet DTO 초안
 미구현:
 
 ```text
-검색엔진 서버 장애/타임아웃 처리
+검색엔진 서버 endpoint의 request application/json multipart part 통합 검증
+feature generation 운영 검증
 multi_scale feature 저장 스키마와 batch generation
 ```
 
 ## 작업 순서
 ```text
-1. 검색엔진 서버 endpoint와 HTTP client 통합 검증
-2. 실패 응답과 timeout을 FAILED 또는 NEEDS_INPUT으로 매핑
-3. 실제 검색 기능이 end-to-end로 동작하는 것을 확인
+1. 검색엔진 서버 endpoint가 메인서버의 request application/json multipart part를 받는지 검증
+2. 실제 검색 기능이 chat/SSE/polling까지 end-to-end로 동작하는지 확인
+3. 실패 응답과 timeout 매핑을 보강
+4. chart_window_feature_fixed_* batch generation 운영 검증
 ```

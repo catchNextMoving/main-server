@@ -35,7 +35,7 @@ final class ChartSearchResultPayloadMapper {
         resultSet.put("querySource", response.querySource());
         resultSet.put("resultCount", resultCount);
         resultSet.put("chartPreviewLimit", CHART_PREVIEW_LIMIT);
-        resultSet.put("warnings", listOrEmpty(response.warnings()));
+        resultSet.put("warnings", warningCodes(response.warnings()));
         resultSet.put("missingFields", listOrEmpty(response.missingFields()));
         resultSet.put("query", query(response.query()));
         resultSet.put("appliedOptions", searchOptions(response.searchOptions()));
@@ -49,7 +49,7 @@ final class ChartSearchResultPayloadMapper {
         queryFeature.put("querySource", response.querySource());
         queryFeature.put("query", query(response.query()));
         queryFeature.put("appliedOptions", searchOptions(response.searchOptions()));
-        queryFeature.put("warnings", listOrEmpty(response.warnings()));
+        queryFeature.put("warnings", warnings(response.warnings()));
         queryFeature.put("missingFields", listOrEmpty(response.missingFields()));
         return queryFeature;
     }
@@ -221,6 +221,32 @@ final class ChartSearchResultPayloadMapper {
             return null;
         }
         return response.results().get(0).score();
+    }
+
+    private static List<String> warningCodes(List<SearchEngineSearchResponse.Warning> warnings) {
+        if (warnings == null || warnings.isEmpty()) {
+            return List.of();
+        }
+        return warnings.stream()
+            .map(SearchEngineSearchResponse.Warning::code)
+            .filter(java.util.Objects::nonNull)
+            .toList();
+    }
+
+    private static List<Map<String, Object>> warnings(List<SearchEngineSearchResponse.Warning> warnings) {
+        if (warnings == null || warnings.isEmpty()) {
+            return List.of();
+        }
+        return warnings.stream()
+            .map(ChartSearchResultPayloadMapper::warning)
+            .toList();
+    }
+
+    private static Map<String, Object> warning(SearchEngineSearchResponse.Warning warning) {
+        Map<String, Object> value = new LinkedHashMap<>();
+        value.put("code", warning.code());
+        value.put("message", warning.message());
+        return value;
     }
 
     private static <T> List<T> listOrEmpty(List<T> values) {

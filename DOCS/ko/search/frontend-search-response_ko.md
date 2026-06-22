@@ -24,7 +24,7 @@ multipart fields:
 
 ```text
 content      optional string
-contentJson  optional JSON part
+contentJson  optional application/json part
 images       required file[] for search
 ```
 
@@ -37,6 +37,7 @@ images       required file[] for search
   "resultLimit": 20,
   "resultOffset": 0,
   "searchPreferences": {
+    "searchProfile": "fixed_window",
     "timeframeMode": "ANY_TIMEFRAME",
     "symbolMode": "ANY_SYMBOL",
     "assetScope": "ANY_ASSET_CLASS",
@@ -50,13 +51,15 @@ images       required file[] for search
 ```text
 resultLimit: 10 | 20 | 30
 resultOffset: 0 이상 정수
+searchProfile: fixed_window
 timeframeMode: ANY_TIMEFRAME | EXACT_TIMEFRAME | SAME_TIME_UNIT
 symbolMode: ANY_SYMBOL | SAME_SYMBOL_ONLY
 assetScope: SAME_ASSET_CLASS | ANY_ASSET_CLASS
 instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
 ```
 
-MVP 검색 프로필은 `fixed_window`만 지원한다. 프론트는 `searchProfile`을 보내지 않는다.
+MVP 검색 프로필은 `fixed_window`만 지원한다. 프론트가 `searchProfile`을 보내는 경우 `fixed_window`만 허용된다.
+`searchProfile`을 생략하면 Spring API가 `fixed_window`를 기본값으로 저장한다. 지원하지 않는 값은 검색 job 생성 전에 `CHAT_SEARCH_INVALID_PREFERENCE`로 거절된다.
 
 ## 업데이트 경로
 
@@ -321,7 +324,7 @@ COIN_M_FUTURES -> binance-coinm-perp-{symbol}
 
 ## Warning Code
 
-`warnings`는 문자열 코드 목록이다.
+`warnings`는 Spring이 검색엔진 서버의 warning object에서 `code`만 추출해 내려주는 문자열 코드 목록이다.
 
 ```text
 low_image_quality
