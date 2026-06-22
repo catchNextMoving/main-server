@@ -160,12 +160,12 @@ GET /api/v1/market/candles?listingId=binance-spot-btcusdt&timeframe=1h&startTime
 - `DOCS/ko/batch/binance-market-data-ingestion_ko.md`
 - `DOCS/ko/market/market-data-schema_ko.md`
 - `DOCS/ko/market/kline-candle_ko.md`
-- `DOCS/ko/market/market-data-api_ko.md`
+- `DOCS/ko/market/front/market-data-api_ko.md`
 - `DOCS/eng/batch/market-data-ingestion-work-plan.md`
 - `DOCS/eng/batch/binance-market-data-ingestion.md`
 - `DOCS/eng/market/market-data-schema.md`
 - `DOCS/eng/market/kline-candle.md`
-- `DOCS/eng/market/market-data-api.md`
+- `DOCS/eng/market/front/market-data-api.md`
 
 ## 검증 상태
 최근 변경 후 아래 명령은 통과했다.

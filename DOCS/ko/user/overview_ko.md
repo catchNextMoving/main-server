@@ -15,7 +15,7 @@
 
 ## 관련 문서
 - `DOCS/ko/auth/AUTH_AND_TRIAL_POLICY_ko.md`
-- `DOCS/ko/front/FRONTEND_AUTH_INTEGRATION_ko.md`
+- `DOCS/ko/auth/front/FRONTEND_AUTH_INTEGRATION_ko.md`
 - `DOCS/ko/SESSION_HANDOFF_ko.md`
 
 ## 현재 핵심 정책

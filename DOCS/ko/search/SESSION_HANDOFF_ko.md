@@ -123,7 +123,7 @@ multi_scale feature 저장 스키마와 batch generation은 아직 구현하지 
 weasel-api/src/main/java/wcwdfu/weasel/search
 weasel-core/src/main/java/wcwdfu/weasel/search
 DOCS/ko/search/chart-search-pipeline_ko.md
-DOCS/ko/search/frontend-search-response_ko.md
+DOCS/ko/search/front/frontend-search-response_ko.md
 ```
 
 ## 미구현

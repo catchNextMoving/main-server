@@ -110,7 +110,7 @@ Main locations:
 weasel-api/src/main/java/wcwdfu/weasel/search
 weasel-core/src/main/java/wcwdfu/weasel/search
 DOCS/eng/search/chart-search-pipeline.md
-DOCS/eng/search/frontend-search-response.md
+DOCS/eng/search/front/frontend-search-response.md
 ```
 
 ## Not Implemented
