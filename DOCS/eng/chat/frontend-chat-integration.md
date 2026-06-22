@@ -72,6 +72,16 @@ instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
 Do not send `resultLimit: null`. Use `20` as the default.
 If `searchProfile` is omitted, Spring defaults it to `fixed_window`.
 The current Spring API accepts only `fixed_window`; unsupported profiles are rejected before a search job is created.
+Spring stores these preferences on the search request and forwards the effective scope fields to the search engine under `search_options.filters`:
+
+```text
+timeframeMode -> timeframe_mode
+symbolMode -> symbol_mode
+assetScope -> asset_scope
+instrumentTypeScope -> instrument_type_scope
+```
+
+The search engine must treat these fields as candidate restrictions. For example, `symbolMode: SAME_SYMBOL_ONLY` means the engine should search only the query symbol after it has identified the query chart symbol.
 
 ## Load Threads
 ```text
@@ -201,6 +211,14 @@ Succeeded:
   "resultSet": {
     "resultCount": 20,
     "chartPreviewLimit": 4,
+    "appliedOptions": {
+      "filters": {
+        "timeframeMode": "EXACT_TIMEFRAME",
+        "symbolMode": "SAME_SYMBOL_ONLY",
+        "assetScope": "SAME_ASSET_CLASS",
+        "instrumentTypeScope": "SAME_INSTRUMENT_TYPE"
+      }
+    },
     "results": [],
     "summary": {}
   }

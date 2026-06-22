@@ -3,24 +3,43 @@
 ## 목적
 차트 이미지 검색 요청에서 필요한 검증과 누락 정보 처리 흐름을 정의합니다.
 
-## 필수 메타데이터
-유사도 검색을 실행하기 전에 시스템은 아래 값을 확인해야 합니다.
+## 메타데이터 정책
+이미지 검색은 이미지와 선택적 설명만으로 시작할 수 있습니다. 메타데이터는 선택된 검색 범위 옵션이 해당 값을 필요로 할 때만 필수입니다.
+
+시스템은 이미지, 사용자 텍스트, 차트 컨텍스트, 추가 사용자 입력에서 아래 값을 확보할 수 있습니다.
 
 - `symbol` 예: `BTCUSDT`
 - `timeframe` 예: `1h`, `4h`, `1d`
+- `asset_class` 예: crypto, stock, forex
+- `instrument_type` 예: spot, futures
 
 ## 검색 범위 옵션
-사용자는 검색 범위를 선택할 수 있어야 합니다.
+프론트는 `contentJson.searchPreferences`에 아래 검색 범위 옵션을 보낼 수 있습니다.
 
-- `futures_only`: 선물 시장 데이터만 검색
-- `spot_only`: 현물 시장 데이터만 검색
-- `futures_and_spot`: 선물과 현물 시장 데이터를 모두 검색
+```text
+timeframeMode: ANY_TIMEFRAME | EXACT_TIMEFRAME | SAME_TIME_UNIT
+symbolMode: ANY_SYMBOL | SAME_SYMBOL_ONLY
+assetScope: ANY_ASSET_CLASS | SAME_ASSET_CLASS
+instrumentTypeScope: ANY | SAME_INSTRUMENT_TYPE
+```
 
-사용자가 이 값을 선택하지 않은 경우, 검색 전에 선택을 요청해야 합니다.
+Spring API는 확정된 값을 검색엔진 요청의 `search_options.filters`로 전달합니다.
+
+```text
+timeframe_mode
+symbol_mode
+asset_scope
+instrument_type_scope
+```
 
 ## 검증 규칙
-- `symbol`, `timeframe`, `market_scope`가 모두 확인된 경우에만 검색을 진행한다.
-- 하나라도 누락되었거나 불확실하면 검색을 실행하지 않는다.
+- `ANY_SYMBOL`, `ANY_TIMEFRAME`, `ANY_ASSET_CLASS`, `ANY`는 검색 전 메타데이터 확정을 요구하지 않는다.
+- `SAME_SYMBOL_ONLY`는 query `symbol`이 필요하다.
+- `EXACT_TIMEFRAME`은 query `timeframe`이 필요하다.
+- `SAME_TIME_UNIT`은 query timeframe의 시간 단위가 필요하다.
+- `SAME_ASSET_CLASS`는 query 자산군이 필요하다.
+- `SAME_INSTRUMENT_TYPE`은 query 상품 유형이 필요하다.
+- 선택된 범위 옵션에 필요한 메타데이터가 없거나 불확실하면 검색 범위를 조용히 전체로 넓히지 않는다. `needs_clarification` 또는 대응 누락 필드 오류를 반환한다.
 
 ## 누락 정보 처리 흐름
 필수 정보가 누락된 경우:
@@ -38,7 +57,7 @@
 ## UX/응답 정책
 - 오류와 누락 메시지는 명확하고 바로 행동 가능해야 한다.
 - 메타데이터 누락을 일반 실패 메시지로 처리하지 않는다.
-- 요청/응답 UI에서 현재 선택된 시장 범위를 명확히 표시한다.
+- 요청/응답 UI에서 현재 선택된 검색 범위를 명확히 표시한다.
 
 ## 로깅/추적
 - 메타데이터 출처가 이미지 추출인지 사용자 입력인지 기록한다.

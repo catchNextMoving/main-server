@@ -73,6 +73,16 @@ instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
 
 검색 프로필은 현재 MVP에서 `fixed_window`만 지원한다. 프론트가 `searchProfile`을 보내는 경우 `fixed_window`만 허용된다.
 `searchProfile`을 생략하면 Spring API가 `fixed_window`를 기본값으로 저장한다.
+Spring API는 이 설정을 검색 요청에 저장하고, 검색엔진 요청의 `search_options.filters`에도 아래처럼 전달한다.
+
+```text
+timeframeMode -> timeframe_mode
+symbolMode -> symbol_mode
+assetScope -> asset_scope
+instrumentTypeScope -> instrument_type_scope
+```
+
+검색엔진 서버는 이 값을 UI 표시용 메타데이터가 아니라 후보군 제한 조건으로 사용해야 한다. 예를 들어 `symbolMode: SAME_SYMBOL_ONLY`는 query 차트 symbol을 식별한 뒤 같은 symbol만 검색한다는 의미다.
 
 ## thread 목록 조회
 ```text
@@ -208,7 +218,14 @@ SSE 재연결 실패 또는 새로고침 이후 상태 복구용 fallback으로 
     "warnings": [],
     "missingFields": [],
     "query": {},
-    "appliedOptions": {},
+    "appliedOptions": {
+      "filters": {
+        "timeframeMode": "EXACT_TIMEFRAME",
+        "symbolMode": "SAME_SYMBOL_ONLY",
+        "assetScope": "SAME_ASSET_CLASS",
+        "instrumentTypeScope": "SAME_INSTRUMENT_TYPE"
+      }
+    },
     "results": [],
     "summary": {}
   }
