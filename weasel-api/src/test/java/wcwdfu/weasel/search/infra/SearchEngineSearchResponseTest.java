@@ -22,6 +22,23 @@ class SearchEngineSearchResponseTest {
               "request_id": "100",
               "search_profile": "fixed_window",
               "query_source": "image_extracted",
+              "input_pattern": {
+                "assetClass": "crypto",
+                "symbol": "BTCUSDT",
+                "timeframe": "1h",
+                "points": [{"x": 0, "y": 0.22}]
+              },
+              "result_set": {
+                "status": "succeeded",
+                "resultCount": 1,
+                "chartPreviewLimit": 4,
+                "results": []
+              },
+              "search_context": {
+                "request_id": "100",
+                "featureVersion": "chart-window-v1",
+                "featureVector": [0.0, 0.12]
+              },
               "query": {
                 "symbol": "BTCUSDT",
                 "interval": "1h",
@@ -110,6 +127,9 @@ class SearchEngineSearchResponseTest {
         SearchEngineSearchResponse response = OBJECT_MAPPER.readValue(json, SearchEngineSearchResponse.class);
 
         assertThat(response.searchProfile()).isEqualTo("fixed_window");
+        assertThat(response.inputPattern()).containsEntry("symbol", "BTCUSDT");
+        assertThat(response.resultSet()).containsEntry("resultCount", 1);
+        assertThat(response.searchContext()).containsEntry("featureVersion", "chart-window-v1");
         assertThat(response.query().windowSize()).isEqualTo(48);
         assertThat(response.searchOptions().filters().minMaxQuoteVolume())
             .isEqualByComparingTo(new BigDecimal("10000000000"));

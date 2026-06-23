@@ -8,6 +8,7 @@ public record ChartSearchStatusResponse(
     Long userMessageId,
     Long assistantMessageId,
     String status,
+    String stage,
     String searchMode,
     Map<String, Object> assistantContentJson,
     String errorCode,

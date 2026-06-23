@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 @JsonIgnoreProperties(ignoreUnknown = false)
 public record SearchEngineSearchResponse(
@@ -15,6 +16,12 @@ public record SearchEngineSearchResponse(
     String searchProfile,
     @JsonProperty("query_source")
     String querySource,
+    @JsonProperty("input_pattern")
+    Map<String, Object> inputPattern,
+    @JsonProperty("result_set")
+    Map<String, Object> resultSet,
+    @JsonProperty("search_context")
+    Map<String, Object> searchContext,
     Query query,
     @JsonProperty("search_options")
     SearchOptions searchOptions,

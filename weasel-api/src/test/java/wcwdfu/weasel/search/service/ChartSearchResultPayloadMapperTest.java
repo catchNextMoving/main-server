@@ -41,11 +41,19 @@ class ChartSearchResultPayloadMapperTest {
         Map<String, Object> result = map(list(resultSet.get("results")).get(0));
         assertThat(result)
             .containsEntry("startTime", Instant.parse("2025-01-01T00:00:00Z"))
+            .containsEntry("similarityScore", 0.87)
             .containsEntry("listingId", "binance-perp-btcusdt")
             .containsEntry("chartDataRef", "ohlcv:BTCUSDT:1d:2025-01-01T00:00:00Z:2025-02-18T00:00:00Z")
+            .containsKey("market")
             .containsKey("chartTarget")
             .doesNotContainKey("start_time")
             .doesNotContainKey("chart_data_ref");
+
+        assertThat(map(result.get("market")))
+            .containsEntry("listingId", "binance-perp-btcusdt")
+            .containsEntry("symbol", "BTCUSDT")
+            .containsEntry("displayName", "BTCUSDT")
+            .containsEntry("timeframe", "1d");
 
         assertThat(map(result.get("chartTarget")))
             .containsEntry("listingId", "binance-perp-btcusdt")
@@ -56,10 +64,47 @@ class ChartSearchResultPayloadMapperTest {
             .containsEntry("highlightStartTime", 1735689600L)
             .containsEntry("highlightEndTime", 1739836800L);
 
+        assertThat(map(result.get("window")))
+            .containsEntry("startTime", 1735689600L)
+            .containsEntry("endTime", 1739836800L)
+            .containsEntry("windowSize", 48);
+
         assertThat(map(result.get("metadata")))
             .containsEntry("marketType", "USD_M_FUTURES")
             .containsEntry("featureVersion", "chart-window-v1")
             .doesNotContainKey("market_type");
+    }
+
+    @Test
+    void resultSetUsesProgressiveContractPayloadWhenSearchEngineProvidesIt() {
+        SearchEngineSearchResponse response = new SearchEngineSearchResponse(
+            "ok",
+            "100",
+            "fixed_window",
+            "image_extracted",
+            Map.of("symbol", "BTCUSDT", "timeframe", "1h"),
+            Map.of("status", "succeeded", "resultCount", 2, "results", List.of()),
+            Map.of("featureVersion", "chart-window-v1"),
+            null,
+            null,
+            List.of(),
+            List.of(),
+            null
+        );
+
+        Map<String, Object> summary = ChartSearchResultPayloadMapper.summary(response, 2);
+        Map<String, Object> resultSet = ChartSearchResultPayloadMapper.resultSet(response, 2, summary);
+
+        assertThat(ChartSearchResultPayloadMapper.inputPattern(response))
+            .containsEntry("symbol", "BTCUSDT")
+            .containsEntry("timeframe", "1h");
+        assertThat(ChartSearchResultPayloadMapper.searchContext(response))
+            .containsEntry("featureVersion", "chart-window-v1");
+        assertThat(resultSet)
+            .containsEntry("status", "succeeded")
+            .containsEntry("resultCount", 2)
+            .containsEntry("chartPreviewLimit", 4)
+            .containsEntry("summary", summary);
     }
 
     private SearchEngineSearchResponse response() {
@@ -68,6 +113,9 @@ class ChartSearchResultPayloadMapperTest {
             "100",
             "fixed_window",
             "image_extracted",
+            null,
+            null,
+            null,
             new SearchEngineSearchResponse.Query(
                 "GUAUSDT",
                 "1d",

@@ -29,6 +29,13 @@ final class ChartSearchResultPayloadMapper {
         int resultCount,
         Map<String, Object> summary
     ) {
+        if (response.resultSet() != null && !response.resultSet().isEmpty()) {
+            Map<String, Object> resultSet = new LinkedHashMap<>(response.resultSet());
+            resultSet.putIfAbsent("resultCount", resultCount);
+            resultSet.putIfAbsent("chartPreviewLimit", CHART_PREVIEW_LIMIT);
+            resultSet.putIfAbsent("summary", summary);
+            return resultSet;
+        }
         Map<String, Object> resultSet = new LinkedHashMap<>();
         resultSet.put("status", response.status());
         resultSet.put("searchProfile", response.searchProfile());
@@ -42,6 +49,24 @@ final class ChartSearchResultPayloadMapper {
         resultSet.put("results", results(response.results()));
         resultSet.put("summary", summary);
         return resultSet;
+    }
+
+    static int resultCount(SearchEngineSearchResponse response) {
+        if (response.resultSet() != null) {
+            Object value = response.resultSet().get("resultCount");
+            if (value instanceof Number number) {
+                return number.intValue();
+            }
+        }
+        return response.results() == null ? 0 : response.results().size();
+    }
+
+    static Map<String, Object> inputPattern(SearchEngineSearchResponse response) {
+        return response.inputPattern();
+    }
+
+    static Map<String, Object> searchContext(SearchEngineSearchResponse response) {
+        return response.searchContext();
     }
 
     static Map<String, Object> queryFeature(SearchEngineSearchResponse response) {
@@ -137,14 +162,26 @@ final class ChartSearchResultPayloadMapper {
         value.put("endTime", result.endTime());
         value.put("distance", result.distance());
         value.put("score", result.score());
+        value.put("similarityScore", result.score());
         value.put("marketType", result.metadata() == null ? null : result.metadata().marketType());
         value.put("listingId", listingId(result));
+        value.put("market", market(result));
         value.put("chartDataRef", result.chartDataRef());
         value.put("chartTarget", chartTarget(result));
-        value.put("window", window(result.window()));
+        value.put("window", window(result));
         value.put("scores", scores(result.scores()));
         value.put("metadata", metadata(result.metadata()));
         value.put("explanation", result.explanation());
+        return value;
+    }
+
+    private static Map<String, Object> market(SearchEngineSearchResponse.Result result) {
+        Map<String, Object> value = new LinkedHashMap<>();
+        value.put("listingId", listingId(result));
+        value.put("symbol", result.symbol());
+        value.put("displayName", result.symbol());
+        value.put("timeframe", result.interval());
+        value.put("marketType", result.metadata() == null ? null : result.metadata().marketType());
         return value;
     }
 
@@ -179,13 +216,14 @@ final class ChartSearchResultPayloadMapper {
         return instant == null ? null : instant.getEpochSecond();
     }
 
-    private static Map<String, Object> window(SearchEngineSearchResponse.Window window) {
-        if (window == null) {
-            return Map.of();
-        }
+    private static Map<String, Object> window(SearchEngineSearchResponse.Result result) {
         Map<String, Object> value = new LinkedHashMap<>();
-        value.put("searchProfile", window.searchProfile());
-        value.put("windowSize", window.windowSize());
+        value.put("startTime", epochSecond(result.startTime()));
+        value.put("endTime", epochSecond(result.endTime()));
+        if (result.window() != null) {
+            value.put("searchProfile", result.window().searchProfile());
+            value.put("windowSize", result.window().windowSize());
+        }
         return value;
     }
 

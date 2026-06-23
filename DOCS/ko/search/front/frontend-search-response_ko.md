@@ -85,6 +85,7 @@ event data:
   "userMessageId": 101,
   "assistantMessageId": 102,
   "status": "SUCCEEDED",
+  "stage": "COMPLETED",
   "assistantContentJson": {},
   "completedAt": 1770000012
 }
@@ -106,9 +107,40 @@ GET /api/v1/chart-search/requests/{requestId}
 {
   "requestId": 100,
   "status": "RUNNING",
+  "stage": "ANALYZING_IMAGE",
   "message": "Searching similar historical chart windows.",
   "requestedResultLimit": 20,
   "requestedResultOffset": 0,
+  "inputPattern": null,
+  "resultSet": null
+}
+```
+
+입력 패턴 준비 완료:
+
+```json
+{
+  "requestId": 100,
+  "status": "RUNNING",
+  "stage": "INPUT_PATTERN_READY",
+  "message": "Input chart pattern is ready. Searching similar historical chart windows.",
+  "requestedResultLimit": 20,
+  "requestedResultOffset": 0,
+  "inputPattern": {
+    "assetClass": "crypto",
+    "market": "BINANCE_USDT_FUTURES",
+    "symbol": "BTCUSDT",
+    "exchange": "BINANCE",
+    "timeframe": "1h",
+    "instrumentType": "perpetual",
+    "dataProvider": "binance",
+    "pointCount": 48,
+    "extractionConfidence": 1.0,
+    "points": [
+      { "x": 0, "y": 0.0 },
+      { "x": 1, "y": 0.04 }
+    ]
+  },
   "resultSet": null
 }
 ```
@@ -119,9 +151,22 @@ GET /api/v1/chart-search/requests/{requestId}
 {
   "requestId": 100,
   "status": "SUCCEEDED",
+  "stage": "COMPLETED",
   "message": "Found 2 similar historical chart windows.",
   "requestedResultLimit": 20,
   "requestedResultOffset": 0,
+  "inputPattern": {
+    "assetClass": "crypto",
+    "symbol": "BTCUSDT",
+    "timeframe": "1h",
+    "instrumentType": "perpetual",
+    "pointCount": 48,
+    "extractionConfidence": 1.0,
+    "points": [
+      { "x": 0, "y": 0.0 },
+      { "x": 1, "y": 0.04 }
+    ]
+  },
   "resultSet": {
     "status": "ok",
     "searchProfile": "fixed_window",
@@ -236,9 +281,11 @@ GET /api/v1/chart-search/requests/{requestId}
 {
   "requestId": 100,
   "status": "SUCCEEDED",
+  "stage": "COMPLETED",
   "message": "No similar historical chart windows were found.",
   "requestedResultLimit": 20,
   "requestedResultOffset": 0,
+  "inputPattern": {},
   "resultSet": {
     "status": "not_found",
     "searchProfile": "fixed_window",
@@ -265,9 +312,11 @@ GET /api/v1/chart-search/requests/{requestId}
 {
   "requestId": 100,
   "status": "NEEDS_INPUT",
+  "stage": "INPUT_PATTERN_READY",
   "message": "Search needs additional chart metadata.",
   "requestedResultLimit": 20,
   "requestedResultOffset": 0,
+  "inputPattern": {},
   "resultSet": null,
   "errorCode": "SEARCH_NEEDS_INPUT",
   "errorMessage": "Missing chart metadata: symbol, interval"
@@ -280,9 +329,11 @@ GET /api/v1/chart-search/requests/{requestId}
 {
   "requestId": 100,
   "status": "FAILED",
+  "stage": "FAILED",
   "message": "Search failed.",
   "requestedResultLimit": 20,
   "requestedResultOffset": 0,
+  "inputPattern": {},
   "resultSet": null,
   "errorCode": "SEARCH_FAILED",
   "errorMessage": "..."
@@ -292,13 +343,15 @@ GET /api/v1/chart-search/requests/{requestId}
 ## 상태별 표시 규칙
 
 ```text
-RUNNING      로딩 상태
-SUCCEEDED    resultSet 렌더링
-NEEDS_INPUT  errorMessage를 기준으로 사용자 보완 요청
-FAILED       실패 메시지 표시
+RUNNING      inputPattern이 있으면 입력 패턴 카드 표시, resultSet은 로딩 상태
+SUCCEEDED    inputPattern과 resultSet 렌더링
+NEEDS_INPUT  inputPattern이 있으면 유지하고 errorMessage를 기준으로 사용자 보완 요청
+FAILED       inputPattern이 있으면 유지하고 실패 메시지 표시
 ```
 
 `resultSet.status == "not_found"`이면 실패가 아니라 0건 결과로 표시한다.
+
+`stage`는 진행 단계 힌트다. 프론트는 알 수 없는 `stage`를 무시하고 `status`, `inputPattern`, `resultSet` 존재 여부를 기준으로 렌더링한다.
 
 ## 결과 표시 규칙
 
@@ -311,6 +364,18 @@ chartPreviewLimit       -> 기본 4
 결과는 `score` 내림차순으로 온다고 가정한다.
 
 차트 상세 이동은 `result.chartTarget`을 사용한다.
+
+결과 항목은 기존 호환 필드(`score`, `distance`, `listingId`)와 함께 progressive 표시용 필드를 포함할 수 있다.
+
+```text
+similarityScore
+market.listingId
+market.symbol
+market.displayName
+market.timeframe
+window.startTime
+window.endTime
+```
 
 ```text
 /charts?listingId={listingId}&timeframe={timeframe}&startTime={startTime}&endTime={endTime}&highlightStartTime={highlightStartTime}&highlightEndTime={highlightEndTime}

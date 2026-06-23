@@ -15,6 +15,7 @@ MVP input: image required, prompt/content optional
 Prompt-only search: excluded from MVP
 Result limit: 10 | 20 | 30
 Update path: SSE first, polling fallback
+Progressive display: show inputPattern first, append resultSet later
 Result storage: do not create one DB row per top-N candidate
 ```
 
@@ -94,13 +95,21 @@ initial chart_window_feature precompute batch
 ASSISTANT RUNNING message creation
 search engine request/response DTOs and HTTP client
 search engine request application/json multipart part integration verified
+progressive search engine endpoints integrated
+  - POST /api/v1/searches/input-pattern
+  - POST /api/v1/searches/results
+chart_search_request.stage / input_pattern_json / search_context_json persistence
 searchProfile parsing and forwarding
-search engine call job
+staged search engine call job
 SSE stream API
 polling status API
-ASSISTANT SUCCEEDED/FAILED update
+ASSISTANT INPUT_PATTERN_READY/SUCCEEDED/FAILED update
 frontend resultSet mapper
 ```
+
+`/api/v1/searches/input-pattern` with `status=ok` must include both `input_pattern` and `search_context`. `/api/v1/searches/results` with `status=ok` must include `result_set`. Missing required progressive fields are treated as a search-engine contract violation.
+
+`listingId` must use the Spring market catalog format. `COIN_M_FUTURES` is `binance-coinm-perp-{symbol}`; `binance-coin-futures-{symbol}` is not supported by Spring currently.
 
 `SearchEngineClient` uses `SimpleClientHttpRequestFactory` for multipart compatibility with the FastAPI/uvicorn search engine server. Do not switch it back to `JdkClientHttpRequestFactory` without passing a live search-engine multipart smoke test.
 
@@ -120,13 +129,15 @@ image feature extraction
 prompt intent extraction
 feature generation operational verification
 multi_scale feature storage schema and batch generation
+live smoke test against progressive search engine endpoints
 outcome calculation policy
 ```
 
 ## Next Discussion
 1. Keep the chat/SSE/polling image-search regression path working end-to-end.
-2. Harden failure and timeout mapping.
-3. Operationally verify chart_window_feature_fixed_* generation.
+2. Add a live smoke test against the search engine progressive endpoints.
+3. Harden failure and timeout mapping.
+4. Operationally verify chart_window_feature_fixed_* generation.
 
 ## Architecture Note
 ```text

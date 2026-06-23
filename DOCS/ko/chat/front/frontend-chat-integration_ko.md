@@ -174,6 +174,7 @@ chart-search
   "userMessageId": 101,
   "assistantMessageId": 102,
   "status": "SUCCEEDED",
+  "stage": "COMPLETED",
   "assistantContentJson": {},
   "completedAt": 1770000012
 }
@@ -194,9 +195,25 @@ SSE 재연결 실패 또는 새로고침 이후 상태 복구용 fallback으로 
 ```json
 {
   "status": "RUNNING",
+  "stage": "ANALYZING_IMAGE",
   "message": "Searching similar historical chart windows.",
   "requestedResultLimit": 20,
   "requestedResultOffset": 0,
+  "inputPattern": null,
+  "resultSet": null
+}
+```
+
+입력 패턴 준비 완료:
+
+```json
+{
+  "status": "RUNNING",
+  "stage": "INPUT_PATTERN_READY",
+  "message": "Input chart pattern is ready. Searching similar historical chart windows.",
+  "requestedResultLimit": 20,
+  "requestedResultOffset": 0,
+  "inputPattern": {},
   "resultSet": null
 }
 ```
@@ -206,9 +223,11 @@ SSE 재연결 실패 또는 새로고침 이후 상태 복구용 fallback으로 
 ```json
 {
   "status": "SUCCEEDED",
+  "stage": "COMPLETED",
   "message": "Found 20 similar historical chart windows.",
   "requestedResultLimit": 20,
   "requestedResultOffset": 0,
+  "inputPattern": {},
   "resultSet": {
     "status": "ok",
     "searchProfile": "fixed_window",
@@ -239,9 +258,11 @@ SSE 재연결 실패 또는 새로고침 이후 상태 복구용 fallback으로 
 ```json
 {
   "status": "NEEDS_INPUT",
+  "stage": "INPUT_PATTERN_READY",
   "message": "Search needs additional chart metadata.",
   "requestedResultLimit": 20,
   "requestedResultOffset": 0,
+  "inputPattern": {},
   "resultSet": null,
   "errorCode": "SEARCH_NEEDS_INPUT",
   "errorMessage": "Missing chart metadata: symbol, interval"
@@ -253,7 +274,10 @@ SSE 재연결 실패 또는 새로고침 이후 상태 복구용 fallback으로 
 ```json
 {
   "status": "FAILED",
+  "stage": "FAILED",
   "message": "Search failed.",
+  "inputPattern": {},
+  "resultSet": null,
   "errorCode": "SEARCH_FAILED",
   "errorMessage": "..."
 }
@@ -264,10 +288,11 @@ SSE 재연결 실패 또는 새로고침 이후 상태 복구용 fallback으로 
 이미지 첨부 완료 후 전송 가능
 요청 중 중복 전송 방지
 POST 성공 후 메시지 재조회 또는 업데이트 구독
-RUNNING은 로딩으로 렌더링
-SUCCEEDED는 contentJson.resultSet 렌더링. 차트 이동은 result.chartTarget.listingId/timeframe/startTime/endTime 사용
-NEEDS_INPUT은 보완 요청 메시지 렌더링
-FAILED는 실패 메시지 렌더링
+RUNNING은 로딩으로 렌더링하되 inputPattern이 있으면 입력 패턴 카드를 먼저 표시
+SUCCEEDED는 contentJson.inputPattern과 contentJson.resultSet 렌더링. 차트 이동은 result.chartTarget.listingId/timeframe/startTime/endTime 사용
+NEEDS_INPUT은 inputPattern이 있으면 유지하고 보완 요청 메시지 렌더링
+FAILED는 inputPattern이 있으면 유지하고 실패 메시지 렌더링
+알 수 없는 stage는 무시하고 status/inputPattern/resultSet 기준으로 렌더링
 ```
 
 ## 현재 백엔드 상태
@@ -280,10 +305,10 @@ thread soft delete
 thread/process 제한
 chart_search_request 생성
 ASSISTANT RUNNING 메시지 저장
-백그라운드 검색엔진 호출 job
+백그라운드 검색엔진 progressive 호출 job
 polling 상태 조회 API
 SSE stream API
-ASSISTANT를 SUCCEEDED/NEEDS_INPUT/FAILED로 업데이트
+ASSISTANT를 INPUT_PATTERN_READY/SUCCEEDED/NEEDS_INPUT/FAILED로 업데이트
 ```
 
 미구현:

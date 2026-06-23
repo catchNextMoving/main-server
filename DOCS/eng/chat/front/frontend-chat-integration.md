@@ -173,6 +173,7 @@ Event data:
   "userMessageId": 101,
   "assistantMessageId": 102,
   "status": "SUCCEEDED",
+  "stage": "COMPLETED",
   "assistantContentJson": {},
   "completedAt": 1770000012
 }
@@ -193,9 +194,25 @@ Running:
 ```json
 {
   "status": "RUNNING",
+  "stage": "ANALYZING_IMAGE",
   "message": "Searching similar historical chart windows.",
   "requestedResultLimit": 20,
   "requestedResultOffset": 0,
+  "inputPattern": null,
+  "resultSet": null
+}
+```
+
+Input pattern ready:
+
+```json
+{
+  "status": "RUNNING",
+  "stage": "INPUT_PATTERN_READY",
+  "message": "Input chart pattern is ready. Searching similar historical chart windows.",
+  "requestedResultLimit": 20,
+  "requestedResultOffset": 0,
+  "inputPattern": {},
   "resultSet": null
 }
 ```
@@ -205,9 +222,11 @@ Succeeded:
 ```json
 {
   "status": "SUCCEEDED",
+  "stage": "COMPLETED",
   "message": "Found 20 similar historical chart windows.",
   "requestedResultLimit": 20,
   "requestedResultOffset": 0,
+  "inputPattern": {},
   "resultSet": {
     "resultCount": 20,
     "chartPreviewLimit": 4,
@@ -230,7 +249,10 @@ Failed:
 ```json
 {
   "status": "FAILED",
+  "stage": "FAILED",
   "message": "Search failed.",
+  "inputPattern": {},
+  "resultSet": null,
   "errorCode": "SEARCH_FAILED",
   "errorMessage": "..."
 }
@@ -241,9 +263,10 @@ Failed:
 Disable send until image attachment is ready.
 Disable duplicate send while request is in flight.
 After POST success, reload messages or subscribe to updates.
-Render RUNNING as loading.
-Render SUCCEEDED from contentJson.resultSet.
-Render FAILED as an error message.
+Render RUNNING as loading, but show the input pattern card first when contentJson.inputPattern exists.
+Render SUCCEEDED from contentJson.inputPattern and contentJson.resultSet.
+Render FAILED as an error message and keep inputPattern if present.
+Ignore unknown stage values and render from status/inputPattern/resultSet.
 ```
 
 ## Current Backend Status
@@ -256,10 +279,10 @@ thread soft delete
 thread/process limit enforcement
 chart_search_request creation
 ASSISTANT RUNNING message persistence
-search engine HTTP client job
+progressive search engine HTTP client job
 polling status API
 SSE stream API
-ASSISTANT update to SUCCEEDED/FAILED
+ASSISTANT update to INPUT_PATTERN_READY/SUCCEEDED/FAILED
 search engine response mapping to frontend resultSet
 ```
 

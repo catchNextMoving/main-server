@@ -59,12 +59,79 @@ class SearchEngineClientTest {
             SearchEngineSearchResponse response = client.search(request(), imageContent());
 
             assertThat(response.status()).isEqualTo("ok");
+            assertThat(captured.get().path()).isEqualTo("/api/v1/searches");
             assertThat(captured.get().contentType()).startsWith("multipart/form-data");
             assertThat(captured.get().body()).contains("name=\"request\"");
             assertThat(captured.get().body()).contains("Content-Type: application/json");
             assertThat(captured.get().body()).contains("\"request_id\":\"100\"");
             assertThat(captured.get().body()).contains("name=\"image\"; filename=\"chart.png\"");
             assertThat(captured.get().body()).contains("Content-Type: image/png");
+        }
+    }
+
+    @Test
+    void inputPatternShouldSendRequestAndImageMultipartParts() throws IOException {
+        AtomicReference<CapturedRequest> captured = new AtomicReference<>();
+        try (TestSearchEngineServer server = TestSearchEngineServer.start(exchange -> {
+            captured.set(CapturedRequest.from(exchange));
+            respond(exchange, 200, """
+                {
+                  "status": "ok",
+                  "request_id": "100",
+                  "input_pattern": {"symbol": "BTCUSDT"},
+                  "search_context": {"featureVersion": "chart-window-v1"},
+                  "warnings": [],
+                  "missing_fields": []
+                }
+                """);
+        })) {
+            SearchEngineClient client = client(server);
+
+            SearchEngineSearchResponse response = client.inputPattern(request(), imageContent());
+
+            assertThat(response.inputPattern()).containsEntry("symbol", "BTCUSDT");
+            assertThat(response.searchContext()).containsEntry("featureVersion", "chart-window-v1");
+            assertThat(captured.get().path()).isEqualTo("/api/v1/searches/input-pattern");
+            assertThat(captured.get().contentType()).startsWith("multipart/form-data");
+            assertThat(captured.get().body()).contains("name=\"request\"");
+            assertThat(captured.get().body()).contains("name=\"image\"; filename=\"chart.png\"");
+        }
+    }
+
+    @Test
+    void resultsShouldSendInputPatternAndSearchContextJsonBody() throws IOException {
+        AtomicReference<CapturedRequest> captured = new AtomicReference<>();
+        try (TestSearchEngineServer server = TestSearchEngineServer.start(exchange -> {
+            captured.set(CapturedRequest.from(exchange));
+            respond(exchange, 200, """
+                {
+                  "status": "ok",
+                  "request_id": "100",
+                  "result_set": {
+                    "status": "succeeded",
+                    "resultCount": 0,
+                    "chartPreviewLimit": 4,
+                    "results": []
+                  },
+                  "warnings": [],
+                  "missing_fields": []
+                }
+                """);
+        })) {
+            SearchEngineClient client = client(server);
+            ChartSearchRequest request = request();
+            request.attachInputPattern(Map.of("symbol", "BTCUSDT"));
+            request.attachSearchContext(Map.of("featureVersion", "chart-window-v1"));
+
+            SearchEngineSearchResponse response = client.results(request);
+
+            assertThat(response.resultSet()).containsEntry("resultCount", 0);
+            assertThat(captured.get().path()).isEqualTo("/api/v1/searches/results");
+            assertThat(captured.get().contentType()).startsWith("application/json");
+            assertThat(captured.get().body()).contains("\"request_id\":\"100\"");
+            assertThat(captured.get().body()).contains("\"input_pattern\":{\"symbol\":\"BTCUSDT\"}");
+            assertThat(captured.get().body()).contains("\"search_context\":{\"featureVersion\":\"chart-window-v1\"}");
+            assertThat(captured.get().body()).contains("\"search_options\"");
         }
     }
 
@@ -157,10 +224,11 @@ class SearchEngineClientTest {
         exchange.close();
     }
 
-    private record CapturedRequest(String contentType, String body) {
+    private record CapturedRequest(String path, String contentType, String body) {
 
         static CapturedRequest from(HttpExchange exchange) throws IOException {
             return new CapturedRequest(
+                exchange.getRequestURI().getPath(),
                 exchange.getRequestHeaders().getFirst("Content-Type"),
                 new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.ISO_8859_1)
             );
@@ -182,6 +250,8 @@ class SearchEngineClientTest {
         static TestSearchEngineServer start(Handler handler) throws IOException {
             HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             server.createContext("/api/v1/searches", exchange -> handler.handle(exchange));
+            server.createContext("/api/v1/searches/input-pattern", exchange -> handler.handle(exchange));
+            server.createContext("/api/v1/searches/results", exchange -> handler.handle(exchange));
             server.start();
             return new TestSearchEngineServer(server);
         }

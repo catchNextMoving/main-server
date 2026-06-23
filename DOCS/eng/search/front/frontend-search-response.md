@@ -56,6 +56,7 @@ chart-search
 ```
 
 Event data includes `assistantContentJson`, which has the same shape as the assistant message `contentJson`.
+Event data also includes top-level `status` and `stage` for quick routing, but the UI should render from `assistantContentJson`.
 
 ## Assistant contentJson
 Running:
@@ -64,9 +65,40 @@ Running:
 {
   "requestId": 100,
   "status": "RUNNING",
+  "stage": "ANALYZING_IMAGE",
   "message": "Searching similar historical chart windows.",
   "requestedResultLimit": 20,
   "requestedResultOffset": 0,
+  "inputPattern": null,
+  "resultSet": null
+}
+```
+
+Input pattern ready:
+
+```json
+{
+  "requestId": 100,
+  "status": "RUNNING",
+  "stage": "INPUT_PATTERN_READY",
+  "message": "Input chart pattern is ready. Searching similar historical chart windows.",
+  "requestedResultLimit": 20,
+  "requestedResultOffset": 0,
+  "inputPattern": {
+    "assetClass": "crypto",
+    "market": "BINANCE_USDT_FUTURES",
+    "symbol": "BTCUSDT",
+    "exchange": "BINANCE",
+    "timeframe": "1h",
+    "instrumentType": "perpetual",
+    "dataProvider": "binance",
+    "pointCount": 48,
+    "extractionConfidence": 1.0,
+    "points": [
+      { "x": 0, "y": 0.0 },
+      { "x": 1, "y": 0.04 }
+    ]
+  },
   "resultSet": null
 }
 ```
@@ -77,9 +109,22 @@ Succeeded:
 {
   "requestId": 100,
   "status": "SUCCEEDED",
+  "stage": "COMPLETED",
   "message": "Found 20 similar historical chart windows.",
   "requestedResultLimit": 20,
   "requestedResultOffset": 0,
+  "inputPattern": {
+    "assetClass": "crypto",
+    "symbol": "BTCUSDT",
+    "timeframe": "1h",
+    "instrumentType": "perpetual",
+    "pointCount": 48,
+    "extractionConfidence": 1.0,
+    "points": [
+      { "x": 0, "y": 0.0 },
+      { "x": 1, "y": 0.04 }
+    ]
+  },
   "resultSet": {
     "status": "ok",
     "searchProfile": "fixed_window",
@@ -171,7 +216,10 @@ Failed:
 {
   "requestId": 100,
   "status": "FAILED",
+  "stage": "FAILED",
   "message": "Search failed.",
+  "inputPattern": {},
+  "resultSet": null,
   "errorCode": "SEARCH_FAILED",
   "errorMessage": "..."
 }
@@ -179,10 +227,15 @@ Failed:
 
 ## Display Rules
 ```text
+RUNNING with inputPattern -> show the input pattern card and keep resultSet loading
+SUCCEEDED                 -> render inputPattern and resultSet
+NEEDS_INPUT/FAILED        -> keep inputPattern if present and show the message/error
 resultSet.results[0..3] -> small chart cards
 resultSet.results[4..n] -> collapsed/text list
 chartPreviewLimit       -> default 4
 ```
+
+Unknown `stage` values must be ignored. Render from `status`, `inputPattern`, and `resultSet`.
 
 `resultSet.results[]` must be sorted by score descending.
 `resultSet.warnings` is a list of warning code strings normalized by Spring from search-engine warning objects.
@@ -194,14 +247,21 @@ interval
 startTime
 endTime
 score
+similarityScore
 distance
 listingId
+market.listingId
+market.symbol
+market.displayName
+market.timeframe
 chartTarget.listingId
 chartTarget.timeframe
 chartTarget.startTime
 chartTarget.endTime
 chartTarget.highlightStartTime
 chartTarget.highlightEndTime
+window.startTime
+window.endTime
 ```
 
 Chart page URL:

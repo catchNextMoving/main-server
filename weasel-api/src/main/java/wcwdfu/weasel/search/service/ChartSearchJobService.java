@@ -3,7 +3,9 @@ package wcwdfu.weasel.search.service;
 import java.time.Instant;
 import java.util.Map;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import wcwdfu.weasel.chat.domain.ChatAttachment;
@@ -30,6 +32,7 @@ public class ChartSearchJobService {
     private final ChartSearchStreamService streamService;
     private final ChatAttachmentStorage attachmentStorage;
     private final SearchEngineClient searchEngineClient;
+    private final TransactionTemplate transactionTemplate;
 
     public ChartSearchJobService(
         ChartSearchRequestRepository searchRequestRepository,
@@ -37,7 +40,8 @@ public class ChartSearchJobService {
         ChatThreadRepository threadRepository,
         ChartSearchStreamService streamService,
         ChatAttachmentStorage attachmentStorage,
-        SearchEngineClient searchEngineClient
+        SearchEngineClient searchEngineClient,
+        PlatformTransactionManager transactionManager
     ) {
         this.searchRequestRepository = searchRequestRepository;
         this.resultSetRepository = resultSetRepository;
@@ -45,48 +49,162 @@ public class ChartSearchJobService {
         this.streamService = streamService;
         this.attachmentStorage = attachmentStorage;
         this.searchEngineClient = searchEngineClient;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
-    @Transactional
     public void completeWithSearchEngine(Long searchRequestId) {
-        ChartSearchRequest request = searchRequestRepository.findById(searchRequestId)
-            .orElseThrow(() -> new IllegalArgumentException("Search request was not found."));
-        if (request.getStatus() != ChartSearchRequestStatus.RUNNING) {
+        JobInput input = loadJobInput(searchRequestId);
+        if (input == null) {
             return;
         }
 
-        SearchEngineSearchResponse response = searchEngineClient.search(request, imageContent(request));
-        if (response == null) {
-            throw new IllegalStateException("Search engine response was empty.");
+        SearchEngineSearchResponse inputPatternResponse =
+            searchEngineClient.inputPattern(input.request(), input.imageContent());
+        if (inputPatternResponse == null) {
+            throw new IllegalStateException("Search engine input pattern response was empty.");
         }
-        if ("needs_clarification".equals(response.status())) {
-            completeWithNeedsInput(request, response);
+        if ("needs_clarification".equals(inputPatternResponse.status())) {
+            completeWithNeedsInput(searchRequestId, inputPatternResponse);
             return;
         }
-        if (!"ok".equals(response.status()) && !"not_found".equals(response.status())) {
-            throw new IllegalStateException("Search engine returned status: " + response.status());
+        if (!"ok".equals(inputPatternResponse.status())) {
+            completeWithFailedResponse(searchRequestId, inputPatternResponse);
+            return;
+        }
+        requireProgressivePayload(
+            inputPatternResponse,
+            "input_pattern",
+            ChartSearchResultPayloadMapper.inputPattern(inputPatternResponse)
+        );
+        requireProgressivePayload(
+            inputPatternResponse,
+            "search_context",
+            ChartSearchResultPayloadMapper.searchContext(inputPatternResponse)
+        );
+
+        ChartSearchRequest preparedRequest = saveInputPattern(searchRequestId, inputPatternResponse);
+        if (preparedRequest == null) {
+            return;
         }
 
-        int resultCount = response.results() == null ? 0 : response.results().size();
-        Map<String, Object> summary = ChartSearchResultPayloadMapper.summary(response, resultCount);
-        Map<String, Object> resultSetJson = ChartSearchResultPayloadMapper.resultSet(response, resultCount, summary);
+        SearchEngineSearchResponse resultsResponse = searchEngineClient.results(preparedRequest);
+        if (resultsResponse == null) {
+            throw new IllegalStateException("Search engine results response was empty.");
+        }
+        if ("needs_clarification".equals(resultsResponse.status())) {
+            completeWithNeedsInput(searchRequestId, resultsResponse);
+            return;
+        }
+        if (!"ok".equals(resultsResponse.status()) && !"not_found".equals(resultsResponse.status())) {
+            completeWithFailedResponse(searchRequestId, resultsResponse);
+            return;
+        }
+        requireProgressivePayload(resultsResponse, "result_set", resultsResponse.resultSet());
 
-        resultSetRepository.findBySearchRequestId(request.getId())
-            .ifPresentOrElse(
-                resultSet -> resultSet.replaceResults(resultCount, summary, resultSetJson),
-                () -> resultSetRepository.save(new ChartSearchResultSet(request, resultCount, summary, resultSetJson))
+        completeWithResults(searchRequestId, resultsResponse);
+    }
+
+    private void requireProgressivePayload(
+        SearchEngineSearchResponse response,
+        String fieldName,
+        Map<String, Object> payload
+    ) {
+        if (payload == null || payload.isEmpty()) {
+            throw new IllegalStateException(
+                "Search engine response for request %s is missing %s."
+                    .formatted(response.requestId(), fieldName)
             );
+        }
+    }
 
-        request.attachAnalysisData(null, null, ChartSearchResultPayloadMapper.queryFeature(response));
-        String message = resultCount == 0
-            ? "No similar historical chart windows were found."
-            : "Found " + resultCount + " similar historical chart windows.";
-        Map<String, Object> assistantContentJson = ChartSearchAssistantContent.succeeded(request, message, resultSetJson);
-        ChatMessage assistantMessage = request.getAssistantMessage();
-        assistantMessage.replaceContent(message, assistantContentJson);
-        request.markSucceeded(assistantMessage);
-        updateThreadPreview(request.getThread(), message, assistantMessage.getCreatedAt());
-        publishAfterCommit(request, assistantMessage, assistantContentJson);
+    private JobInput loadJobInput(Long searchRequestId) {
+        return transactionTemplate.execute(status -> {
+            ChartSearchRequest request = searchRequestRepository.findById(searchRequestId)
+                .orElseThrow(() -> new IllegalArgumentException("Search request was not found."));
+            if (request.getStatus() != ChartSearchRequestStatus.RUNNING) {
+                return null;
+            }
+            return new JobInput(request, imageContent(request));
+        });
+    }
+
+    private ChartSearchRequest saveInputPattern(Long searchRequestId, SearchEngineSearchResponse response) {
+        return transactionTemplate.execute(status -> {
+            ChartSearchRequest request = searchRequestRepository.findById(searchRequestId)
+                .orElseThrow(() -> new IllegalArgumentException("Search request was not found."));
+            if (request.getStatus() != ChartSearchRequestStatus.RUNNING) {
+                return null;
+            }
+            request.attachInputPattern(ChartSearchResultPayloadMapper.inputPattern(response));
+            request.attachSearchContext(ChartSearchResultPayloadMapper.searchContext(response));
+
+            String message = "Input chart pattern is ready. Searching similar historical chart windows.";
+            ChatMessage assistantMessage = request.getAssistantMessage();
+            Map<String, Object> assistantContentJson = ChartSearchAssistantContent.running(request, message);
+            assistantMessage.replaceContent(message, assistantContentJson);
+            updateThreadPreview(request.getThread(), message, assistantMessage.getCreatedAt());
+            publishAfterCommit(request, assistantMessage, assistantContentJson);
+            return request;
+        });
+    }
+
+    private void completeWithResults(Long searchRequestId, SearchEngineSearchResponse response) {
+        transactionTemplate.executeWithoutResult(status -> {
+            ChartSearchRequest request = searchRequestRepository.findById(searchRequestId)
+                .orElseThrow(() -> new IllegalArgumentException("Search request was not found."));
+            if (request.getStatus() != ChartSearchRequestStatus.RUNNING) {
+                return;
+            }
+            request.attachInputPattern(ChartSearchResultPayloadMapper.inputPattern(response));
+            request.attachSearchContext(ChartSearchResultPayloadMapper.searchContext(response));
+
+            int resultCount = ChartSearchResultPayloadMapper.resultCount(response);
+            Map<String, Object> summary = ChartSearchResultPayloadMapper.summary(response, resultCount);
+            Map<String, Object> resultSetJson = ChartSearchResultPayloadMapper.resultSet(response, resultCount, summary);
+
+            resultSetRepository.findBySearchRequestId(request.getId())
+                .ifPresentOrElse(
+                    resultSet -> resultSet.replaceResults(resultCount, summary, resultSetJson),
+                    () -> resultSetRepository.save(new ChartSearchResultSet(request, resultCount, summary, resultSetJson))
+                );
+
+            request.attachAnalysisData(null, null, ChartSearchResultPayloadMapper.queryFeature(response));
+            String message = resultCount == 0
+                ? "No similar historical chart windows were found."
+                : "Found " + resultCount + " similar historical chart windows.";
+            ChatMessage assistantMessage = request.getAssistantMessage();
+            request.markSucceeded(assistantMessage);
+            Map<String, Object> assistantContentJson =
+                ChartSearchAssistantContent.succeeded(request, message, resultSetJson);
+            assistantMessage.replaceContent(message, assistantContentJson);
+            updateThreadPreview(request.getThread(), message, assistantMessage.getCreatedAt());
+            publishAfterCommit(request, assistantMessage, assistantContentJson);
+        });
+    }
+
+    private void completeWithFailedResponse(Long searchRequestId, SearchEngineSearchResponse response) {
+        transactionTemplate.executeWithoutResult(status -> {
+            ChartSearchRequest request = searchRequestRepository.findById(searchRequestId)
+                .orElseThrow(() -> new IllegalArgumentException("Search request was not found."));
+            request.attachInputPattern(ChartSearchResultPayloadMapper.inputPattern(response));
+            request.attachSearchContext(ChartSearchResultPayloadMapper.searchContext(response));
+
+            String responseStatus = response.status() == null ? "unknown" : response.status();
+            String errorCode = "SEARCH_ENGINE_" + responseStatus.toUpperCase(java.util.Locale.ROOT);
+            String errorMessage = "Search engine returned status: " + responseStatus;
+            ChatMessage assistantMessage = request.getAssistantMessage();
+            String message = "Search failed.";
+            request.markFailed(errorCode, errorMessage);
+            Map<String, Object> assistantContentJson = ChartSearchAssistantContent.failed(
+                request,
+                message,
+                errorCode,
+                errorMessage
+            );
+            assistantMessage.replaceContent(message, assistantContentJson);
+            updateThreadPreview(request.getThread(), message, assistantMessage.getCreatedAt());
+            publishAfterCommit(request, assistantMessage, assistantContentJson);
+        });
     }
 
     private StoredChatAttachmentContent imageContent(ChartSearchRequest request) {
@@ -99,20 +217,27 @@ public class ChartSearchJobService {
         );
     }
 
-    private void completeWithNeedsInput(ChartSearchRequest request, SearchEngineSearchResponse response) {
-        String errorCode = "SEARCH_NEEDS_INPUT";
-        String errorMessage = "Search needs additional chart metadata.";
-        Map<String, Object> assistantContentJson = ChartSearchAssistantContent.needsInput(
-            request,
-            errorMessage,
-            errorCode,
-            missingFieldsMessage(response)
-        );
-        ChatMessage assistantMessage = request.getAssistantMessage();
-        assistantMessage.replaceContent(errorMessage, assistantContentJson);
-        request.markNeedsInput(errorCode, missingFieldsMessage(response));
-        updateThreadPreview(request.getThread(), errorMessage, assistantMessage.getCreatedAt());
-        publishAfterCommit(request, assistantMessage, assistantContentJson);
+    private void completeWithNeedsInput(Long searchRequestId, SearchEngineSearchResponse response) {
+        transactionTemplate.executeWithoutResult(status -> {
+            ChartSearchRequest request = searchRequestRepository.findById(searchRequestId)
+                .orElseThrow(() -> new IllegalArgumentException("Search request was not found."));
+            request.attachInputPattern(ChartSearchResultPayloadMapper.inputPattern(response));
+            request.attachSearchContext(ChartSearchResultPayloadMapper.searchContext(response));
+
+            String errorCode = "SEARCH_NEEDS_INPUT";
+            String errorMessage = "Search needs additional chart metadata.";
+            request.markNeedsInput(errorCode, missingFieldsMessage(response));
+            Map<String, Object> assistantContentJson = ChartSearchAssistantContent.needsInput(
+                request,
+                errorMessage,
+                errorCode,
+                missingFieldsMessage(response)
+            );
+            ChatMessage assistantMessage = request.getAssistantMessage();
+            assistantMessage.replaceContent(errorMessage, assistantContentJson);
+            updateThreadPreview(request.getThread(), errorMessage, assistantMessage.getCreatedAt());
+            publishAfterCommit(request, assistantMessage, assistantContentJson);
+        });
     }
 
     private String missingFieldsMessage(SearchEngineSearchResponse response) {
@@ -127,6 +252,7 @@ public class ChartSearchJobService {
         searchRequestRepository.findById(searchRequestId).ifPresent(request -> {
             ChatMessage assistantMessage = request.getAssistantMessage();
             String message = "Search failed.";
+            request.markFailed(errorCode, errorMessage);
             Map<String, Object> assistantContentJson = ChartSearchAssistantContent.failed(
                 request,
                 message,
@@ -134,7 +260,6 @@ public class ChartSearchJobService {
                 errorMessage
             );
             assistantMessage.replaceContent(message, assistantContentJson);
-            request.markFailed(errorCode, errorMessage);
             updateThreadPreview(request.getThread(), message, assistantMessage.getCreatedAt());
             publishAfterCommit(request, assistantMessage, assistantContentJson);
         });
@@ -156,6 +281,7 @@ public class ChartSearchJobService {
             request.getUserMessage().getId(),
             assistantMessage.getId(),
             request.getStatus().name(),
+            request.getStage().name(),
             assistantContentJson,
             request.getCompletedAt() == null ? null : request.getCompletedAt().getEpochSecond()
         );
@@ -174,6 +300,12 @@ public class ChartSearchJobService {
                 publish.run();
             }
         });
+    }
+
+    private record JobInput(
+        ChartSearchRequest request,
+        StoredChatAttachmentContent imageContent
+    ) {
     }
 
 }

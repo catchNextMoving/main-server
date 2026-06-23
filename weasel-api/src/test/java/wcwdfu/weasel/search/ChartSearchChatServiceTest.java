@@ -64,6 +64,13 @@ class ChartSearchChatServiceTest {
         assertThat(request.getAssetScope()).isEqualTo(ChartSearchAssetScope.ANY_ASSET_CLASS);
         assertThat(request.getSearchSettingsJson()).containsEntry("assetScope", "ANY_ASSET_CLASS");
         assertThat(request.getSearchSettingsJson()).containsEntry("searchProfile", "fixed_window");
+        ArgumentCaptor<ChatMessage> messageCaptor = ArgumentCaptor.forClass(ChatMessage.class);
+        verify(messageRepository).saveAndFlush(messageCaptor.capture());
+        assertThat(messageCaptor.getValue().getContentJson())
+            .containsEntry("status", "RUNNING")
+            .containsEntry("stage", "ANALYZING_IMAGE")
+            .containsEntry("inputPattern", null)
+            .containsEntry("resultSet", null);
         verify(jobLauncher).launch(100L);
     }
 

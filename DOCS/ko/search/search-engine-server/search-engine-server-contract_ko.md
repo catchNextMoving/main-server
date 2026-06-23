@@ -29,12 +29,13 @@ chat_thread / chat_message / chat_attachment 저장
 chart_search_request 저장
 chart_search_result_set 저장
 ASSISTANT RUNNING 메시지 생성
-검색엔진 서버 호출 job
+검색엔진 서버 progressive 호출 job
+chart_search_request.stage / input_pattern_json / search_context_json 저장
 chart window feature fixed_window table
 chart window feature generation batch 초기 구현
 SSE stream API
 polling status API
-ASSISTANT SUCCEEDED/FAILED 업데이트
+ASSISTANT INPUT_PATTERN_READY/SUCCEEDED/FAILED 업데이트
 ```
 
 현재 DB migration에는 기존 `chart_window_feature` 초안 테이블과 신규 pgvector embedding table이 함께 있다.
@@ -69,10 +70,11 @@ SearchEngineProperties
 SearchEngineClient
 SearchEngineSearchRequest
 SearchEngineSearchResponse
+SearchEngineResultsRequest
 SearchEngineRequestException
 ```
 
-`ChartSearchJobService`는 `SearchEngineClient` 응답을 `chart_search_request.query_feature_json`, `chart_search_result_set.summary_json`, `chart_search_result_set.results_json`, assistant message contentJson에 저장한다.
+`ChartSearchJobService`는 `/input-pattern` 응답을 `chart_search_request.input_pattern_json`, `chart_search_request.search_context_json`, assistant message contentJson에 먼저 저장하고 SSE를 발행한다. 이후 `/results` 응답을 `chart_search_request.query_feature_json`, `chart_search_result_set.summary_json`, `chart_search_result_set.results_json`, assistant message contentJson에 저장한다.
 
 관련 코드:
 
@@ -84,11 +86,85 @@ weasel-core/src/main/java/wcwdfu/weasel/search/domain/ChartSearchResultSet.java
 ```
 
 ## 메인서버 -> 검색엔진 서버
+현재 progressive 검색의 기본 호출 순서는 다음과 같다.
+
+```text
+1. POST /api/v1/searches/input-pattern
+2. input_pattern / search_context 저장
+3. RUNNING + INPUT_PATTERN_READY SSE 발행
+4. POST /api/v1/searches/results
+5. result_set 저장
+6. SUCCEEDED + COMPLETED SSE 발행
+```
+
 ### Endpoint
+#### Progressive input pattern
+```http
+POST /api/v1/searches/input-pattern
+Content-Type: multipart/form-data
+```
+
+multipart parts:
+
+```text
+request application/json
+image   image/jpeg | image/png
+```
+
+응답은 `status = ok`일 때 `input_pattern`과 `search_context`를 반드시 포함해야 한다. 메인서버는 둘 중 하나가 비어 있으면 검색엔진 계약 위반으로 실패 처리한다.
+
+```json
+{
+  "status": "ok",
+  "request_id": "100",
+  "input_pattern": {},
+  "search_context": {},
+  "warnings": [],
+  "missing_fields": []
+}
+```
+
+#### Progressive results
+```http
+POST /api/v1/searches/results
+Content-Type: application/json
+```
+
+request body:
+
+```json
+{
+  "request_id": "100",
+  "input_pattern": {},
+  "search_context": {},
+  "search_options": {}
+}
+```
+
+`search_context`는 `/input-pattern` 응답 값을 그대로 전달한다. 응답은 `status = ok`일 때 `result_set`을 반드시 포함해야 한다.
+
+```json
+{
+  "status": "ok",
+  "request_id": "100",
+  "result_set": {
+    "status": "succeeded",
+    "resultCount": 20,
+    "chartPreviewLimit": 4,
+    "results": []
+  },
+  "warnings": [],
+  "missing_fields": []
+}
+```
+
+#### Backward-compatible combined endpoint
 ```http
 POST /api/v1/searches
 Content-Type: multipart/form-data
 ```
+
+기존 통합 endpoint는 호환용으로 유지한다. progressive UX에서는 기본적으로 `/input-pattern`, `/results`를 사용한다.
 
 검색엔진 서버의 실제 base URL과 timeout은 메인서버 실행 환경의 Spring 설정값으로 주입한다.
 

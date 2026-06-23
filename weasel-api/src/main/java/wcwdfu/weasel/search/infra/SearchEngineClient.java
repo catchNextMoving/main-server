@@ -37,13 +37,41 @@ public class SearchEngineClient {
         ChartSearchRequest request,
         StoredChatAttachmentContent imageContent
     ) {
+        return multipartSearch("/api/v1/searches", request, imageContent);
+    }
+
+    public SearchEngineSearchResponse inputPattern(
+        ChartSearchRequest request,
+        StoredChatAttachmentContent imageContent
+    ) {
+        return multipartSearch("/api/v1/searches/input-pattern", request, imageContent);
+    }
+
+    public SearchEngineSearchResponse results(ChartSearchRequest request) {
+        try {
+            return restClient.post()
+                .uri("/api/v1/searches/results")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(SearchEngineResultsRequest.from(request))
+                .retrieve()
+                .body(SearchEngineSearchResponse.class);
+        } catch (RestClientResponseException exception) {
+            throw SearchEngineRequestException.from(exception);
+        }
+    }
+
+    private SearchEngineSearchResponse multipartSearch(
+        String uri,
+        ChartSearchRequest request,
+        StoredChatAttachmentContent imageContent
+    ) {
         MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
         body.add("request", jsonPart(SearchEngineSearchRequest.from(request)));
         body.add("image", imagePart(request, imageContent));
 
         try {
             return restClient.post()
-                .uri("/api/v1/searches")
+                .uri(uri)
                 .contentType(MediaType.MULTIPART_FORM_DATA)
                 .body(body)
                 .retrieve()

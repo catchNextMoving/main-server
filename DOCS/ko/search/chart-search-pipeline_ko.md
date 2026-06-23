@@ -38,6 +38,8 @@ weasel-core / DB
 검색엔진 서버
 - 이미지 차트 메타데이터 인식
 - query chart source 결정
+- 입력 패턴(inputPattern) 생성
+- 검색 재사용 컨텍스트(searchContext) 생성
 - query embedding 생성
 - SearchOption 생성
 - pgvector 후보 검색
@@ -287,20 +289,31 @@ feature generation batch는 기본적으로 symbol 단위 멀티스레딩으로 
 1. USER chat_message / chat_attachment 저장
 2. chart_search_request RUNNING 생성
 3. ASSISTANT RUNNING 메시지 저장
-4. 검색엔진 서버 요청 생성
-5. 검색엔진 서버 호출
-6. 검색엔진 응답을 프론트용 camelCase resultSet으로 정규화
-7. 정규화된 query/appliedOptions/warnings/missingFields/results 저장
-8. ASSISTANT contentJson 업데이트
-9. chart_search_request SUCCEEDED 또는 FAILED 처리
-10. SSE 발행
-11. polling API는 fallback
+4. 검색엔진 서버 POST /api/v1/searches/input-pattern 호출
+5. input_pattern / search_context 저장
+6. ASSISTANT contentJson에 inputPattern 추가
+7. RUNNING + stage=INPUT_PATTERN_READY SSE 발행
+8. 검색엔진 서버 POST /api/v1/searches/results 호출
+9. result_set을 chart_search_result_set과 ASSISTANT contentJson.resultSet에 저장
+10. chart_search_request SUCCEEDED + stage=COMPLETED 처리
+11. SSE 발행
+12. polling API는 fallback
 ```
+
+검색엔진 HTTP 호출은 긴 작업이므로 DB transaction 안에서 오래 붙잡지 않는다. 메인서버는 단계별 저장 작업만 짧은 transaction으로 처리하고, SSE는 DB commit 이후 발행한다.
 
 ## 검색엔진 응답 저장
 검색엔진 서버 응답은 아래 위치에 저장한다.
 
 ```text
+input_pattern
+  -> chart_search_request.input_pattern_json
+  -> ASSISTANT.contentJson.inputPattern
+
+search_context
+  -> chart_search_request.search_context_json
+  -> 다음 /api/v1/searches/results 요청 payload
+
 status/requestId/searchProfile/querySource/resultCount/topScore
   -> chart_search_result_set.summary_json
 
@@ -341,12 +354,16 @@ fixed_window table rename V8 migration
 chart window feature generation batch 초기 구현
 검색엔진 서버 request/response DTO와 HTTP client 구현
 검색엔진 서버 request application/json multipart part 통합 검증
+검색엔진 서버 progressive endpoint 연동
+  - POST /api/v1/searches/input-pattern
+  - POST /api/v1/searches/results
+chart_search_request.stage / input_pattern_json / search_context_json 저장
 검색 설정 searchProfile 파싱과 검색엔진 요청 전달
 ASSISTANT RUNNING 메시지 생성
-검색엔진 서버 호출 job
+검색엔진 서버 단계별 호출 job
 polling status API
 SSE stream API
-ASSISTANT SUCCEEDED/FAILED 업데이트
+ASSISTANT INPUT_PATTERN_READY/SUCCEEDED/FAILED 업데이트
 frontend resultSet DTO 초안
 ```
 

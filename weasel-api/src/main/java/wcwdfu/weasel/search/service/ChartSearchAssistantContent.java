@@ -54,9 +54,11 @@ final class ChartSearchAssistantContent {
         Map<String, Object> json = new LinkedHashMap<>();
         json.put("requestId", request.getId());
         json.put("status", status);
+        json.put("stage", request.getStage() == null ? null : request.getStage().name());
         json.put("message", message);
         json.put("requestedResultLimit", request.getResultLimit());
         json.put("requestedResultOffset", request.getResultOffset());
+        json.put("inputPattern", request.getInputPatternJson());
         json.put("resultSet", resultSetJson);
         return json;
     }

@@ -66,16 +66,19 @@ metadata conflict                    -> ask for confirmation
 ```text
 1. Store USER chat_message and chat_attachment
 2. Create chart_search_request as RUNNING
-3. Store ASSISTANT message with status RUNNING and resultSet null
-4. Extract image feature
-5. Extract prompt intent if content exists
-6. Search chart_window_feature candidates
-7. Store normalized query/appliedOptions/warnings/missingFields/results
-8. Store chart_search_result_set
-9. Update ASSISTANT contentJson to SUCCEEDED or FAILED
-10. Notify frontend through SSE
-11. Keep polling status API as fallback
+3. Store ASSISTANT message with status RUNNING, inputPattern null, and resultSet null
+4. Call search engine POST /api/v1/searches/input-pattern
+5. Store input_pattern and search_context
+6. Update ASSISTANT contentJson.inputPattern
+7. Notify frontend through SSE with RUNNING + stage=INPUT_PATTERN_READY
+8. Call search engine POST /api/v1/searches/results with input_pattern, search_context, and search_options
+9. Store result_set in chart_search_result_set and ASSISTANT contentJson.resultSet
+10. Mark chart_search_request as SUCCEEDED + stage=COMPLETED
+11. Notify frontend through SSE
+12. Keep polling status API as fallback
 ```
+
+Search-engine HTTP calls can be long-running. Spring should keep only the persistence steps inside short DB transactions and emit SSE after commit.
 
 ## Feature Draft
 ```text
@@ -118,7 +121,10 @@ The legacy `chart_window_feature` table is an early draft and is not the fixed-w
 ## Result Storage
 ```text
 chart_search_request 1 row
+chart_search_request.input_pattern_json stores display inputPattern
+chart_search_request.search_context_json stores internal /results payload
 chart_search_result_set 1 row
+ASSISTANT.contentJson.inputPattern is available before resultSet
 ASSISTANT.contentJson.resultSet contains up to 30 results for MVP
 ```
 
@@ -164,11 +170,15 @@ initial chart window feature generation batch
 ASSISTANT RUNNING message creation
 search engine request/response DTOs and HTTP client
 search engine request application/json multipart part integration verified
+progressive search engine endpoints integrated
+  - POST /api/v1/searches/input-pattern
+  - POST /api/v1/searches/results
+chart_search_request.stage / input_pattern_json / search_context_json persistence
 searchProfile parsing and forwarding
-search engine call job
+staged search engine call job
 polling status API
 SSE stream API
-ASSISTANT update to SUCCEEDED/FAILED
+ASSISTANT update to INPUT_PATTERN_READY/SUCCEEDED/FAILED
 frontend resultSet mapper
 ```
 

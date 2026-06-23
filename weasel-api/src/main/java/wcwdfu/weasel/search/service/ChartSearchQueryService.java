@@ -42,6 +42,7 @@ public class ChartSearchQueryService {
             request.getUserMessage().getId(),
             request.getAssistantMessage() == null ? null : request.getAssistantMessage().getId(),
             request.getStatus().name(),
+            request.getStage().name(),
             request.getSearchMode().name(),
             request.getAssistantMessage() == null ? null : request.getAssistantMessage().getContentJson(),
             request.getErrorCode(),

@@ -115,6 +115,7 @@ public class ChartSearchChatService {
             searchRequest.getUserMessage().getId(),
             assistantMessage.getId(),
             searchRequest.getStatus().name(),
+            searchRequest.getStage().name(),
             assistantContentJson,
             completedAt
         );
