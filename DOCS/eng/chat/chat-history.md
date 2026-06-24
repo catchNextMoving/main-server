@@ -48,6 +48,8 @@ content_json
 created_at
 ```
 
+API responses also include `userTurnIndex`, a derived field for the 1-based order of `USER` messages in the thread. It is not stored as a separate DB column.
+
 ```text
 chat_attachment
 ```
@@ -136,6 +138,7 @@ GET /api/v1/chat/threads/{threadId}/messages?beforeMessageId={messageId}&limit={
 ```
 
 The database query fetches newest messages first, but the API response returns them in ascending order for timeline rendering.
+Each message response includes `userTurnIndex`. It is the 1-based order of `USER` messages inside the thread and is `null` for non-user messages.
 
 Attachment image content:
 

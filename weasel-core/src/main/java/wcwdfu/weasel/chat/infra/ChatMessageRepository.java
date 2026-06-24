@@ -35,4 +35,8 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
     );
 
     long countByThreadIdAndRole(Long threadId, ChatMessageRole role);
+
+    long countByThreadIdAndRoleAndIdLessThan(Long threadId, ChatMessageRole role, Long id);
+
+    long countByThreadIdAndRoleAndIdLessThanEqual(Long threadId, ChatMessageRole role, Long id);
 }

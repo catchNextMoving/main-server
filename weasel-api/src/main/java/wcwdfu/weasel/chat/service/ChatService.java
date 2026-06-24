@@ -181,15 +181,17 @@ public class ChatService {
         Map<Long, List<ChatAttachment>> attachments = attachmentService.attachmentsByMessageId(
             pageAsc.stream().map(ChatMessage::getId).toList()
         );
+        long previousUserTurnCount = pageAsc.isEmpty()
+            ? 0
+            : messageRepository.countByThreadIdAndRoleAndIdLessThan(
+                thread.getId(),
+                ChatMessageRole.USER,
+                pageAsc.get(0).getId()
+            );
 
         return new ChatMessageListResponse(
             thread.getId(),
-            pageAsc.stream()
-                .map(message -> responseMapper.toMessageResponse(
-                    message,
-                    attachments.getOrDefault(message.getId(), List.of())
-                ))
-                .toList(),
+            messageResponses(pageAsc, attachments, previousUserTurnCount),
             nextBeforeMessageId
         );
     }
@@ -220,11 +222,49 @@ public class ChatService {
 
             recordUserAndAssistant(thread, user, savedMessage, payload.content(), contentJson);
             threadRepository.flush();
-            return responseMapper.toMessageResponse(savedMessage.message(), savedMessage.attachments());
+            return responseMapper.toMessageResponse(
+                savedMessage.message(),
+                savedMessage.attachments(),
+                userTurnIndex(savedMessage.message())
+            );
         } catch (RuntimeException exception) {
             attachmentService.deleteStored(storedImages);
             throw exception;
         }
+    }
+
+    private List<ChatMessageResponse> messageResponses(
+        List<ChatMessage> messages,
+        Map<Long, List<ChatAttachment>> attachments,
+        long previousUserTurnCount
+    ) {
+        List<ChatMessageResponse> responses = new ArrayList<>(messages.size());
+        long userTurnIndex = previousUserTurnCount;
+        for (ChatMessage message : messages) {
+            Integer responseUserTurnIndex = null;
+            if (message.getRole() == ChatMessageRole.USER) {
+                userTurnIndex++;
+                responseUserTurnIndex = Math.toIntExact(userTurnIndex);
+            }
+            responses.add(responseMapper.toMessageResponse(
+                message,
+                attachments.getOrDefault(message.getId(), List.of()),
+                responseUserTurnIndex
+            ));
+        }
+        return responses;
+    }
+
+    private Integer userTurnIndex(ChatMessage message) {
+        if (message.getRole() != ChatMessageRole.USER) {
+            return null;
+        }
+        long index = messageRepository.countByThreadIdAndRoleAndIdLessThanEqual(
+            message.getThread().getId(),
+            ChatMessageRole.USER,
+            message.getId()
+        );
+        return Math.toIntExact(index);
     }
 
     private MessagePayload messagePayload(String content, List<MultipartFile> images, String emptyPayloadMessage) {

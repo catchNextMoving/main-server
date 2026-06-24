@@ -41,6 +41,7 @@ images      required file[] when submitting a search request
 ```
 
 Search requests require at least one image. `content` is optional.
+The response is a `ChatMessageResponse`. For `USER` messages it includes `userTurnIndex`, the 1-based request number inside the thread.
 
 ## Search contentJson
 ```json
@@ -151,6 +152,22 @@ GET /api/v1/chat/threads/{threadId}/messages?limit=50
 ```
 
 Messages are returned in ascending order. Use `attachments[].contentUrl` for images.
+`messages[].userTurnIndex` is the 1-based index of the `USER` message within the thread. It is `null` for `ASSISTANT` messages.
+
+Example:
+
+```json
+{
+  "id": 101,
+  "threadId": 10,
+  "role": "USER",
+  "userTurnIndex": 18,
+  "content": "Find similar sections.",
+  "contentJson": {},
+  "attachments": [],
+  "createdAt": 1770000000
+}
+```
 
 ## Subscribe To Search Events
 ```text

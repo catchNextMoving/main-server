@@ -41,6 +41,7 @@ images      required file[] for search
 ```
 
 검색 요청은 이미지가 필수다. `content`는 optional이다.
+응답은 `ChatMessageResponse`다. `USER` 메시지에는 thread 안에서 1부터 시작하는 사용자 요청 순번인 `userTurnIndex`가 포함된다.
 
 ## 검색 contentJson
 ```json
@@ -152,6 +153,22 @@ GET /api/v1/chat/threads/{threadId}/messages?limit=50
 ```
 
 메시지는 시간 오름차순으로 반환된다. 이미지는 `attachments[].contentUrl`을 사용한다.
+`messages[].userTurnIndex`는 thread 안의 `USER` 메시지 기준 1부터 시작하는 사용자 요청 순번이다. `ASSISTANT` 메시지는 `null`이다.
+
+예시:
+
+```json
+{
+  "id": 101,
+  "threadId": 10,
+  "role": "USER",
+  "userTurnIndex": 18,
+  "content": "비슷한 구간 찾아줘",
+  "contentJson": {},
+  "attachments": [],
+  "createdAt": 1770000000
+}
+```
 
 ## 검색 이벤트 구독
 ```text
