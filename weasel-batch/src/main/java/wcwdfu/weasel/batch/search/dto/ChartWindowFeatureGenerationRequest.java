@@ -14,6 +14,7 @@ public record ChartWindowFeatureGenerationRequest(
     List<String> quoteAssets,
     List<String> intervals,
     List<Integer> windowSizes,
+    int workerCount,
     String featureVersion,
     Instant startTime,
     Instant endTime
@@ -36,6 +37,7 @@ public record ChartWindowFeatureGenerationRequest(
             BinanceJobProperties.getOptionalCsv(environment, "quote-assets", "quote-asset", true),
             BinanceJobProperties.getCsv(environment, "intervals", "interval", false, DEFAULT_INTERVALS),
             windowSizes(environment),
+            BinanceJobProperties.getInt(environment, "worker-count", defaultWorkerCount()),
             BinanceJobProperties.get(environment, "feature-version", DEFAULT_FEATURE_VERSION),
             startMonth.atDay(1).atStartOfDay().toInstant(ZoneOffset.UTC),
             endMonth.plusMonths(1).atDay(1).atStartOfDay().toInstant(ZoneOffset.UTC)
@@ -70,5 +72,13 @@ public record ChartWindowFeatureGenerationRequest(
         if (request.featureVersion().isBlank()) {
             throw new IllegalArgumentException("feature-version must not be blank.");
         }
+        if (request.workerCount() < 1) {
+            throw new IllegalArgumentException("worker-count must be greater than or equal to 1.");
+        }
+    }
+
+    private static int defaultWorkerCount() {
+        int halfProcessors = Math.max(1, Runtime.getRuntime().availableProcessors() / 2);
+        return Math.min(4, halfProcessors);
     }
 }

@@ -26,10 +26,19 @@ public class ChatResponseMapper {
     }
 
     public ChatMessageResponse toMessageResponse(ChatMessage message, List<ChatAttachment> attachments) {
+        return toMessageResponse(message, attachments, null);
+    }
+
+    public ChatMessageResponse toMessageResponse(
+        ChatMessage message,
+        List<ChatAttachment> attachments,
+        Integer userTurnIndex
+    ) {
         return new ChatMessageResponse(
             message.getId(),
             message.getThread().getId(),
             message.getRole().name(),
+            userTurnIndex,
             message.getContent(),
             message.getContentJson(),
             attachments.stream()

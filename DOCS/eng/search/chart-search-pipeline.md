@@ -4,7 +4,7 @@
 ```text
 image: required
 prompt/content: optional
-contentJson: required search settings
+contentJson: optional application/json multipart part for search settings
 ```
 
 Prompt-only search is excluded from MVP.
@@ -13,7 +13,9 @@ Prompt-only search is excluded from MVP.
 ```json
 {
   "resultLimit": 20,
+  "resultOffset": 0,
   "searchPreferences": {
+    "searchProfile": "fixed_window",
     "timeframeMode": "EXACT_TIMEFRAME",
     "symbolMode": "ANY_SYMBOL",
     "assetScope": "ANY_ASSET_CLASS",
@@ -26,11 +28,17 @@ Allowed values:
 
 ```text
 resultLimit: 10 | 20 | 30
+resultOffset: 0 or greater
+searchProfile: fixed_window
 timeframeMode: ANY_TIMEFRAME | EXACT_TIMEFRAME | SAME_TIME_UNIT
 symbolMode: ANY_SYMBOL | SAME_SYMBOL_ONLY
 assetScope: SAME_ASSET_CLASS | ANY_ASSET_CLASS
 instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
 ```
+
+The frontend sends `contentJson` as an `application/json` multipart part. The Spring API stores normalized search settings on `chart_search_request.search_settings_json`.
+If `searchProfile` is omitted, Spring stores `fixed_window`. Unsupported profiles are rejected before the search job is created.
+Spring also forwards the effective search scope preferences to the search engine under `search_options.filters` as `timeframe_mode`, `symbol_mode`, `asset_scope`, and `instrument_type_scope`. The search engine must use these fields as candidate restrictions, not just UI metadata.
 
 ## Search Cases
 ```text
@@ -58,16 +66,19 @@ metadata conflict                    -> ask for confirmation
 ```text
 1. Store USER chat_message and chat_attachment
 2. Create chart_search_request as RUNNING
-3. Store ASSISTANT message with status RUNNING and resultSet null
-4. Extract image feature
-5. Extract prompt intent if content exists
-6. Search chart_window_feature candidates
-7. Rank results and calculate after-window outcomes
-8. Store chart_search_result_set
-9. Update ASSISTANT contentJson to SUCCEEDED or FAILED
-10. Notify frontend through SSE
-11. Keep polling status API as fallback
+3. Store ASSISTANT message with status RUNNING, inputPattern null, and resultSet null
+4. Call search engine POST /api/v1/searches/input-pattern
+5. Store input_pattern and search_context
+6. Update ASSISTANT contentJson.inputPattern
+7. Notify frontend through SSE with RUNNING + stage=INPUT_PATTERN_READY
+8. Call search engine POST /api/v1/searches/results with input_pattern, search_context, and search_options
+9. Store result_set in chart_search_result_set and ASSISTANT contentJson.resultSet
+10. Mark chart_search_request as SUCCEEDED + stage=COMPLETED
+11. Notify frontend through SSE
+12. Keep polling status API as fallback
 ```
+
+Search-engine HTTP calls can be long-running. Spring should keep only the persistence steps inside short DB transactions and emit SSE after commit. Before leaving a transaction boundary, Spring builds plain request DTOs for the next search-engine call; long-running HTTP calls must not depend on a detached JPA entity.
 
 ## Feature Draft
 ```text
@@ -96,10 +107,24 @@ chart_window_feature
 - event_summary_json
 ```
 
+The fixed-window vector-search target is the `chart_window_feature_fixed_*` table family:
+
+```text
+chart_window_feature_fixed_12.embedding  vector(48)
+chart_window_feature_fixed_24.embedding  vector(96)
+chart_window_feature_fixed_48.embedding  vector(192)
+chart_window_feature_fixed_96.embedding  vector(384)
+```
+
+The legacy `chart_window_feature` table is an early draft and is not the fixed-window vector-search target.
+
 ## Result Storage
 ```text
 chart_search_request 1 row
+chart_search_request.input_pattern_json stores display inputPattern
+chart_search_request.search_context_json stores internal /results payload
 chart_search_result_set 1 row
+ASSISTANT.contentJson.inputPattern is available before resultSet
 ASSISTANT.contentJson.resultSet contains up to 30 results for MVP
 ```
 
@@ -139,35 +164,38 @@ Implemented:
 chat_thread / chat_message / chat_attachment
 chart_search_request
 chart_search_result_set
-chart_window_feature
+legacy chart_window_feature draft table
+fixed_window pgvector feature tables
+initial chart window feature generation batch
 ASSISTANT RUNNING message creation
-background mock search job
+search engine request/response DTOs and HTTP client
+search engine request application/json multipart part integration verified
+progressive search engine endpoints integrated
+  - POST /api/v1/searches/input-pattern
+  - POST /api/v1/searches/results
+chart_search_request.stage / input_pattern_json / search_context_json persistence
+searchProfile parsing and forwarding
+staged search engine call job
 polling status API
 SSE stream API
-ASSISTANT update to SUCCEEDED/FAILED
-frontend response DTO draft
+ASSISTANT update to INPUT_PATTERN_READY/SUCCEEDED/FAILED
+frontend resultSet mapper
 ```
+
+The main-server search-engine HTTP client uses `SimpleClientHttpRequestFactory` for multipart compatibility with the FastAPI/uvicorn search engine server. Do not switch it back to `JdkClientHttpRequestFactory` without passing a live search-engine multipart smoke test.
 
 Not implemented:
 
 ```text
-analysis server call
-OHLCV window feature generation
-shape_vector storage/search
-event_summary generation
-future_return_summary generation
-pattern_spec generation
-image queryFeature extraction
-real similarity search
-real result mapper
+feature generation operational verification
+multi_scale feature storage schema and batch generation
+result-reference follow-ups
 ```
 
 ## Next Work
 ```text
-1. Revisit chart_window_feature around vector/index requirements.
-2. Finalize OHLCV window normalization v1.
-3. Finalize pattern_spec schema.
-4. Design feature generation batch and feature_version policy.
-5. Confirm MVP search as event_summary filter + vector distance.
-6. Evaluate pgvector/HNSW for larger-scale search.
+1. Keep an end-to-end regression path for chat/SSE/polling image search.
+2. Harden failure and timeout mapping.
+3. Operationally verify chart_window_feature_fixed_* batch generation.
+4. Keep multi_scale out until a separate profile/index design is approved.
 ```

@@ -48,6 +48,8 @@ content_json
 created_at
 ```
 
+API 응답에는 파생 필드 `userTurnIndex`도 포함된다. thread 안의 `USER` 메시지 기준 1부터 시작하는 순번이며, 별도 DB 컬럼으로 저장하지 않는다.
+
 ```text
 chat_attachment
 ```
@@ -95,7 +97,7 @@ Content-Type: multipart/form-data
 ```text
 title optional
 content optional
-contentJson optional JSON string
+contentJson optional application/json part
 images optional file[]
 ```
 
@@ -110,7 +112,7 @@ Content-Type: multipart/form-data
 
 ```text
 content optional
-contentJson optional JSON string
+contentJson optional application/json part
 images optional file[]
 ```
 
@@ -136,6 +138,7 @@ GET /api/v1/chat/threads/{threadId}/messages?beforeMessageId={messageId}&limit={
 ```
 
 DB 조회는 최신 메시지부터 가져오지만, 응답은 화면 렌더링이 쉽도록 시간 오름차순으로 반환한다.
+각 메시지 응답에는 `userTurnIndex`가 포함된다. thread 안의 `USER` 메시지 기준 1부터 시작하는 순번이며, USER가 아닌 메시지는 `null`이다.
 
 첨부 이미지 조회:
 

@@ -8,6 +8,7 @@ public record ChartSearchStreamEvent(
     Long userMessageId,
     Long assistantMessageId,
     String status,
+    String stage,
     Map<String, Object> assistantContentJson,
     Long completedAt
 ) {

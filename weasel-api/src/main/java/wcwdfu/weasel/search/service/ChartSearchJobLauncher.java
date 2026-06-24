@@ -3,6 +3,7 @@ package wcwdfu.weasel.search.service;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.stereotype.Service;
+import wcwdfu.weasel.search.infra.SearchEngineRequestException;
 
 @Service
 public class ChartSearchJobLauncher {
@@ -22,6 +23,8 @@ public class ChartSearchJobLauncher {
         taskExecutor.execute(() -> {
             try {
                 jobService.completeWithSearchEngine(searchRequestId);
+            } catch (SearchEngineRequestException exception) {
+                jobService.fail(searchRequestId, exception.errorCode(), exception.userMessage());
             } catch (Exception exception) {
                 jobService.fail(searchRequestId, "SEARCH_FAILED", exception.getMessage());
             }

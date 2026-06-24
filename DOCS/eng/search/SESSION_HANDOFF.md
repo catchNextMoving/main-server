@@ -15,6 +15,7 @@ MVP input: image required, prompt/content optional
 Prompt-only search: excluded from MVP
 Result limit: 10 | 20 | 30
 Update path: SSE first, polling fallback
+Progressive display: show inputPattern first, append resultSet later
 Result storage: do not create one DB row per top-N candidate
 ```
 
@@ -24,7 +25,9 @@ Current backend request shape:
 ```json
 {
   "resultLimit": 20,
+  "resultOffset": 0,
   "searchPreferences": {
+    "searchProfile": "fixed_window",
     "timeframeMode": "EXACT_TIMEFRAME",
     "symbolMode": "ANY_SYMBOL",
     "assetScope": "ANY_ASSET_CLASS",
@@ -37,10 +40,14 @@ Allowed values:
 
 ```text
 timeframeMode: ANY_TIMEFRAME | EXACT_TIMEFRAME | SAME_TIME_UNIT
+searchProfile: fixed_window
 symbolMode: ANY_SYMBOL | SAME_SYMBOL_ONLY
 assetScope: SAME_ASSET_CLASS | ANY_ASSET_CLASS
 instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
 ```
+
+If `searchProfile` is omitted, Spring defaults it to `fixed_window`. Unsupported profiles are rejected with `CHAT_SEARCH_INVALID_PREFERENCE`.
+Spring forwards the effective scope preferences to the search engine under `search_options.filters`: `timeframe_mode`, `symbol_mode`, `asset_scope`, and `instrument_type_scope`.
 
 ## Metadata Rules
 ```text
@@ -82,14 +89,31 @@ Implemented:
 chat_thread / chat_message / chat_attachment
 chart_search_request
 chart_search_result_set
-chart_window_feature
+legacy chart_window_feature draft table
+fixed_window pgvector feature tables
+initial chart_window_feature precompute batch
 ASSISTANT RUNNING message creation
-mock background search job
+search engine request/response DTOs and HTTP client
+search engine request application/json multipart part integration verified
+progressive search engine endpoints integrated
+  - POST /api/v1/searches/input-pattern
+  - POST /api/v1/searches/results
+chart_search_request.stage / input_pattern_json / search_context_json persistence
+searchProfile parsing and forwarding
+staged search engine call job
 SSE stream API
 polling status API
-ASSISTANT SUCCEEDED/FAILED update
-frontend resultSet DTO draft
+ASSISTANT INPUT_PATTERN_READY/SUCCEEDED/FAILED update
+frontend resultSet mapper
 ```
+
+`/api/v1/searches/input-pattern` with `status=ok` must include both `input_pattern` and `search_context`. `/api/v1/searches/results` with `status=ok` must include `result_set`. Missing required progressive fields are treated as a search-engine contract violation.
+
+Spring builds `SearchEngineSearchRequest` and `SearchEngineResultsRequest` inside short transaction scopes and performs the search-engine HTTP calls with those plain DTOs. Do not pass a detached `ChartSearchRequest` entity across the HTTP boundary.
+
+`listingId` must use the Spring market catalog format. `COIN_M_FUTURES` is `binance-coinm-perp-{symbol}`; `binance-coin-futures-{symbol}` is not supported by Spring currently.
+
+`SearchEngineClient` uses `SimpleClientHttpRequestFactory` for multipart compatibility with the FastAPI/uvicorn search engine server. Do not switch it back to `JdkClientHttpRequestFactory` without passing a live search-engine multipart smoke test.
 
 Main locations:
 
@@ -97,39 +121,32 @@ Main locations:
 weasel-api/src/main/java/wcwdfu/weasel/search
 weasel-core/src/main/java/wcwdfu/weasel/search
 DOCS/eng/search/chart-search-pipeline.md
-DOCS/eng/search/frontend-search-response.md
+DOCS/eng/search/front/frontend-search-response.md
 ```
 
 ## Not Implemented
 ```text
-analysis server call
 chart region extraction
 image feature extraction
 prompt intent extraction
-OHLCV window feature generation
-shape_vector storage/search
-event_summary generation
-future_return_summary generation
-pattern_spec generation
-chart_window_feature precompute batch and feature_version policy
-real similarity search
-real result mapper
+feature generation operational verification
+multi_scale feature storage schema and batch generation
+live smoke test against progressive search engine endpoints
+outcome calculation policy
 ```
 
 ## Next Discussion
-1. Revisit `chart_window_feature` around vector/index requirements.
-2. Finalize OHLCV window normalization v1.
-3. Finalize the natural-language `pattern_spec` schema.
-4. Define the feature generation batch and `feature_version` policy.
-5. Confirm the MVP search approach as `event_summary` filtering plus vector distance.
-6. Evaluate pgvector/HNSW for larger-scale search.
+1. Keep the chat/SSE/polling image-search regression path working end-to-end.
+2. Add a live smoke test against the search engine progressive endpoints.
+3. Harden failure and timeout mapping.
+4. Operationally verify chart_window_feature_fixed_* generation.
 
 ## Architecture Note
 ```text
 Spring API server: chat/search orchestration, DB persistence, SSE, auth, response contract
-Analysis server: image analysis, feature extraction, prompt intent extraction, candidate ranking
+Search engine server: image analysis, feature extraction, prompt intent extraction, candidate ranking
 DB: raw candles, window features, search request/result set
 Frontend: workspace messages, SSE updates, top 4 chart cards, collapsed result list
 ```
 
-A separate Python/FastAPI analysis server is the practical default. Image processing, embeddings, feature extraction, and vector-search experiments would make the Spring API server too heavy.
+A separate Python/FastAPI search engine server is the practical default. Image processing, embeddings, feature extraction, and vector-search experiments would make the Spring API server too heavy.

@@ -38,6 +38,8 @@ weasel-core / DB
 검색엔진 서버
 - 이미지 차트 메타데이터 인식
 - query chart source 결정
+- 입력 패턴(inputPattern) 생성
+- 검색 재사용 컨텍스트(searchContext) 생성
 - query embedding 생성
 - SearchOption 생성
 - pgvector 후보 검색
@@ -76,6 +78,17 @@ window_size 96 -> stride 32
 ```
 
 기존 문서의 `80/120봉` 기준은 최신 검색엔진 서버 문서와 다르므로 더 이상 기준으로 삼지 않는다.
+
+프론트의 검색 환경설정은 메인서버에 저장한 뒤 검색엔진 서버 요청의 `search_options.filters`에도 전달한다.
+
+```text
+timeframe_mode: EXACT_TIMEFRAME | SAME_TIME_UNIT | ANY_TIMEFRAME
+symbol_mode: SAME_SYMBOL_ONLY | ANY_SYMBOL
+asset_scope: SAME_ASSET_CLASS | ANY_ASSET_CLASS
+instrument_type_scope: SAME_INSTRUMENT_TYPE | ANY
+```
+
+검색엔진 서버는 위 값을 후보군 제한 조건으로 사용해야 한다. 예를 들어 `symbol_mode = SAME_SYMBOL_ONLY`면 query 차트에서 식별한 symbol과 같은 symbol만 검색해야 하며, 식별에 실패했을 때 전체 symbol 검색으로 넓히지 않는다.
 
 ## Feature 생성 대상
 원본 캔들 테이블에 직접 vector index를 걸지 않는다.
@@ -248,6 +261,7 @@ symbol 또는 symbol 범위
 interval: 1h, 4h, 1d, 3d, 1w
 window_size: 12, 24, 48, 96
 feature_version
+worker_count
 start_time / end_time
 ```
 
@@ -264,32 +278,49 @@ start_time / end_time
 
 feature generation은 멱등적으로 동작해야 한다. 같은 `market_symbol_id + interval + window_start_time + window_size + feature_version`을 다시 생성하면 기존 feature를 갱신한다.
 
+feature generation batch는 기본적으로 symbol 단위 멀티스레딩으로 처리한다. 전체 symbol 목록을 먼저 선택하고, bounded worker pool의 worker들이 symbol 목록에서 다음 작업을 하나씩 가져간다. worker 하나는 해당 symbol의 모든 interval/window_size를 순차 처리하므로 같은 JVM 안에서는 symbol 작업이 중복되지 않는다. worker 수 기본값은 DB connection pool과 HNSW index upsert 부하를 고려해 `CPU 절반, 최대 4, 최소 1`로 둔다.
+
+재실행 시에는 symbol/interval/window_size별로 candle 수에서 생성될 window 개수를 계산하고, 같은 기간과 `feature_version`의 feature row 수가 이미 충분하면 해당 묶음을 건너뛴다. 이 방식은 별도 queue/status 테이블 없이 실패 후 재실행 비용을 줄이기 위한 보수적 skip 정책이다.
+
+현재 단계에서는 별도 queue/status 테이블을 만들지 않는다. 따라서 ingestion의 `FOR UPDATE SKIP LOCKED` 멀티프로세스 claim 방식과 달리, 같은 범위의 feature generation job을 여러 프로세스에서 동시에 실행하는 것을 기본 확장 방식으로 보지 않는다.
+
 ## 메인 서버 처리 흐름
 ```text
 1. USER chat_message / chat_attachment 저장
 2. chart_search_request RUNNING 생성
 3. ASSISTANT RUNNING 메시지 저장
-4. 검색엔진 서버 요청 생성
-5. 검색엔진 서버 호출
-6. 검색엔진 응답의 query/searchOptions/warnings/missingFields 저장
-7. 검색엔진 응답의 results 저장
-8. ASSISTANT contentJson 업데이트
-9. chart_search_request SUCCEEDED 또는 FAILED 처리
-10. SSE 발행
-11. polling API는 fallback
+4. 검색엔진 서버 POST /api/v1/searches/input-pattern 호출
+5. input_pattern / search_context 저장
+6. ASSISTANT contentJson에 inputPattern 추가
+7. RUNNING + stage=INPUT_PATTERN_READY SSE 발행
+8. 검색엔진 서버 POST /api/v1/searches/results 호출
+9. result_set을 chart_search_result_set과 ASSISTANT contentJson.resultSet에 저장
+10. chart_search_request SUCCEEDED + stage=COMPLETED 처리
+11. SSE 발행
+12. polling API는 fallback
 ```
+
+검색엔진 HTTP 호출은 긴 작업이므로 DB transaction 안에서 오래 붙잡지 않는다. 메인서버는 단계별 저장 작업만 짧은 transaction으로 처리하고, SSE는 DB commit 이후 발행한다. transaction 경계를 벗어나기 전에 다음 검색엔진 호출에 필요한 plain request DTO를 만들어야 하며, 오래 걸리는 HTTP 호출은 detached JPA entity에 의존하지 않는다.
 
 ## 검색엔진 응답 저장
 검색엔진 서버 응답은 아래 위치에 저장한다.
 
 ```text
-status/searchProfile/querySource/searchOptions/warnings/missingFields
+input_pattern
+  -> chart_search_request.input_pattern_json
+  -> ASSISTANT.contentJson.inputPattern
+
+search_context
+  -> chart_search_request.search_context_json
+  -> 다음 /api/v1/searches/results 요청 payload
+
+status/requestId/searchProfile/querySource/resultCount/topScore
   -> chart_search_result_set.summary_json
 
-query
+query/appliedOptions/warnings/missingFields
   -> chart_search_request.query_feature_json 또는 후속 스키마 확장 대상
 
-results
+정규화된 resultSet 전체
   -> chart_search_result_set.results_json
 ```
 
@@ -321,26 +352,34 @@ chart_window_feature 초안 테이블
 pgvector 기반 fixed_window chart window feature 테이블
 fixed_window table rename V8 migration
 chart window feature generation batch 초기 구현
-검색엔진 서버 request/response DTO와 HTTP client 초기 구현
+검색엔진 서버 request/response DTO와 HTTP client 구현
+검색엔진 서버 request application/json multipart part 통합 검증
+검색엔진 서버 progressive endpoint 연동
+  - POST /api/v1/searches/input-pattern
+  - POST /api/v1/searches/results
+chart_search_request.stage / input_pattern_json / search_context_json 저장
 검색 설정 searchProfile 파싱과 검색엔진 요청 전달
 ASSISTANT RUNNING 메시지 생성
-검색엔진 서버 호출 job
+검색엔진 서버 단계별 호출 job
 polling status API
 SSE stream API
-ASSISTANT SUCCEEDED/FAILED 업데이트
+ASSISTANT INPUT_PATTERN_READY/SUCCEEDED/FAILED 업데이트
 frontend resultSet DTO 초안
 ```
+
+메인서버의 검색엔진 HTTP client는 FastAPI/uvicorn 검색엔진 서버와의 multipart 호환성을 위해 `SimpleClientHttpRequestFactory`를 사용한다. `JdkClientHttpRequestFactory`로 되돌릴 때는 실제 검색엔진 서버 통합 smoke test를 먼저 통과해야 한다.
 
 미구현:
 
 ```text
-검색엔진 서버 장애/타임아웃 처리
+feature generation 운영 검증
 multi_scale feature 저장 스키마와 batch generation
 ```
 
 ## 작업 순서
 ```text
-1. 검색엔진 서버 endpoint와 HTTP client 통합 검증
-2. 실패 응답과 timeout을 FAILED 또는 NEEDS_INPUT으로 매핑
-3. 실제 검색 기능이 end-to-end로 동작하는 것을 확인
+1. 실제 검색 기능이 chat/SSE/polling까지 end-to-end로 동작하는 회귀 테스트 유지
+2. 실패 응답과 timeout 매핑을 보강
+3. chart_window_feature_fixed_* batch generation 운영 검증
+4. multi_scale은 별도 profile/index 설계 승인 전까지 제외
 ```

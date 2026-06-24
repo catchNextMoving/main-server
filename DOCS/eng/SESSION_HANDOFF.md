@@ -101,7 +101,7 @@ POST /api/v1/identity-verifications/kr/portone/complete
 - `DOCS/eng/batch/binance-market-data-ingestion.md`
 - `DOCS/eng/market/market-data-schema.md`
 - `DOCS/eng/market/kline-candle.md`
-- `DOCS/eng/market/market-data-api.md`
+- `DOCS/eng/market/front/market-data-api.md`
 - `DOCS/eng/user/overview.md`
 - `DOCS/eng/user/account.md`
 - `DOCS/eng/user/identity.md`

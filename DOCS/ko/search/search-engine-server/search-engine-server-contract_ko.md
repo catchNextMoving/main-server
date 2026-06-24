@@ -1,0 +1,505 @@
+# 검색엔진 서버 연동 계약
+
+이 문서는 검색엔진 서버가 메인서버와 연동할 때 참고할 요청/응답 계약을 정의한다.
+
+현재 메인서버에는 검색엔진 서버 HTTP client와 request/response DTO 초안이 있다. 검색 job은 mock 결과를 만들지 않고 검색엔진 서버를 호출한 뒤 응답을 저장한다.
+
+## 용어
+```text
+메인서버       Spring API 서버. 채팅, 파일 저장, DB 저장, SSE/polling 응답을 담당한다.
+검색엔진 서버  차트 이미지 분석, feature 추출, prompt intent 추출, 후보 검색, 랭킹을 담당한다.
+```
+
+기존 문서의 `분석 서버`, `analysis server`, `Python data analysis server` 표현은 앞으로 `검색엔진 서버`로 부른다.
+
+## 호출 방향
+```text
+Frontend -> Main Server -> Search Engine Server -> Main Server -> Frontend
+```
+
+프론트는 메인서버에 채팅 메시지, 검색 설정, 이미지를 보낸다. 메인서버는 사용자 권한, 파일 저장, 검색 요청 row 생성을 처리한 뒤 검색엔진 서버를 호출한다.
+
+검색엔진 서버는 프론트와 직접 통신하지 않는다.
+
+## 현재 메인서버 상태
+구현됨:
+
+```text
+chat_thread / chat_message / chat_attachment 저장
+chart_search_request 저장
+chart_search_result_set 저장
+ASSISTANT RUNNING 메시지 생성
+검색엔진 서버 progressive 호출 job
+chart_search_request.stage / input_pattern_json / search_context_json 저장
+chart window feature fixed_window table
+chart window feature generation batch 초기 구현
+SSE stream API
+polling status API
+ASSISTANT INPUT_PATTERN_READY/SUCCEEDED/FAILED 업데이트
+```
+
+현재 DB migration에는 기존 `chart_window_feature` 초안 테이블과 신규 pgvector embedding table이 함께 있다.
+
+```text
+기존 V4 초안:
+- chart_window_feature.window_bars
+- chart_window_feature.shape_feature_json
+- chart_window_feature.event_summary_json
+
+신규 fixed_window feature table:
+- chart_window_feature_fixed_12.embedding vector(48)
+- chart_window_feature_fixed_24.embedding vector(96)
+- chart_window_feature_fixed_48.embedding vector(192)
+- chart_window_feature_fixed_96.embedding vector(384)
+- interval_code list partition: 1h, 4h, 1d, 3d, 1w
+- partition별 HNSW index
+- metadata filter용 요약 컬럼
+```
+
+미구현:
+
+```text
+feature generation 운영 검증
+multi_scale feature 저장 스키마와 batch generation
+```
+
+구현된 연동 코드:
+
+```text
+SearchEngineProperties
+SearchEngineClient
+SearchEngineSearchRequest
+SearchEngineSearchResponse
+SearchEngineResultsRequest
+SearchEngineRequestException
+```
+
+`ChartSearchJobService`는 `/input-pattern` 응답을 `chart_search_request.input_pattern_json`, `chart_search_request.search_context_json`, assistant message contentJson에 먼저 저장하고 SSE를 발행한다. 이후 `/results` 응답을 `chart_search_request.query_feature_json`, `chart_search_result_set.summary_json`, `chart_search_result_set.results_json`, assistant message contentJson에 저장한다.
+메인서버는 각 단계의 DB 저장 transaction 안에서 다음 검색엔진 호출용 plain DTO를 만들어 사용한다. 검색엔진 HTTP 호출은 detached JPA entity에 의존하지 않는다.
+
+관련 코드:
+
+```text
+weasel-api/src/main/java/wcwdfu/weasel/search/service/ChartSearchJobLauncher.java
+weasel-api/src/main/java/wcwdfu/weasel/search/service/ChartSearchJobService.java
+weasel-core/src/main/java/wcwdfu/weasel/search/domain/ChartSearchRequest.java
+weasel-core/src/main/java/wcwdfu/weasel/search/domain/ChartSearchResultSet.java
+```
+
+## 메인서버 -> 검색엔진 서버
+현재 progressive 검색의 기본 호출 순서는 다음과 같다.
+
+```text
+1. POST /api/v1/searches/input-pattern
+2. input_pattern / search_context 저장
+3. RUNNING + INPUT_PATTERN_READY SSE 발행
+4. POST /api/v1/searches/results
+5. result_set 저장
+6. SUCCEEDED + COMPLETED SSE 발행
+```
+
+### Endpoint
+#### Progressive input pattern
+```http
+POST /api/v1/searches/input-pattern
+Content-Type: multipart/form-data
+```
+
+multipart parts:
+
+```text
+request application/json
+image   image/jpeg | image/png
+```
+
+응답은 `status = ok`일 때 `input_pattern`과 `search_context`를 반드시 포함해야 한다. 메인서버는 둘 중 하나가 비어 있으면 검색엔진 계약 위반으로 실패 처리한다.
+
+```json
+{
+  "status": "ok",
+  "request_id": "100",
+  "input_pattern": {},
+  "search_context": {},
+  "warnings": [],
+  "missing_fields": []
+}
+```
+
+#### Progressive results
+```http
+POST /api/v1/searches/results
+Content-Type: application/json
+```
+
+request body:
+
+```json
+{
+  "request_id": "100",
+  "input_pattern": {},
+  "search_context": {},
+  "search_options": {}
+}
+```
+
+`search_context`는 `/input-pattern` 응답 값을 그대로 전달한다. 응답은 `status = ok`일 때 `result_set`을 반드시 포함해야 한다.
+
+```json
+{
+  "status": "ok",
+  "request_id": "100",
+  "result_set": {
+    "status": "succeeded",
+    "resultCount": 20,
+    "chartPreviewLimit": 4,
+    "results": []
+  },
+  "warnings": [],
+  "missing_fields": []
+}
+```
+
+#### Backward-compatible combined endpoint
+```http
+POST /api/v1/searches
+Content-Type: multipart/form-data
+```
+
+기존 통합 endpoint는 호환용으로 유지한다. progressive UX에서는 기본적으로 `/input-pattern`, `/results`를 사용한다.
+
+검색엔진 서버의 실제 base URL과 timeout은 메인서버 실행 환경의 Spring 설정값으로 주입한다.
+
+### Multipart Parts
+```text
+request application/json
+image   image/jpeg | image/png
+```
+
+`request`는 검색 메타데이터와 검색 설정을 담는다. `image`는 검색 대상 차트 이미지다.
+
+메인서버의 현재 전송 형식:
+
+```text
+request part:
+  Content-Disposition: form-data; name="request"
+  Content-Type: application/json
+  filename 없음
+
+image part:
+  Content-Disposition: form-data; name="image"; filename="{originalFilename}"
+  Content-Type: image/jpeg | image/png
+```
+
+검색엔진 서버는 `request`를 multipart의 JSON part로 받아 `AnalysisSearchRequest`에 매핑해야 한다. 레거시 호환을 위해 문자열 form field도 추가로 받을 수 있지만, 메인 계약은 JSON part다.
+
+메인서버의 `SearchEngineClient`는 검색엔진 서버 multipart 호환성을 위해 `SimpleClientHttpRequestFactory`를 사용한다. `JdkClientHttpRequestFactory`는 로컬 FastAPI/uvicorn 검색엔진 서버와의 multipart 요청에서 400 응답을 유발하는 호환 문제가 확인됐으므로, 재변경 시 실제 검색엔진 서버를 띄운 통합 smoke test를 먼저 통과해야 한다.
+
+현재 메인서버는 업로드 이미지를 저장할 때 `display.jpg`와 `preview.jpg` 변형을 만든다. 검색엔진 서버에는 기본적으로 `display` 변형을 보낸다. 추후 분석 전용 고품질 변형이 추가되면 `analysis` 변형을 우선 사용한다.
+
+### Request JSON
+```json
+{
+  "request_id": "100",
+  "thread_id": "10",
+  "user_message_id": "20",
+  "image_ref": "30",
+  "prompt_text": "Find historically similar chart windows.",
+  "symbol": null,
+  "interval": null,
+  "date_range": null,
+  "search_options": {
+    "search_profile": "fixed_window",
+    "window_size": 48,
+    "distance_metric": "l2",
+    "top_k": 20,
+    "filters": {
+      "market_types": [],
+      "timeframe_mode": "EXACT_TIMEFRAME",
+      "symbol_mode": "ANY_SYMBOL",
+      "asset_scope": "ANY_ASSET_CLASS",
+      "instrument_type_scope": "ANY",
+      "start_time_from": null,
+      "end_time_to": null,
+      "exclude_symbols": [],
+      "min_avg_quote_volume": null,
+      "min_max_quote_volume": null,
+      "min_total_quote_volume": null,
+      "min_volume_spike_ratio": null
+    },
+    "rerank_weights": {
+      "price_shape": 0.3,
+      "candle_shape": 0.3,
+      "wick": 0.2,
+      "volume_pattern": 0.15,
+      "volatility": 0.05
+    }
+  }
+}
+```
+
+### Request Fields
+```text
+request_id       chart_search_request.id
+thread_id        chat_thread.id
+user_message_id  USER chat_message.id
+image_ref        chat_attachment.id
+prompt_text      user prompt text or null
+symbol           known symbol or null
+interval         known candle interval or null
+date_range       known query date range or null
+search_options   search profile, filters, ranking weights
+```
+
+### Search Scope Filters
+프론트의 검색 환경설정은 메인서버 DB에 저장될 뿐 아니라 검색엔진 서버 요청에도 반드시 전달한다. 검색엔진 서버는 아래 필드를 후보군 제한 조건으로 사용해야 한다.
+
+```text
+search_options.filters.timeframe_mode
+- EXACT_TIMEFRAME: query 차트와 완전히 동일한 interval만 검색한다.
+- SAME_TIME_UNIT: query 차트와 같은 시간 단위만 검색한다. 예: hour 계열은 hour 계열끼리, day 계열은 day 계열끼리 검색한다.
+- ANY_TIMEFRAME: interval을 제한하지 않는다.
+
+search_options.filters.symbol_mode
+- SAME_SYMBOL_ONLY: query 차트에서 식별한 symbol과 같은 symbol만 검색한다.
+- ANY_SYMBOL: symbol을 제한하지 않는다.
+
+search_options.filters.asset_scope
+- SAME_ASSET_CLASS: query 차트와 같은 자산군 안에서만 검색한다.
+- ANY_ASSET_CLASS: 자산군을 제한하지 않는다.
+
+search_options.filters.instrument_type_scope
+- SAME_INSTRUMENT_TYPE: query 차트와 같은 상품 유형, 예를 들어 현물/선물 유형 안에서만 검색한다.
+- ANY: 상품 유형을 제한하지 않는다.
+```
+
+`SAME_SYMBOL_ONLY`, `SAME_ASSET_CLASS`, `SAME_INSTRUMENT_TYPE`, `EXACT_TIMEFRAME`, `SAME_TIME_UNIT`을 적용하려면 검색엔진 서버가 이미지나 메타데이터에서 query 차트의 기준 symbol/asset/instrument/interval을 식별해야 한다. 식별하지 못하면 무시하고 전체 검색으로 넓히지 말고 `needs_clarification` 또는 대응 errorCode를 반환한다.
+
+### Search Preferences
+```json
+{
+  "search_profile": "fixed_window",
+  "window_size": 48,
+  "distance_metric": "l2",
+  "top_k": 20
+}
+```
+
+허용값:
+
+```text
+timeframeMode:
+- ANY_TIMEFRAME
+- EXACT_TIMEFRAME
+- SAME_TIME_UNIT
+
+search_profile:
+- fixed_window
+
+symbolMode:
+- ANY_SYMBOL
+- SAME_SYMBOL_ONLY
+
+assetScope:
+- SAME_ASSET_CLASS
+- ANY_ASSET_CLASS
+
+instrumentTypeScope:
+- SAME_INSTRUMENT_TYPE
+- ANY
+```
+
+메인서버는 현재 위 값들을 `chart_search_request`의 개별 컬럼과 `search_settings_json`에 저장한다.
+프론트 요청에서 `searchProfile`이 생략되면 메인서버는 `fixed_window`를 기본값으로 저장하고 검색엔진 서버에는 `search_options.search_profile = "fixed_window"`를 보낸다. 현재 메인서버는 `fixed_window`만 지원하며, `multi_scale` 같은 미지원 값은 검색 job 생성 전에 `CHAT_SEARCH_INVALID_PREFERENCE`로 거절한다.
+
+## 검색엔진 서버 -> 메인서버
+### Success Response
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json
+```
+
+```json
+{
+  "status": "ok",
+  "request_id": "100",
+  "search_profile": "fixed_window",
+  "query_source": "db_ohlcv",
+  "query": {
+    "symbol": "BTCUSDT",
+    "interval": "1h",
+    "range_start": "2026-01-01T00:00:00Z",
+    "range_end": "2026-01-02T16:00:00Z",
+    "detected_candle_count": 40,
+    "search_profile": "fixed_window",
+    "window_size": 48,
+    "distance_metric": "l2",
+    "feature_version": "chart-window-v1"
+  },
+  "search_options": {
+    "search_profile": "fixed_window",
+    "interval": "1h",
+    "window_size": 48,
+    "distance_metric": "l2",
+    "top_k": 1500,
+    "filters": {
+      "min_max_quote_volume": 10000000000,
+      "timeframe_mode": "EXACT_TIMEFRAME",
+      "symbol_mode": "SAME_SYMBOL_ONLY",
+      "asset_scope": "SAME_ASSET_CLASS",
+      "instrument_type_scope": "SAME_INSTRUMENT_TYPE"
+    },
+    "rerank_weights": {
+      "price_shape": 0.3,
+      "candle_shape": 0.25,
+      "wick": 0.15,
+      "volume_pattern": 0.05,
+      "volatility": 0.05
+    }
+  },
+  "warnings": [],
+  "missing_fields": [],
+  "results": [
+    {
+      "rank": 1,
+      "symbol": "ETHUSDT",
+      "interval": "1h",
+      "start_time": "2024-03-01T00:00:00Z",
+      "end_time": "2024-03-09T00:00:00Z",
+      "window": {
+        "search_profile": "fixed_window",
+        "window_size": 48
+      },
+      "distance": 0.184,
+      "score": 0.87,
+      "scores": {
+        "total": 0.87,
+        "priceShape": 0.91,
+        "candleShape": 0.84,
+        "wick": 0.78,
+        "volatility": 0.66,
+        "volumePattern": 0.52,
+        "relativeTurningPoint": 0.88,
+        "timeScalePenalty": 0.12
+      },
+      "metadata": {
+        "marketType": "crypto",
+        "priceChangePct": 12.4,
+        "volatility": 0.038,
+        "avgQuoteVolume": 18000000000,
+        "maxQuoteVolume": 44000000000,
+        "totalQuoteVolume": 3450000000000,
+        "volumeSpikeRatio": 2.7,
+        "volumeTrendSlope": 0.18,
+        "featureVersion": "embedding_v1"
+      },
+      "chartDataRef": "ohlcv:ETHUSDT:1h:2024-03-01T00:00:00Z:2024-03-09T00:00:00Z",
+      "explanation": "Price shape and relative turning points are similar after time-scale normalization."
+    }
+  ]
+}
+```
+
+### Response Fields
+```text
+status         ok | needs_clarification | invalid_request | not_found | failed
+request_id      search request id
+search_profile  fixed_window
+query_source    db_ohlcv | image_extracted
+query          검색에 사용한 query chart 정보
+search_options  applied SearchOption
+warnings        {code,message} warning object list
+missing_fields  missing field list for needs_clarification
+results        유사 구간 결과 목록
+```
+
+메인서버 저장 위치:
+
+```text
+query/search_options/warnings/missing_fields -> chart_search_request.query_feature_json
+summary-like top-level fields              -> chart_search_result_set.summary_json
+results                                    -> chart_search_result_set.results_json
+```
+
+## Results 계약
+`results[]`는 `score` 내림차순으로 정렬한다.
+
+필수 필드:
+
+```text
+rank
+symbol
+interval
+start_time
+end_time
+window.search_profile
+distance
+score
+scores.total
+metadata.featureVersion
+chartDataRef
+```
+
+시간 값은 ISO-8601 문자열이다.
+
+프론트는 `chartTarget`으로 차트 상세 화면에 이동한다.
+
+```text
+/charts?listingId={listingId}&timeframe={timeframe}&startTime={startTime}&endTime={endTime}&highlightStartTime={highlightStartTime}&highlightEndTime={highlightEndTime}
+```
+
+`chartPreviewLimit`는 기본 4다. 프론트는 `results[0..3]`을 차트 카드로 보여주고 나머지는 접힌 목록 또는 텍스트 목록으로 보여준다.
+
+## Error Response
+검색엔진 서버가 검색을 완료할 수 없으면 4xx 또는 5xx와 함께 아래 JSON을 반환한다.
+
+```json
+{
+  "errorCode": "CHART_REGION_NOT_DETECTED",
+  "errorMessage": "Chart region could not be detected.",
+  "details": {
+    "requestId": 100
+  }
+}
+```
+
+권장 errorCode:
+
+```text
+CHART_REGION_NOT_DETECTED
+TIMEFRAME_REQUIRED
+TIME_UNIT_REQUIRED
+SYMBOL_REQUIRED
+METADATA_CONFLICT
+SEARCH_ENGINE_TIMEOUT
+SEARCH_ENGINE_INTERNAL_ERROR
+```
+
+현재 메인서버는 실패 시 `chart_search_request.status = FAILED`로 저장하고 ASSISTANT 메시지를 FAILED로 업데이트한다. 검색엔진 서버가 `needs_clarification`을 반환하면 `chart_search_request.status = NEEDS_INPUT`과 ASSISTANT `contentJson.status = NEEDS_INPUT`으로 매핑한다.
+
+## 메타데이터 확인 규칙
+아래 경우는 검색엔진 서버가 정상 검색 대신 확인 필요 에러를 반환할 수 있다.
+
+```text
+EXACT_TIMEFRAME + timeframe unknown -> TIMEFRAME_REQUIRED
+SAME_TIME_UNIT + time unit unknown  -> TIME_UNIT_REQUIRED
+SAME_SYMBOL_ONLY + symbol unknown   -> SYMBOL_REQUIRED
+chart region not detected           -> CHART_REGION_NOT_DETECTED
+metadata conflict                   -> METADATA_CONFLICT
+```
+
+MVP에서는 검색엔진 서버가 구조화된 `needs_clarification` 응답을 반환하면 메인서버가 `NEEDS_INPUT`으로 저장한다. HTTP 400/422는 `SEARCH_ENGINE_INVALID_REQUEST`로 실패 처리하고, 5xx는 `SEARCH_ENGINE_UNAVAILABLE`로 실패 처리한다. 에러 응답 body의 세부 필드 매핑은 후속 보강 대상이다.
+
+## 비기능 요구사항
+```text
+idempotency: request_id 기준으로 같은 요청 재시도는 같은 결과를 반환할 수 있어야 한다.
+timeout: 메인서버 기본 timeout은 60초를 권장한다.
+result limit: resultLimit보다 많은 결과를 반환하지 않는다.
+payload size: MVP에서는 최대 30개 결과를 resultSet에 직접 담는다.
+compatibility: 응답 JSON 필드는 이 문서의 계약에 맞춰 고정한다. 계약 변경 시 문서와 DTO를 함께 변경한다.
+```
+
+## 구현 순서 제안
+1. 실제 검색 기능이 chat/SSE/polling까지 end-to-end로 동작하는 회귀 테스트를 유지한다.
+2. 실패 응답 body와 timeout 매핑을 보강한다.
+3. chart_window_feature_fixed_* batch generation을 운영 데이터 범위로 검증한다.
+4. 필요하면 레거시 `request` form string도 호환 입력으로 유지하되, 메인 계약은 JSON part로 둔다.

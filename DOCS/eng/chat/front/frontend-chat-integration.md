@@ -22,7 +22,7 @@ Fields:
 ```text
 title       optional string
 content     optional string
-contentJson required application/json part when submitting a search request
+contentJson optional application/json part for search settings
 images      required file[] when submitting a search request
 ```
 
@@ -36,17 +36,20 @@ Fields:
 
 ```text
 content     optional string
-contentJson required application/json part when submitting a search request
+contentJson optional application/json part for search settings
 images      required file[] when submitting a search request
 ```
 
 Search requests require at least one image. `content` is optional.
+The response is a `ChatMessageResponse`. For `USER` messages it includes `userTurnIndex`, the 1-based request number inside the thread.
 
 ## Search contentJson
 ```json
 {
   "resultLimit": 20,
+  "resultOffset": 0,
   "searchPreferences": {
+    "searchProfile": "fixed_window",
     "timeframeMode": "EXACT_TIMEFRAME",
     "symbolMode": "ANY_SYMBOL",
     "assetScope": "ANY_ASSET_CLASS",
@@ -59,6 +62,8 @@ Allowed values:
 
 ```text
 resultLimit: 10 | 20 | 30
+resultOffset: 0 or greater
+searchProfile: fixed_window
 timeframeMode: ANY_TIMEFRAME | EXACT_TIMEFRAME | SAME_TIME_UNIT
 symbolMode: ANY_SYMBOL | SAME_SYMBOL_ONLY
 assetScope: SAME_ASSET_CLASS | ANY_ASSET_CLASS
@@ -66,6 +71,18 @@ instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
 ```
 
 Do not send `resultLimit: null`. Use `20` as the default.
+If `searchProfile` is omitted, Spring defaults it to `fixed_window`.
+The current Spring API accepts only `fixed_window`; unsupported profiles are rejected before a search job is created.
+Spring stores these preferences on the search request and forwards the effective scope fields to the search engine under `search_options.filters`:
+
+```text
+timeframeMode -> timeframe_mode
+symbolMode -> symbol_mode
+assetScope -> asset_scope
+instrumentTypeScope -> instrument_type_scope
+```
+
+The search engine must treat these fields as candidate restrictions. For example, `symbolMode: SAME_SYMBOL_ONLY` means the engine should search only the query symbol after it has identified the query chart symbol.
 
 ## Load Threads
 ```text
@@ -135,6 +152,22 @@ GET /api/v1/chat/threads/{threadId}/messages?limit=50
 ```
 
 Messages are returned in ascending order. Use `attachments[].contentUrl` for images.
+`messages[].userTurnIndex` is the 1-based index of the `USER` message within the thread. It is `null` for `ASSISTANT` messages.
+
+Example:
+
+```json
+{
+  "id": 101,
+  "threadId": 10,
+  "role": "USER",
+  "userTurnIndex": 18,
+  "content": "Find similar sections.",
+  "contentJson": {},
+  "attachments": [],
+  "createdAt": 1770000000
+}
+```
 
 ## Subscribe To Search Events
 ```text
@@ -157,6 +190,7 @@ Event data:
   "userMessageId": 101,
   "assistantMessageId": 102,
   "status": "SUCCEEDED",
+  "stage": "COMPLETED",
   "assistantContentJson": {},
   "completedAt": 1770000012
 }
@@ -177,9 +211,25 @@ Running:
 ```json
 {
   "status": "RUNNING",
+  "stage": "ANALYZING_IMAGE",
   "message": "Searching similar historical chart windows.",
   "requestedResultLimit": 20,
   "requestedResultOffset": 0,
+  "inputPattern": null,
+  "resultSet": null
+}
+```
+
+Input pattern ready:
+
+```json
+{
+  "status": "RUNNING",
+  "stage": "INPUT_PATTERN_READY",
+  "message": "Input chart pattern is ready. Searching similar historical chart windows.",
+  "requestedResultLimit": 20,
+  "requestedResultOffset": 0,
+  "inputPattern": {},
   "resultSet": null
 }
 ```
@@ -189,12 +239,22 @@ Succeeded:
 ```json
 {
   "status": "SUCCEEDED",
+  "stage": "COMPLETED",
   "message": "Found 20 similar historical chart windows.",
   "requestedResultLimit": 20,
   "requestedResultOffset": 0,
+  "inputPattern": {},
   "resultSet": {
     "resultCount": 20,
     "chartPreviewLimit": 4,
+    "appliedOptions": {
+      "filters": {
+        "timeframeMode": "EXACT_TIMEFRAME",
+        "symbolMode": "SAME_SYMBOL_ONLY",
+        "assetScope": "SAME_ASSET_CLASS",
+        "instrumentTypeScope": "SAME_INSTRUMENT_TYPE"
+      }
+    },
     "results": [],
     "summary": {}
   }
@@ -206,7 +266,10 @@ Failed:
 ```json
 {
   "status": "FAILED",
+  "stage": "FAILED",
   "message": "Search failed.",
+  "inputPattern": {},
+  "resultSet": null,
   "errorCode": "SEARCH_FAILED",
   "errorMessage": "..."
 }
@@ -217,9 +280,10 @@ Failed:
 Disable send until image attachment is ready.
 Disable duplicate send while request is in flight.
 After POST success, reload messages or subscribe to updates.
-Render RUNNING as loading.
-Render SUCCEEDED from contentJson.resultSet.
-Render FAILED as an error message.
+Render RUNNING as loading, but show the input pattern card first when contentJson.inputPattern exists.
+Render SUCCEEDED from contentJson.inputPattern and contentJson.resultSet.
+Render FAILED as an error message and keep inputPattern if present.
+Ignore unknown stage values and render from status/inputPattern/resultSet.
 ```
 
 ## Current Backend Status
@@ -232,16 +296,18 @@ thread soft delete
 thread/process limit enforcement
 chart_search_request creation
 ASSISTANT RUNNING message persistence
-background mock search job
+progressive search engine HTTP client job
 polling status API
 SSE stream API
-ASSISTANT update to SUCCEEDED/FAILED
+ASSISTANT update to INPUT_PATTERN_READY/SUCCEEDED/FAILED
+search engine response mapping to frontend resultSet
 ```
 
 Not implemented yet:
 
 ```text
-analysis server call
-image feature extraction
-real similarity result population
+prompt-only search
+natural-language load more
+result-reference follow-ups
+multi_scale search profile
 ```

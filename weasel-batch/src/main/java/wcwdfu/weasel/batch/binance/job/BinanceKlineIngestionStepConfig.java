@@ -167,10 +167,13 @@ public class BinanceKlineIngestionStepConfig {
                     .putInt("selectedSymbolCount", result.selectedSymbolCount());
                 contribution.getStepExecution()
                     .getExecutionContext()
-                    .putInt("generatedWindowCount", result.generatedWindowCount());
+                    .putLong("generatedWindowCount", result.generatedWindowCount());
                 contribution.getStepExecution()
                     .getExecutionContext()
-                    .putInt("affectedRowCount", result.affectedRowCount());
+                    .putLong("affectedRowCount", result.affectedRowCount());
+                contribution.getStepExecution()
+                    .getExecutionContext()
+                    .putLong("skippedWindowCount", result.skippedWindowCount());
                 return RepeatStatus.FINISHED;
             }, transactionManager)
             .build();

@@ -11,11 +11,12 @@ public class SearchEngineProperties {
     private final Duration timeout;
 
     public SearchEngineProperties(
-        @Value("${app.search-engine.base-url:http://localhost:8000}") String baseUrl,
-        @Value("${app.search-engine.timeout-seconds:60}") long timeoutSeconds
+        @Value("${app.search-engine.base-url}") String baseUrl,
+        @Value("${app.search-engine.timeout-seconds}") long timeoutSeconds
     ) {
-        this.baseUrl = baseUrl;
+        this.baseUrl = baseUrl == null ? null : baseUrl.trim();
         this.timeout = Duration.ofSeconds(timeoutSeconds);
+        validateReady();
     }
 
     public String baseUrl() {
@@ -26,7 +27,7 @@ public class SearchEngineProperties {
         return timeout;
     }
 
-    public void validateReady() {
+    private void validateReady() {
         if (baseUrl == null || baseUrl.isBlank()) {
             throw new IllegalStateException("Search engine base URL is not configured.");
         }

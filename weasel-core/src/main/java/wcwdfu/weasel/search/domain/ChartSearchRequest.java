@@ -56,6 +56,10 @@ public class ChartSearchRequest {
     private ChartSearchRequestStatus status;
 
     @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 40)
+    private ChartSearchStage stage;
+
+    @Enumerated(EnumType.STRING)
     @Column(name = "search_mode", nullable = false, length = 30)
     private ChartSearchMode searchMode;
 
@@ -111,6 +115,14 @@ public class ChartSearchRequest {
     @Column(name = "query_feature_json", columnDefinition = "jsonb")
     private Map<String, Object> queryFeatureJson;
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "input_pattern_json", columnDefinition = "jsonb")
+    private Map<String, Object> inputPatternJson;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "search_context_json", columnDefinition = "jsonb")
+    private Map<String, Object> searchContextJson;
+
     @Column(name = "error_code", length = 80)
     private String errorCode;
 
@@ -152,6 +164,7 @@ public class ChartSearchRequest {
         this.userMessage = userMessage;
         this.imageAttachment = imageAttachment;
         this.status = ChartSearchRequestStatus.PENDING;
+        this.stage = ChartSearchStage.REQUEST_ACCEPTED;
         this.searchMode = searchMode;
         this.marketScope = marketScope;
         this.assetScope = assetScope;
@@ -192,6 +205,10 @@ public class ChartSearchRequest {
 
     public ChartSearchRequestStatus getStatus() {
         return status;
+    }
+
+    public ChartSearchStage getStage() {
+        return stage;
     }
 
     public ChartSearchMode getSearchMode() {
@@ -254,6 +271,14 @@ public class ChartSearchRequest {
         return queryFeatureJson;
     }
 
+    public Map<String, Object> getInputPatternJson() {
+        return inputPatternJson;
+    }
+
+    public Map<String, Object> getSearchContextJson() {
+        return searchContextJson;
+    }
+
     public String getErrorCode() {
         return errorCode;
     }
@@ -276,6 +301,7 @@ public class ChartSearchRequest {
 
     public void markRunning() {
         this.status = ChartSearchRequestStatus.RUNNING;
+        this.stage = ChartSearchStage.ANALYZING_IMAGE;
     }
 
     public void attachAssistantMessage(ChatMessage assistantMessage) {
@@ -284,12 +310,16 @@ public class ChartSearchRequest {
 
     public void markNeedsInput(String errorCode, String errorMessage) {
         this.status = ChartSearchRequestStatus.NEEDS_INPUT;
+        if (this.inputPatternJson != null) {
+            this.stage = ChartSearchStage.INPUT_PATTERN_READY;
+        }
         this.errorCode = errorCode;
         this.errorMessage = errorMessage;
     }
 
     public void markSucceeded(ChatMessage assistantMessage) {
         this.status = ChartSearchRequestStatus.SUCCEEDED;
+        this.stage = ChartSearchStage.COMPLETED;
         this.assistantMessage = assistantMessage;
         this.completedAt = Instant.now();
         this.errorCode = null;
@@ -298,9 +328,27 @@ public class ChartSearchRequest {
 
     public void markFailed(String errorCode, String errorMessage) {
         this.status = ChartSearchRequestStatus.FAILED;
+        this.stage = ChartSearchStage.FAILED;
         this.errorCode = errorCode;
         this.errorMessage = errorMessage;
         this.completedAt = Instant.now();
+    }
+
+    public void attachInputPattern(Map<String, Object> inputPatternJson) {
+        if (inputPatternJson == null) {
+            return;
+        }
+        this.inputPatternJson = inputPatternJson;
+        if (this.status == ChartSearchRequestStatus.RUNNING) {
+            this.stage = ChartSearchStage.INPUT_PATTERN_READY;
+        }
+    }
+
+    public void attachSearchContext(Map<String, Object> searchContextJson) {
+        if (searchContextJson == null) {
+            return;
+        }
+        this.searchContextJson = searchContextJson;
     }
 
     public void attachAnalysisData(

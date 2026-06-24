@@ -15,6 +15,7 @@ MVP 검색 입력: image required, prompt/content optional
 prompt-only 검색: MVP 제외
 결과 개수: 10 | 20 | 30
 업데이트 경로: SSE 우선, polling fallback
+progressive 표시: inputPattern 먼저 표시, resultSet 나중에 추가
 결과 저장: top-N 후보별 row 생성 X
 ```
 
@@ -24,8 +25,9 @@ prompt-only 검색: MVP 제외
 ```json
 {
   "resultLimit": 20,
+  "resultOffset": 0,
   "searchPreferences": {
-    "searchProfile": "multi_scale",
+    "searchProfile": "fixed_window",
     "timeframeMode": "EXACT_TIMEFRAME",
     "symbolMode": "ANY_SYMBOL",
     "assetScope": "ANY_ASSET_CLASS",
@@ -37,12 +39,14 @@ prompt-only 검색: MVP 제외
 허용값:
 
 ```text
-searchProfile: fixed_window | multi_scale
+searchProfile: fixed_window
 timeframeMode: ANY_TIMEFRAME | EXACT_TIMEFRAME | SAME_TIME_UNIT
 symbolMode: ANY_SYMBOL | SAME_SYMBOL_ONLY
 assetScope: SAME_ASSET_CLASS | ANY_ASSET_CLASS
 instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
 ```
+
+메인서버는 확정된 검색 범위 설정을 검색엔진 요청의 `search_options.filters`에 `timeframe_mode`, `symbol_mode`, `asset_scope`, `instrument_type_scope`로 전달한다. 검색엔진 서버는 이 값을 후보군 제한 조건으로 사용해야 한다.
 
 ## 메타데이터 규칙
 ```text
@@ -88,14 +92,19 @@ chart_window_feature 초안 테이블
 pgvector 기반 fixed_window chart window feature 테이블
 fixed_window table rename V8 migration
 chart_window_feature 사전 생성 batch 초기 구현
-검색엔진 서버 request/response DTO와 `SearchEngineClient` 초기 구현
+검색엔진 서버 request/response DTO와 `SearchEngineClient` 구현
+검색엔진 서버 request application/json multipart part 통합 검증
+검색엔진 서버 progressive endpoint 연동
+  - POST /api/v1/searches/input-pattern
+  - POST /api/v1/searches/results
+chart_search_request.stage / input_pattern_json / search_context_json 저장
 검색 설정 searchProfile 파싱과 검색엔진 요청 전달
 ASSISTANT RUNNING 메시지 생성
-검색엔진 서버 호출 job
+검색엔진 서버 단계별 호출 job
 SSE stream API
 polling status API
-ASSISTANT SUCCEEDED/FAILED 업데이트
-frontend resultSet DTO 초안
+ASSISTANT INPUT_PATTERN_READY/SUCCEEDED/FAILED 업데이트
+frontend resultSet mapper
 ```
 
 주의:
@@ -105,10 +114,16 @@ frontend resultSet DTO 초안
 검색엔진 서버 최신 문서 기준의 fixed_window pgvector embedding 저장 스키마는 V7 migration에서 추가했고, V8에서 `chart_window_feature_fixed_*` 이름으로 변경한다.
 fixed_window 기준은 window_size 12/24/48/96, 캔들당 feature 4개, vector(48/96/192/384), interval partition, HNSW index다.
 신규 batch job `generate-chart-window-features`는 `chart_window_feature_fixed_*` table에 embedding과 metadata summary를 upsert한다.
+`searchProfile`은 생략 시 `fixed_window`가 기본값이며, 현재 메인서버는 `fixed_window`만 허용한다.
 multi_scale feature 저장 스키마와 batch generation은 아직 구현하지 않는다. 별도 지시 전까지 추가하지 않는다.
 로컬 PostgreSQL 18.3에는 pgvector 0.8.3이 설치되어 있고, V7 migration과 작은 범위 feature generation 검증이 완료됐다.
 검증 범위: BTCUSDT, SPOT/USD_M_FUTURES, 1h, window_size 12, 2024-01, 368 rows.
 검색엔진 서버 응답 DTO는 최신 계약의 고정 필드를 typed record로 받는다. mock 결과 생성 경로는 제거했다.
+`/api/v1/searches/input-pattern`의 `status=ok` 응답은 `input_pattern`과 `search_context`를 반드시 포함해야 한다. `/api/v1/searches/results`의 `status=ok` 응답은 `result_set`을 반드시 포함해야 한다. 누락 시 메인서버는 검색엔진 계약 위반으로 실패 처리한다.
+
+Spring은 짧은 transaction 안에서 `SearchEngineSearchRequest`, `SearchEngineResultsRequest` plain DTO를 만들고, 검색엔진 HTTP 호출은 이 DTO로 수행한다. detached `ChartSearchRequest` entity를 HTTP 경계 밖으로 넘기지 않는다.
+listingId는 Spring market catalog 포맷을 사용한다. COIN_M_FUTURES는 `binance-coinm-perp-{symbol}`이며, `binance-coin-futures-{symbol}`는 현재 Spring에서 지원하지 않는다.
+`SearchEngineClient`는 FastAPI/uvicorn 검색엔진 서버와의 multipart 호환성을 위해 `SimpleClientHttpRequestFactory`를 사용한다. `JdkClientHttpRequestFactory`로 되돌릴 때는 실제 검색엔진 서버 통합 smoke test를 먼저 통과해야 한다.
 ```
 
 주요 코드 위치:
@@ -117,26 +132,26 @@ multi_scale feature 저장 스키마와 batch generation은 아직 구현하지 
 weasel-api/src/main/java/wcwdfu/weasel/search
 weasel-core/src/main/java/wcwdfu/weasel/search
 DOCS/ko/search/chart-search-pipeline_ko.md
-DOCS/ko/search/frontend-search-response_ko.md
+DOCS/ko/search/front/frontend-search-response_ko.md
 ```
 
 ## 미구현
 ```text
-검색엔진 서버 endpoint 통합 검증
 이미지 chart region 추출
 이미지 feature 추출
 prompt intent 추출
 feature generation 운영 검증
 multi_scale feature 저장 스키마와 batch generation
 실제 유사도 검색
-실제 결과 mapper 검증
+검색엔진 서버 progressive endpoint live smoke test
 outcome 계산 기준 확정
 ```
 
 ## 다음 논의 시작점
-1. 검색엔진 서버 endpoint와 `SearchEngineClient` 통합 검증을 한다.
-2. 실패 응답과 timeout을 `FAILED` 또는 `NEEDS_INPUT`으로 매핑하는 기준을 보강한다.
-3. 실제 검색 기능이 end-to-end로 동작하는 것을 확인한다.
+1. 실제 검색 기능이 chat/SSE/polling까지 end-to-end로 동작하는 회귀 테스트를 유지한다.
+2. 검색엔진 서버 progressive endpoint를 띄운 live smoke test를 추가한다.
+3. 실패 응답과 timeout을 `FAILED` 또는 `NEEDS_INPUT`으로 매핑하는 기준을 보강한다.
+4. chart_window_feature_fixed_* batch generation을 운영 데이터 범위로 검증한다.
 
 ## 설계 메모
 ```text

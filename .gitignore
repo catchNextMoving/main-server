@@ -41,3 +41,6 @@ out/
 
 # Local uploaded chat attachments
 /storage/
+
+# Only for tests
+testsrc

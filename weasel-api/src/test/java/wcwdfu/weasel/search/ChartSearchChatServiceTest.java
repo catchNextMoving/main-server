@@ -1,6 +1,7 @@
 package wcwdfu.weasel.search;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -17,6 +18,7 @@ import wcwdfu.weasel.chat.domain.ChatMessage;
 import wcwdfu.weasel.chat.domain.ChatMessageRole;
 import wcwdfu.weasel.chat.domain.ChatThread;
 import wcwdfu.weasel.chat.infra.ChatMessageRepository;
+import wcwdfu.weasel.chat.service.ChatApiException;
 import wcwdfu.weasel.search.domain.ChartSearchAssetScope;
 import wcwdfu.weasel.search.domain.ChartSearchRequest;
 import wcwdfu.weasel.search.infra.ChartSearchRequestRepository;
@@ -45,17 +47,7 @@ class ChartSearchChatServiceTest {
         ChatThread thread = thread(user);
         ChatMessage userMessage = message(thread, user);
         ChatAttachment attachment = attachment(userMessage);
-        when(searchRequestRepository.saveAndFlush(any(ChartSearchRequest.class))).thenAnswer(invocation -> {
-            ChartSearchRequest request = invocation.getArgument(0);
-            ReflectionTestUtils.setField(request, "id", 100L);
-            return request;
-        });
-        when(messageRepository.saveAndFlush(any(ChatMessage.class))).thenAnswer(invocation -> {
-            ChatMessage assistantMessage = invocation.getArgument(0);
-            ReflectionTestUtils.setField(assistantMessage, "id", 200L);
-            ReflectionTestUtils.setField(assistantMessage, "createdAt", Instant.parse("2026-06-13T00:00:00Z"));
-            return assistantMessage;
-        });
+        stubSearchPersistence(100L, 200L);
 
         service.createAssistantMessageIfSearch(
             user,
@@ -72,11 +64,18 @@ class ChartSearchChatServiceTest {
         assertThat(request.getAssetScope()).isEqualTo(ChartSearchAssetScope.ANY_ASSET_CLASS);
         assertThat(request.getSearchSettingsJson()).containsEntry("assetScope", "ANY_ASSET_CLASS");
         assertThat(request.getSearchSettingsJson()).containsEntry("searchProfile", "fixed_window");
+        ArgumentCaptor<ChatMessage> messageCaptor = ArgumentCaptor.forClass(ChatMessage.class);
+        verify(messageRepository).saveAndFlush(messageCaptor.capture());
+        assertThat(messageCaptor.getValue().getContentJson())
+            .containsEntry("status", "RUNNING")
+            .containsEntry("stage", "ANALYZING_IMAGE")
+            .containsEntry("inputPattern", null)
+            .containsEntry("resultSet", null);
         verify(jobLauncher).launch(100L);
     }
 
     @Test
-    void searchSettingsAcceptsMultiScaleSearchProfile() {
+    void searchSettingsAcceptsFixedWindowSearchProfile() {
         ChartSearchChatService service = new ChartSearchChatService(
             searchRequestRepository,
             messageRepository,
@@ -87,31 +86,67 @@ class ChartSearchChatServiceTest {
         ChatThread thread = thread(user);
         ChatMessage userMessage = message(thread, user);
         ChatAttachment attachment = attachment(userMessage);
-        when(searchRequestRepository.saveAndFlush(any(ChartSearchRequest.class))).thenAnswer(invocation -> {
-            ChartSearchRequest request = invocation.getArgument(0);
-            ReflectionTestUtils.setField(request, "id", 101L);
-            return request;
-        });
-        when(messageRepository.saveAndFlush(any(ChatMessage.class))).thenAnswer(invocation -> {
-            ChatMessage assistantMessage = invocation.getArgument(0);
-            ReflectionTestUtils.setField(assistantMessage, "id", 201L);
-            ReflectionTestUtils.setField(assistantMessage, "createdAt", Instant.parse("2026-06-13T00:00:00Z"));
-            return assistantMessage;
-        });
+        stubSearchPersistence(101L, 201L);
 
         service.createAssistantMessageIfSearch(
             user,
             thread,
             userMessage,
             "",
-            Map.of("searchPreferences", Map.of("searchProfile", "multi_scale")),
+            Map.of("searchPreferences", Map.of("searchProfile", "fixed_window")),
             List.of(attachment)
         );
 
         ArgumentCaptor<ChartSearchRequest> captor = ArgumentCaptor.forClass(ChartSearchRequest.class);
         verify(searchRequestRepository).saveAndFlush(captor.capture());
-        assertThat(captor.getValue().getSearchSettingsJson()).containsEntry("searchProfile", "multi_scale");
+        assertThat(captor.getValue().getSearchSettingsJson()).containsEntry("searchProfile", "fixed_window");
         verify(jobLauncher).launch(101L);
+    }
+
+    @Test
+    void searchSettingsRejectsUnsupportedSearchProfile() {
+        ChartSearchChatService service = new ChartSearchChatService(
+            searchRequestRepository,
+            messageRepository,
+            jobLauncher,
+            streamService
+        );
+        UserAccount user = user();
+        ChatThread thread = thread(user);
+        ChatMessage userMessage = message(thread, user);
+        ChatAttachment attachment = attachment(userMessage);
+        stubSearchPersistence(102L, 202L);
+
+        assertThatThrownBy(() -> service.createAssistantMessageIfSearch(
+            user,
+            thread,
+            userMessage,
+            "",
+            Map.of("searchPreferences", Map.of("searchProfile", "multi_scale")),
+            List.of(attachment)
+        ))
+            .isInstanceOf(ChatApiException.class)
+            .hasMessage("Unsupported searchProfile. Supported values: fixed_window.")
+            .satisfies(exception -> {
+                ChatApiException apiException = (ChatApiException) exception;
+                assertThat(apiException.getCode()).isEqualTo("CHAT_SEARCH_INVALID_PREFERENCE");
+                assertThat(apiException.getDetails()).containsEntry("field", "searchProfile");
+                assertThat(apiException.getDetails()).containsEntry("value", "multi_scale");
+            });
+    }
+
+    private void stubSearchPersistence(long requestId, long assistantMessageId) {
+        when(searchRequestRepository.saveAndFlush(any(ChartSearchRequest.class))).thenAnswer(invocation -> {
+            ChartSearchRequest request = invocation.getArgument(0);
+            ReflectionTestUtils.setField(request, "id", requestId);
+            return request;
+        });
+        when(messageRepository.saveAndFlush(any(ChatMessage.class))).thenAnswer(invocation -> {
+            ChatMessage assistantMessage = invocation.getArgument(0);
+            ReflectionTestUtils.setField(assistantMessage, "id", assistantMessageId);
+            ReflectionTestUtils.setField(assistantMessage, "createdAt", Instant.parse("2026-06-13T00:00:00Z"));
+            return assistantMessage;
+        });
     }
 
     private UserAccount user() {

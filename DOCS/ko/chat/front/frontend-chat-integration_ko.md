@@ -22,7 +22,7 @@ Content-Type: multipart/form-data
 ```text
 title       optional string
 content     optional string
-contentJson required application/json part for search
+contentJson optional application/json part for search
 images      required file[] for search
 ```
 
@@ -36,17 +36,20 @@ Content-Type: multipart/form-data
 
 ```text
 content     optional string
-contentJson required application/json part for search
+contentJson optional application/json part for search
 images      required file[] for search
 ```
 
 검색 요청은 이미지가 필수다. `content`는 optional이다.
+응답은 `ChatMessageResponse`다. `USER` 메시지에는 thread 안에서 1부터 시작하는 사용자 요청 순번인 `userTurnIndex`가 포함된다.
 
 ## 검색 contentJson
 ```json
 {
   "resultLimit": 20,
+  "resultOffset": 0,
   "searchPreferences": {
+    "searchProfile": "fixed_window",
     "timeframeMode": "EXACT_TIMEFRAME",
     "symbolMode": "ANY_SYMBOL",
     "assetScope": "ANY_ASSET_CLASS",
@@ -59,6 +62,8 @@ images      required file[] for search
 
 ```text
 resultLimit: 10 | 20 | 30
+resultOffset: 0 이상
+searchProfile: fixed_window
 timeframeMode: ANY_TIMEFRAME | EXACT_TIMEFRAME | SAME_TIME_UNIT
 symbolMode: ANY_SYMBOL | SAME_SYMBOL_ONLY
 assetScope: SAME_ASSET_CLASS | ANY_ASSET_CLASS
@@ -66,6 +71,19 @@ instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
 ```
 
 `resultLimit: null`은 보내지 않는다. 기본값은 `20`을 보낸다.
+
+검색 프로필은 현재 MVP에서 `fixed_window`만 지원한다. 프론트가 `searchProfile`을 보내는 경우 `fixed_window`만 허용된다.
+`searchProfile`을 생략하면 Spring API가 `fixed_window`를 기본값으로 저장한다.
+Spring API는 이 설정을 검색 요청에 저장하고, 검색엔진 요청의 `search_options.filters`에도 아래처럼 전달한다.
+
+```text
+timeframeMode -> timeframe_mode
+symbolMode -> symbol_mode
+assetScope -> asset_scope
+instrumentTypeScope -> instrument_type_scope
+```
+
+검색엔진 서버는 이 값을 UI 표시용 메타데이터가 아니라 후보군 제한 조건으로 사용해야 한다. 예를 들어 `symbolMode: SAME_SYMBOL_ONLY`는 query 차트 symbol을 식별한 뒤 같은 symbol만 검색한다는 의미다.
 
 ## thread 목록 조회
 ```text
@@ -135,6 +153,22 @@ GET /api/v1/chat/threads/{threadId}/messages?limit=50
 ```
 
 메시지는 시간 오름차순으로 반환된다. 이미지는 `attachments[].contentUrl`을 사용한다.
+`messages[].userTurnIndex`는 thread 안의 `USER` 메시지 기준 1부터 시작하는 사용자 요청 순번이다. `ASSISTANT` 메시지는 `null`이다.
+
+예시:
+
+```json
+{
+  "id": 101,
+  "threadId": 10,
+  "role": "USER",
+  "userTurnIndex": 18,
+  "content": "비슷한 구간 찾아줘",
+  "contentJson": {},
+  "attachments": [],
+  "createdAt": 1770000000
+}
+```
 
 ## 검색 이벤트 구독
 ```text
@@ -157,6 +191,7 @@ chart-search
   "userMessageId": 101,
   "assistantMessageId": 102,
   "status": "SUCCEEDED",
+  "stage": "COMPLETED",
   "assistantContentJson": {},
   "completedAt": 1770000012
 }
@@ -177,9 +212,25 @@ SSE 재연결 실패 또는 새로고침 이후 상태 복구용 fallback으로 
 ```json
 {
   "status": "RUNNING",
+  "stage": "ANALYZING_IMAGE",
   "message": "Searching similar historical chart windows.",
   "requestedResultLimit": 20,
   "requestedResultOffset": 0,
+  "inputPattern": null,
+  "resultSet": null
+}
+```
+
+입력 패턴 준비 완료:
+
+```json
+{
+  "status": "RUNNING",
+  "stage": "INPUT_PATTERN_READY",
+  "message": "Input chart pattern is ready. Searching similar historical chart windows.",
+  "requestedResultLimit": 20,
+  "requestedResultOffset": 0,
+  "inputPattern": {},
   "resultSet": null
 }
 ```
@@ -189,15 +240,49 @@ SSE 재연결 실패 또는 새로고침 이후 상태 복구용 fallback으로 
 ```json
 {
   "status": "SUCCEEDED",
+  "stage": "COMPLETED",
   "message": "Found 20 similar historical chart windows.",
   "requestedResultLimit": 20,
   "requestedResultOffset": 0,
+  "inputPattern": {},
   "resultSet": {
+    "status": "ok",
+    "searchProfile": "fixed_window",
+    "querySource": "image_extracted",
     "resultCount": 20,
     "chartPreviewLimit": 4,
+    "warnings": [],
+    "missingFields": [],
+    "query": {},
+    "appliedOptions": {
+      "filters": {
+        "timeframeMode": "EXACT_TIMEFRAME",
+        "symbolMode": "SAME_SYMBOL_ONLY",
+        "assetScope": "SAME_ASSET_CLASS",
+        "instrumentTypeScope": "SAME_INSTRUMENT_TYPE"
+      }
+    },
     "results": [],
     "summary": {}
   }
+}
+```
+
+검색 결과가 0건이어도 백엔드는 `SUCCEEDED`로 응답할 수 있다. 이 경우 `resultSet.resultCount == 0`이고 메시지는 `No similar historical chart windows were found.` 형태다.
+
+추가 입력 필요:
+
+```json
+{
+  "status": "NEEDS_INPUT",
+  "stage": "INPUT_PATTERN_READY",
+  "message": "Search needs additional chart metadata.",
+  "requestedResultLimit": 20,
+  "requestedResultOffset": 0,
+  "inputPattern": {},
+  "resultSet": null,
+  "errorCode": "SEARCH_NEEDS_INPUT",
+  "errorMessage": "Missing chart metadata: symbol, interval"
 }
 ```
 
@@ -206,7 +291,10 @@ SSE 재연결 실패 또는 새로고침 이후 상태 복구용 fallback으로 
 ```json
 {
   "status": "FAILED",
+  "stage": "FAILED",
   "message": "Search failed.",
+  "inputPattern": {},
+  "resultSet": null,
   "errorCode": "SEARCH_FAILED",
   "errorMessage": "..."
 }
@@ -217,9 +305,11 @@ SSE 재연결 실패 또는 새로고침 이후 상태 복구용 fallback으로 
 이미지 첨부 완료 후 전송 가능
 요청 중 중복 전송 방지
 POST 성공 후 메시지 재조회 또는 업데이트 구독
-RUNNING은 로딩으로 렌더링
-SUCCEEDED는 contentJson.resultSet 렌더링
-FAILED는 실패 메시지 렌더링
+RUNNING은 로딩으로 렌더링하되 inputPattern이 있으면 입력 패턴 카드를 먼저 표시
+SUCCEEDED는 contentJson.inputPattern과 contentJson.resultSet 렌더링. 차트 이동은 result.chartTarget.listingId/timeframe/startTime/endTime 사용
+NEEDS_INPUT은 inputPattern이 있으면 유지하고 보완 요청 메시지 렌더링
+FAILED는 inputPattern이 있으면 유지하고 실패 메시지 렌더링
+알 수 없는 stage는 무시하고 status/inputPattern/resultSet 기준으로 렌더링
 ```
 
 ## 현재 백엔드 상태
@@ -232,16 +322,14 @@ thread soft delete
 thread/process 제한
 chart_search_request 생성
 ASSISTANT RUNNING 메시지 저장
-백그라운드 mock 검색 job
+백그라운드 검색엔진 progressive 호출 job
 polling 상태 조회 API
 SSE stream API
-ASSISTANT를 SUCCEEDED/FAILED로 업데이트
+ASSISTANT를 INPUT_PATTERN_READY/SUCCEEDED/NEEDS_INPUT/FAILED로 업데이트
 ```
 
 미구현:
 
 ```text
-분석 서버 호출
-이미지 feature 추출
-실제 유사도 결과 채우기
+검색엔진 서버 장애/타임아웃 상세 매핑
 ```

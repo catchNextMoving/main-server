@@ -1,12 +1,11 @@
 package wcwdfu.weasel.search.service;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import wcwdfu.weasel.chat.domain.ChatAttachment;
@@ -22,16 +21,12 @@ import wcwdfu.weasel.search.domain.ChartSearchResultSet;
 import wcwdfu.weasel.search.infra.ChartSearchRequestRepository;
 import wcwdfu.weasel.search.infra.ChartSearchResultSetRepository;
 import wcwdfu.weasel.search.infra.SearchEngineClient;
+import wcwdfu.weasel.search.infra.SearchEngineResultsRequest;
+import wcwdfu.weasel.search.infra.SearchEngineSearchRequest;
 import wcwdfu.weasel.search.infra.SearchEngineSearchResponse;
 
 @Service
 public class ChartSearchJobService {
-
-    private static final int CHART_PREVIEW_LIMIT = 4;
-    private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
-    };
-    private static final TypeReference<Object> OBJECT_TYPE = new TypeReference<>() {
-    };
 
     private final ChartSearchRequestRepository searchRequestRepository;
     private final ChartSearchResultSetRepository resultSetRepository;
@@ -39,7 +34,7 @@ public class ChartSearchJobService {
     private final ChartSearchStreamService streamService;
     private final ChatAttachmentStorage attachmentStorage;
     private final SearchEngineClient searchEngineClient;
-    private final ObjectMapper objectMapper;
+    private final TransactionTemplate transactionTemplate;
 
     public ChartSearchJobService(
         ChartSearchRequestRepository searchRequestRepository,
@@ -48,7 +43,7 @@ public class ChartSearchJobService {
         ChartSearchStreamService streamService,
         ChatAttachmentStorage attachmentStorage,
         SearchEngineClient searchEngineClient,
-        ObjectMapper objectMapper
+        PlatformTransactionManager transactionManager
     ) {
         this.searchRequestRepository = searchRequestRepository;
         this.resultSetRepository = resultSetRepository;
@@ -56,47 +51,166 @@ public class ChartSearchJobService {
         this.streamService = streamService;
         this.attachmentStorage = attachmentStorage;
         this.searchEngineClient = searchEngineClient;
-        this.objectMapper = objectMapper;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
-    @Transactional
     public void completeWithSearchEngine(Long searchRequestId) {
-        ChartSearchRequest request = searchRequestRepository.findById(searchRequestId)
-            .orElseThrow(() -> new IllegalArgumentException("Search request was not found."));
-        if (request.getStatus() != ChartSearchRequestStatus.RUNNING) {
+        JobInput input = loadJobInput(searchRequestId);
+        if (input == null) {
             return;
         }
 
-        SearchEngineSearchResponse response = searchEngineClient.search(request, imageContent(request));
-        if (response == null) {
-            throw new IllegalStateException("Search engine response was empty.");
+        SearchEngineSearchResponse inputPatternResponse =
+            searchEngineClient.inputPattern(input.request(), input.imageFilename(), input.imageContent());
+        if (inputPatternResponse == null) {
+            throw new IllegalStateException("Search engine input pattern response was empty.");
         }
-        if ("needs_clarification".equals(response.status())) {
-            completeWithNeedsInput(request, response);
+        if ("needs_clarification".equals(inputPatternResponse.status())) {
+            completeWithNeedsInput(searchRequestId, inputPatternResponse);
             return;
         }
-        if (!"ok".equals(response.status())) {
-            throw new IllegalStateException("Search engine returned status: " + response.status());
+        if (!"ok".equals(inputPatternResponse.status())) {
+            completeWithFailedResponse(searchRequestId, inputPatternResponse);
+            return;
+        }
+        requireProgressivePayload(
+            inputPatternResponse,
+            "input_pattern",
+            ChartSearchResultPayloadMapper.inputPattern(inputPatternResponse)
+        );
+        requireProgressivePayload(
+            inputPatternResponse,
+            "search_context",
+            ChartSearchResultPayloadMapper.searchContext(inputPatternResponse)
+        );
+
+        SearchEngineResultsRequest resultsRequest = saveInputPattern(searchRequestId, inputPatternResponse);
+        if (resultsRequest == null) {
+            return;
         }
 
-        int resultCount = response.results() == null ? 0 : response.results().size();
-        Map<String, Object> summary = summary(response, resultCount);
-        Map<String, Object> resultSetJson = resultSet(response, resultCount, summary);
+        SearchEngineSearchResponse resultsResponse = searchEngineClient.results(resultsRequest);
+        if (resultsResponse == null) {
+            throw new IllegalStateException("Search engine results response was empty.");
+        }
+        if ("needs_clarification".equals(resultsResponse.status())) {
+            completeWithNeedsInput(searchRequestId, resultsResponse);
+            return;
+        }
+        if (!"ok".equals(resultsResponse.status()) && !"not_found".equals(resultsResponse.status())) {
+            completeWithFailedResponse(searchRequestId, resultsResponse);
+            return;
+        }
+        requireProgressivePayload(resultsResponse, "result_set", resultsResponse.resultSet());
 
-        resultSetRepository.findBySearchRequestId(request.getId())
-            .ifPresentOrElse(
-                resultSet -> resultSet.replaceResults(resultCount, summary, resultSetJson),
-                () -> resultSetRepository.save(new ChartSearchResultSet(request, resultCount, summary, resultSetJson))
+        completeWithResults(searchRequestId, resultsResponse);
+    }
+
+    private void requireProgressivePayload(
+        SearchEngineSearchResponse response,
+        String fieldName,
+        Map<String, Object> payload
+    ) {
+        if (payload == null || payload.isEmpty()) {
+            throw new IllegalStateException(
+                "Search engine response for request %s is missing %s."
+                    .formatted(response.requestId(), fieldName)
             );
+        }
+    }
 
-        request.attachAnalysisData(null, null, queryFeature(response));
-        String message = "Found " + resultCount + " similar historical chart windows.";
-        Map<String, Object> assistantContentJson = ChartSearchAssistantContent.succeeded(request, message, resultSetJson);
-        ChatMessage assistantMessage = request.getAssistantMessage();
-        assistantMessage.replaceContent(message, assistantContentJson);
-        request.markSucceeded(assistantMessage);
-        updateThreadPreview(request.getThread(), message, assistantMessage.getCreatedAt());
-        publishAfterCommit(request, assistantMessage, assistantContentJson);
+    private JobInput loadJobInput(Long searchRequestId) {
+        return transactionTemplate.execute(status -> {
+            ChartSearchRequest request = searchRequestRepository.findById(searchRequestId)
+                .orElseThrow(() -> new IllegalArgumentException("Search request was not found."));
+            if (request.getStatus() != ChartSearchRequestStatus.RUNNING) {
+                return null;
+            }
+            return new JobInput(
+                SearchEngineSearchRequest.from(request),
+                filename(request),
+                imageContent(request)
+            );
+        });
+    }
+
+    private SearchEngineResultsRequest saveInputPattern(Long searchRequestId, SearchEngineSearchResponse response) {
+        return transactionTemplate.execute(status -> {
+            ChartSearchRequest request = searchRequestRepository.findById(searchRequestId)
+                .orElseThrow(() -> new IllegalArgumentException("Search request was not found."));
+            if (request.getStatus() != ChartSearchRequestStatus.RUNNING) {
+                return null;
+            }
+            request.attachInputPattern(ChartSearchResultPayloadMapper.inputPattern(response));
+            request.attachSearchContext(ChartSearchResultPayloadMapper.searchContext(response));
+
+            String message = "Input chart pattern is ready. Searching similar historical chart windows.";
+            ChatMessage assistantMessage = request.getAssistantMessage();
+            Map<String, Object> assistantContentJson = ChartSearchAssistantContent.running(request, message);
+            assistantMessage.replaceContent(message, assistantContentJson);
+            updateThreadPreview(request.getThread(), message, assistantMessage.getCreatedAt());
+            publishAfterCommit(request, assistantMessage, assistantContentJson);
+            return SearchEngineResultsRequest.from(request);
+        });
+    }
+
+    private void completeWithResults(Long searchRequestId, SearchEngineSearchResponse response) {
+        transactionTemplate.executeWithoutResult(status -> {
+            ChartSearchRequest request = searchRequestRepository.findById(searchRequestId)
+                .orElseThrow(() -> new IllegalArgumentException("Search request was not found."));
+            if (request.getStatus() != ChartSearchRequestStatus.RUNNING) {
+                return;
+            }
+            request.attachInputPattern(ChartSearchResultPayloadMapper.inputPattern(response));
+            request.attachSearchContext(ChartSearchResultPayloadMapper.searchContext(response));
+
+            int resultCount = ChartSearchResultPayloadMapper.resultCount(response);
+            Map<String, Object> summary = ChartSearchResultPayloadMapper.summary(response, resultCount);
+            Map<String, Object> resultSetJson = ChartSearchResultPayloadMapper.resultSet(response, resultCount, summary);
+
+            resultSetRepository.findBySearchRequestId(request.getId())
+                .ifPresentOrElse(
+                    resultSet -> resultSet.replaceResults(resultCount, summary, resultSetJson),
+                    () -> resultSetRepository.save(new ChartSearchResultSet(request, resultCount, summary, resultSetJson))
+                );
+
+            request.attachAnalysisData(null, null, ChartSearchResultPayloadMapper.queryFeature(response));
+            String message = resultCount == 0
+                ? "No similar historical chart windows were found."
+                : "Found " + resultCount + " similar historical chart windows.";
+            ChatMessage assistantMessage = request.getAssistantMessage();
+            request.markSucceeded(assistantMessage);
+            Map<String, Object> assistantContentJson =
+                ChartSearchAssistantContent.succeeded(request, message, resultSetJson);
+            assistantMessage.replaceContent(message, assistantContentJson);
+            updateThreadPreview(request.getThread(), message, assistantMessage.getCreatedAt());
+            publishAfterCommit(request, assistantMessage, assistantContentJson);
+        });
+    }
+
+    private void completeWithFailedResponse(Long searchRequestId, SearchEngineSearchResponse response) {
+        transactionTemplate.executeWithoutResult(status -> {
+            ChartSearchRequest request = searchRequestRepository.findById(searchRequestId)
+                .orElseThrow(() -> new IllegalArgumentException("Search request was not found."));
+            request.attachInputPattern(ChartSearchResultPayloadMapper.inputPattern(response));
+            request.attachSearchContext(ChartSearchResultPayloadMapper.searchContext(response));
+
+            String responseStatus = response.status() == null ? "unknown" : response.status();
+            String errorCode = "SEARCH_ENGINE_" + responseStatus.toUpperCase(java.util.Locale.ROOT);
+            String errorMessage = "Search engine returned status: " + responseStatus;
+            ChatMessage assistantMessage = request.getAssistantMessage();
+            String message = "Search failed.";
+            request.markFailed(errorCode, errorMessage);
+            Map<String, Object> assistantContentJson = ChartSearchAssistantContent.failed(
+                request,
+                message,
+                errorCode,
+                errorMessage
+            );
+            assistantMessage.replaceContent(message, assistantContentJson);
+            updateThreadPreview(request.getThread(), message, assistantMessage.getCreatedAt());
+            publishAfterCommit(request, assistantMessage, assistantContentJson);
+        });
     }
 
     private StoredChatAttachmentContent imageContent(ChartSearchRequest request) {
@@ -109,20 +223,35 @@ public class ChartSearchJobService {
         );
     }
 
-    private void completeWithNeedsInput(ChartSearchRequest request, SearchEngineSearchResponse response) {
-        String errorCode = "SEARCH_NEEDS_INPUT";
-        String errorMessage = "Search needs additional chart metadata.";
-        Map<String, Object> assistantContentJson = ChartSearchAssistantContent.needsInput(
-            request,
-            errorMessage,
-            errorCode,
-            missingFieldsMessage(response)
-        );
-        ChatMessage assistantMessage = request.getAssistantMessage();
-        assistantMessage.replaceContent(errorMessage, assistantContentJson);
-        request.markNeedsInput(errorCode, missingFieldsMessage(response));
-        updateThreadPreview(request.getThread(), errorMessage, assistantMessage.getCreatedAt());
-        publishAfterCommit(request, assistantMessage, assistantContentJson);
+    private String filename(ChartSearchRequest request) {
+        String originalFilename = request.getImageAttachment().getOriginalFilename();
+        if (originalFilename != null && !originalFilename.isBlank()) {
+            return originalFilename;
+        }
+        return "chart-search-%d.jpg".formatted(request.getId());
+    }
+
+    private void completeWithNeedsInput(Long searchRequestId, SearchEngineSearchResponse response) {
+        transactionTemplate.executeWithoutResult(status -> {
+            ChartSearchRequest request = searchRequestRepository.findById(searchRequestId)
+                .orElseThrow(() -> new IllegalArgumentException("Search request was not found."));
+            request.attachInputPattern(ChartSearchResultPayloadMapper.inputPattern(response));
+            request.attachSearchContext(ChartSearchResultPayloadMapper.searchContext(response));
+
+            String errorCode = "SEARCH_NEEDS_INPUT";
+            String errorMessage = "Search needs additional chart metadata.";
+            request.markNeedsInput(errorCode, missingFieldsMessage(response));
+            Map<String, Object> assistantContentJson = ChartSearchAssistantContent.needsInput(
+                request,
+                errorMessage,
+                errorCode,
+                missingFieldsMessage(response)
+            );
+            ChatMessage assistantMessage = request.getAssistantMessage();
+            assistantMessage.replaceContent(errorMessage, assistantContentJson);
+            updateThreadPreview(request.getThread(), errorMessage, assistantMessage.getCreatedAt());
+            publishAfterCommit(request, assistantMessage, assistantContentJson);
+        });
     }
 
     private String missingFieldsMessage(SearchEngineSearchResponse response) {
@@ -132,74 +261,12 @@ public class ChartSearchJobService {
         return "Missing chart metadata: " + String.join(", ", response.missingFields());
     }
 
-    private Map<String, Object> summary(SearchEngineSearchResponse response, int resultCount) {
-        Map<String, Object> summary = new LinkedHashMap<>();
-        summary.put("status", response.status());
-        summary.put("requestId", response.requestId());
-        summary.put("searchProfile", response.searchProfile());
-        summary.put("querySource", response.querySource());
-        summary.put("resultCount", resultCount);
-        summary.put("topScore", topScore(response));
-        summary.put("searchOptions", toMap(response.searchOptions()));
-        summary.put("warnings", toJsonValue(response.warnings()));
-        summary.put("missingFields", toJsonValue(response.missingFields()));
-        return summary;
-    }
-
-    private Map<String, Object> resultSet(
-        SearchEngineSearchResponse response,
-        int resultCount,
-        Map<String, Object> summary
-    ) {
-        Map<String, Object> resultSet = new LinkedHashMap<>();
-        resultSet.put("searchProfile", response.searchProfile());
-        resultSet.put("resultCount", resultCount);
-        resultSet.put("chartPreviewLimit", CHART_PREVIEW_LIMIT);
-        resultSet.put("query", toMap(response.query()));
-        resultSet.put("searchOptions", toMap(response.searchOptions()));
-        resultSet.put("warnings", toJsonValue(response.warnings()));
-        resultSet.put("missingFields", toJsonValue(response.missingFields()));
-        resultSet.put("results", toJsonValue(response.results()));
-        resultSet.put("summary", summary);
-        return resultSet;
-    }
-
-    private Map<String, Object> queryFeature(SearchEngineSearchResponse response) {
-        Map<String, Object> queryFeature = new LinkedHashMap<>();
-        queryFeature.put("querySource", response.querySource());
-        queryFeature.put("query", toMap(response.query()));
-        queryFeature.put("searchOptions", toMap(response.searchOptions()));
-        queryFeature.put("warnings", toJsonValue(response.warnings()));
-        queryFeature.put("missingFields", toJsonValue(response.missingFields()));
-        return queryFeature;
-    }
-
-    private Double topScore(SearchEngineSearchResponse response) {
-        if (response.results() == null || response.results().isEmpty()) {
-            return null;
-        }
-        return response.results().get(0).score();
-    }
-
-    private Map<String, Object> toMap(Object value) {
-        if (value == null) {
-            return Map.of();
-        }
-        return objectMapper.convertValue(value, MAP_TYPE);
-    }
-
-    private Object toJsonValue(Object value) {
-        if (value == null) {
-            return null;
-        }
-        return objectMapper.convertValue(value, OBJECT_TYPE);
-    }
-
     @Transactional
     public void fail(Long searchRequestId, String errorCode, String errorMessage) {
         searchRequestRepository.findById(searchRequestId).ifPresent(request -> {
             ChatMessage assistantMessage = request.getAssistantMessage();
             String message = "Search failed.";
+            request.markFailed(errorCode, errorMessage);
             Map<String, Object> assistantContentJson = ChartSearchAssistantContent.failed(
                 request,
                 message,
@@ -207,7 +274,6 @@ public class ChartSearchJobService {
                 errorMessage
             );
             assistantMessage.replaceContent(message, assistantContentJson);
-            request.markFailed(errorCode, errorMessage);
             updateThreadPreview(request.getThread(), message, assistantMessage.getCreatedAt());
             publishAfterCommit(request, assistantMessage, assistantContentJson);
         });
@@ -229,6 +295,7 @@ public class ChartSearchJobService {
             request.getUserMessage().getId(),
             assistantMessage.getId(),
             request.getStatus().name(),
+            request.getStage().name(),
             assistantContentJson,
             request.getCompletedAt() == null ? null : request.getCompletedAt().getEpochSecond()
         );
@@ -247,6 +314,13 @@ public class ChartSearchJobService {
                 publish.run();
             }
         });
+    }
+
+    private record JobInput(
+        SearchEngineSearchRequest request,
+        String imageFilename,
+        StoredChatAttachmentContent imageContent
+    ) {
     }
 
 }
