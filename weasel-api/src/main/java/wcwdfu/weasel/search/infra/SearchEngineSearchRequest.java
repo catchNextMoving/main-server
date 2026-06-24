@@ -32,7 +32,6 @@ public record SearchEngineSearchRequest(
 
     private static final String DEFAULT_SEARCH_PROFILE = "fixed_window";
     private static final String DEFAULT_DISTANCE_METRIC = "l2";
-    private static final int DEFAULT_WINDOW_SIZE = 48;
 
     public static SearchEngineSearchRequest from(ChartSearchRequest request) {
         Map<String, Object> settings = settings(request);
@@ -52,7 +51,7 @@ public record SearchEngineSearchRequest(
     private static SearchOptions searchOptions(ChartSearchRequest request, Map<String, Object> settings) {
         return new SearchOptions(
             stringValue(settings, DEFAULT_SEARCH_PROFILE, "search_options", "searchProfile", "search_profile"),
-            intValue(settings, DEFAULT_WINDOW_SIZE, "search_options", "windowSize", "window_size"),
+            optionalIntValue(settings, "search_options", "windowSize", "window_size"),
             stringValue(settings, DEFAULT_DISTANCE_METRIC, "search_options", "distanceMetric", "distance_metric"),
             intValue(settings, request.getResultLimit(), "search_options", "topK", "top_k"),
             filters(request, settings),
@@ -166,6 +165,14 @@ public record SearchEngineSearchRequest(
         return defaultValue;
     }
 
+    private static Integer optionalIntValue(Map<String, Object> values, String... keys) {
+        Object value = nestedValue(values, keys);
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        return null;
+    }
+
     private static Object nestedValue(Map<String, Object> values, String... keys) {
         if (keys.length == 0) {
             return null;
@@ -245,6 +252,7 @@ public record SearchEngineSearchRequest(
     ) {
     }
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record SearchOptions(
         @JsonProperty("search_profile")
         String searchProfile,

@@ -209,7 +209,6 @@ image part:
   "date_range": null,
   "search_options": {
     "search_profile": "fixed_window",
-    "window_size": 48,
     "distance_metric": "l2",
     "top_k": 20,
     "filters": {
@@ -250,6 +249,8 @@ date_range       known query date range or null
 search_options   search profile, filters, ranking weights
 ```
 
+`search_options.window_size`는 프론트/사용자가 명시한 경우에만 전달한다. 메인서버가 임의 기본값을 채워 보내면 검색엔진 서버의 `needs_clarification` 판단을 우회할 수 있으므로, 생략된 값은 검색엔진 서버가 검증 단계에서 직접 처리한다.
+
 ### Search Scope Filters
 프론트의 검색 환경설정은 메인서버 DB에 저장될 뿐 아니라 검색엔진 서버 요청에도 반드시 전달한다. 검색엔진 서버는 아래 필드를 후보군 제한 조건으로 사용해야 한다.
 
@@ -283,6 +284,8 @@ search_options.filters.instrument_type_scope
   "top_k": 20
 }
 ```
+
+`window_size`는 optional이다. 현재 프론트 계약에는 별도 `window_size` 입력이 없으므로 메인서버 요청에서 기본적으로 생략된다.
 
 허용값:
 

@@ -52,6 +52,7 @@ instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
 ```text
 MVP에서는 이미지 또는 사용자 설정에서 symbol/interval/date_range를 확보해야 한다.
 누락 시 검색엔진 서버는 needs_clarification과 missingFields를 반환한다.
+메인서버는 `search_options.window_size`를 임의 기본값으로 채워 보내지 않는다. 프론트/사용자가 명시하지 않은 window_size는 검색엔진 서버의 메타데이터 검증을 우회하지 않도록 생략한다.
 DB 원본 OHLCV 조회가 실패할 때만 image_extracted fallback을 사용할 수 있다.
 ```
 

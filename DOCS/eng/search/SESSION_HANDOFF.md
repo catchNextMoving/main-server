@@ -51,8 +51,10 @@ Spring forwards the effective scope preferences to the search engine under `sear
 
 ## Metadata Rules
 ```text
-symbol/date range/timeframe are not required by default.
-Search must be possible from chart-shape features alone.
+For the MVP, symbol/interval/date_range must be available from the image or user-provided metadata.
+When required metadata is missing, the search engine returns needs_clarification with missingFields.
+Spring does not fill search_options.window_size with an arbitrary default. If the frontend/user did not explicitly provide window_size, Spring omits it so the search engine metadata validation is not bypassed.
+Use image_extracted fallback only when DB-source OHLCV lookup fails.
 ```
 
 Ask for clarification only when selected settings require missing metadata:

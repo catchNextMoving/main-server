@@ -81,6 +81,19 @@ class SearchEngineSearchRequestTest {
         assertThat(filters.path("instrument_type_scope").asText()).isEqualTo("SAME_INSTRUMENT_TYPE");
     }
 
+    @Test
+    void omitsWindowSizeWhenItWasNotExplicitlyProvided() throws Exception {
+        ChartSearchRequest request = request(Map.of());
+
+        JsonNode searchOptions = OBJECT_MAPPER
+            .readTree(OBJECT_MAPPER.writeValueAsString(SearchEngineSearchRequest.from(request)))
+            .path("search_options");
+
+        assertThat(searchOptions.has("window_size")).isFalse();
+        assertThat(searchOptions.path("search_profile").asText()).isEqualTo("fixed_window");
+        assertThat(searchOptions.path("top_k").asInt()).isEqualTo(20);
+    }
+
     private ChartSearchRequest request(Map<String, Object> searchSettingsJson) {
         UserAccount user = user();
         ChatThread thread = thread(user);
