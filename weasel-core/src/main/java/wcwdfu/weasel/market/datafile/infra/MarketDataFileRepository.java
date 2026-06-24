@@ -31,6 +31,11 @@ public interface MarketDataFileRepository extends JpaRepository<MarketDataFile, 
               and (:symbolsEmpty = true or ms.symbol in (:symbols))
               and (:quoteAssetsEmpty = true or ms.quote_asset in (:quoteAssets))
               and (:intervalsEmpty = true or f.interval_code in (:intervals))
+              and (:periodTypeEmpty = true or f.period_type = :periodType)
+              and (:periodRangeEmpty = true or (
+                  f.period_start >= :periodStart
+                  and f.period_start < :periodEndExclusive
+              ))
             order by f.period_start asc, f.id asc
             limit :limit
             for update of f skip locked
@@ -47,6 +52,11 @@ public interface MarketDataFileRepository extends JpaRepository<MarketDataFile, 
         @Param("quoteAssetsEmpty") boolean quoteAssetsEmpty,
         @Param("intervals") List<String> intervals,
         @Param("intervalsEmpty") boolean intervalsEmpty,
+        @Param("periodType") String periodType,
+        @Param("periodTypeEmpty") boolean periodTypeEmpty,
+        @Param("periodStart") LocalDate periodStart,
+        @Param("periodEndExclusive") LocalDate periodEndExclusive,
+        @Param("periodRangeEmpty") boolean periodRangeEmpty,
         @Param("limit") int limit
     );
 

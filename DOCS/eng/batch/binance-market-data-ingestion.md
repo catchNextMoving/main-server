@@ -61,6 +61,10 @@ Directory listing uses the Binance public data S3 XML listing endpoint, `https:/
 
 Files that do not already exist in `market_data_file` are inserted with `DISCOVERED` status.
 
+Optional `target-month` restricts discovery to one month, and `start-month`/`end-month` restrict discovery to an inclusive month range. When a month filter is provided, the Binance listing request uses each exact monthly ZIP key prefix instead of scanning the whole symbol/interval directory.
+
+Optional `target-day` and `start-day`/`end-day` use Binance daily ZIP files and store `market_data_file.period_type = DAILY`.
+
 Example:
 
 ```text
@@ -91,6 +95,18 @@ When `quote-assets` is omitted, the default is `USDT`.
 
 Before large discovery runs, use a guard such as `--max-symbols=1` to verify the exchangeInfo and listing paths.
 
+Single-month discovery example:
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=discover-monthly --market-types=SPOT,USD_M_FUTURES --symbols=ALL --quote-assets=USDT --intervals=TARGET --target-month=2026-05"
+```
+
+Single-day discovery example:
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=discover-monthly --market-types=SPOT,USD_M_FUTURES --symbols=ALL --quote-assets=USDT --intervals=TARGET --target-day=2026-05-17"
+```
+
 ### ingestPendingKlineJob
 This job selects up to `limit` rows where `market_data_file.status = DISCOVERED` and processes them one file at a time.
 
@@ -115,9 +131,22 @@ Example:
 ```
 
 The queue selection can be scoped by market type, symbol, quote asset, interval, and status.
+It can also be scoped with `target-month`, `start-month`/`end-month`, `target-day`, or `start-day`/`end-day`, which filters `market_data_file.period_type` and `market_data_file.period_start`.
 
 ```text
 .\gradlew.bat :weasel-batch:bootRun --args="--job=ingest-pending --market-types=SPOT --symbols=BTCUSDT --intervals=3d --statuses=DISCOVERED --limit=10"
+```
+
+Single-month pending ingestion example:
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=ingest-pending --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --intervals=TARGET --statuses=DISCOVERED --target-month=2026-05 --limit=50000 --claim-size=500"
+```
+
+Single-day pending ingestion example:
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=ingest-pending --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --intervals=TARGET --statuses=DISCOVERED --target-day=2026-05-17 --limit=50000 --claim-size=500"
 ```
 
 Failed files are retried through the same Job by selecting `statuses=FAILED`; no separate retry Job is needed.
@@ -128,7 +157,9 @@ Failed files are retried through the same Job by selecting `statuses=FAILED`; no
 
 In pending ingestion, `symbols=ALL` means no symbol filter. Use `market-types`, `quote-assets`, `intervals`, and `statuses` to scope that run.
 
-`ingestPendingKlineJob` uses `FOR UPDATE SKIP LOCKED` claiming. When the same command runs in multiple processes, each process skips rows locked by others and claims different work items.
+`ingestPendingKlineJob` uses `FOR UPDATE SKIP LOCKED` claiming. When the same command runs in multiple processes with `statuses=DISCOVERED`, each process skips rows locked by others and claims different work items.
+
+Use `IMPORTING` as a recovery status only after active workers are stopped, preferably in a single process. `IMPORTING` rows have already left the original claim transaction, so including `IMPORTING` in normal multi-process runs can cause duplicate work unless a separate stale-claim lease is added.
 
 `limit` is the maximum file count for the whole process run, and `claim-size` is the number of files claimed at once. The default `claim-size` is `min(limit, 500)`. Even when `limit` is large, workers repeatedly claim smaller batches so multiple processes can share the queue.
 
@@ -142,11 +173,19 @@ For large ingestion, first create the queue with `discover-monthly`, then run th
 
 ### ensureCandlePartitionsJob
 This job prepares monthly `kline_candle` partitions for an inclusive month range. It is intended to run once in a single process before large multi-process ingestion.
+Partition bounds are created as UTC instants because `kline_candle.open_time` is `timestamptz`.
+Existing partitions are not modified by this job. If a partition was created by an older version with local-time bounds, inspect and recreate that partition before relying on the corrected UTC boundary behavior.
 
 Example:
 
 ```text
 .\gradlew.bat :weasel-batch:bootRun --args="--job=ensure-candle-partitions --start-month=2017-01 --end-month=2026-05"
+```
+
+Single-month example:
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=ensure-candle-partitions --target-month=2026-05"
 ```
 
 After this job succeeds, ingestion workers can insert candles for that period without running `CREATE TABLE ... PARTITION OF ...` during import.
@@ -158,6 +197,12 @@ Example:
 
 ```text
 .\gradlew.bat :weasel-batch:bootRun --args="--job=aggregate-candles --market-types=SPOT --quote-assets=USDT --source-interval=5m --target-intervals=15m,30m --start-month=2017-01 --end-month=2026-05"
+```
+
+Single-month example:
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=aggregate-candles --market-types=SPOT --quote-assets=USDT --source-interval=5m --target-intervals=15m,30m --target-month=2026-05"
 ```
 
 Aggregation is idempotent through the `kline_candle` primary key. It only writes complete target buckets. For example, a `15m` candle is created only when all three source `5m` candles exist, and a `30m` candle is created only when all six source `5m` candles exist.

@@ -1,6 +1,5 @@
 package wcwdfu.weasel.batch.binance.ingestion;
 
-import java.time.LocalDate;
 import java.time.YearMonth;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,13 +40,17 @@ public class KlineCandlePartitionManager {
 
     public void ensureMonthlyPartition(YearMonth yearMonth) {
         String partitionName = "kline_candle_%04d_%02d".formatted(yearMonth.getYear(), yearMonth.getMonthValue());
-        LocalDate from = yearMonth.atDay(1);
-        LocalDate to = yearMonth.plusMonths(1).atDay(1);
+        String from = utcMonthStart(yearMonth);
+        String to = utcMonthStart(yearMonth.plusMonths(1));
 
         jdbcTemplate.execute("""
             create table if not exists %s
             partition of kline_candle
             for values from ('%s') to ('%s')
             """.formatted(partitionName, from, to));
+    }
+
+    private String utcMonthStart(YearMonth yearMonth) {
+        return "%04d-%02d-01 00:00:00+00".formatted(yearMonth.getYear(), yearMonth.getMonthValue());
     }
 }
