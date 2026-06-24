@@ -41,18 +41,19 @@ public class SearchEngineClient {
     }
 
     public SearchEngineSearchResponse inputPattern(
-        ChartSearchRequest request,
+        SearchEngineSearchRequest request,
+        String imageFilename,
         StoredChatAttachmentContent imageContent
     ) {
-        return multipartSearch("/api/v1/searches/input-pattern", request, imageContent);
+        return multipartSearch("/api/v1/searches/input-pattern", request, imageFilename, imageContent);
     }
 
-    public SearchEngineSearchResponse results(ChartSearchRequest request) {
+    public SearchEngineSearchResponse results(SearchEngineResultsRequest request) {
         try {
             return restClient.post()
                 .uri("/api/v1/searches/results")
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(SearchEngineResultsRequest.from(request))
+                .body(request)
                 .retrieve()
                 .body(SearchEngineSearchResponse.class);
         } catch (RestClientResponseException exception) {
@@ -65,9 +66,18 @@ public class SearchEngineClient {
         ChartSearchRequest request,
         StoredChatAttachmentContent imageContent
     ) {
+        return multipartSearch(uri, SearchEngineSearchRequest.from(request), filename(request), imageContent);
+    }
+
+    private SearchEngineSearchResponse multipartSearch(
+        String uri,
+        SearchEngineSearchRequest request,
+        String imageFilename,
+        StoredChatAttachmentContent imageContent
+    ) {
         MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
-        body.add("request", jsonPart(SearchEngineSearchRequest.from(request)));
-        body.add("image", imagePart(request, imageContent));
+        body.add("request", jsonPart(request));
+        body.add("image", imagePart(imageFilename, imageContent));
 
         try {
             return restClient.post()
@@ -99,11 +109,10 @@ public class SearchEngineClient {
     }
 
     private HttpEntity<ByteArrayResource> imagePart(
-        ChartSearchRequest request,
+        String filename,
         StoredChatAttachmentContent imageContent
     ) {
         HttpHeaders headers = new HttpHeaders();
-        String filename = filename(request);
         headers.setContentType(MediaType.parseMediaType(imageContent.mimeType()));
         headers.setContentDispositionFormData("image", filename);
         ByteArrayResource resource = new NamedByteArrayResource(

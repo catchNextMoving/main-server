@@ -75,6 +75,7 @@ SearchEngineRequestException
 ```
 
 `ChartSearchJobService`는 `/input-pattern` 응답을 `chart_search_request.input_pattern_json`, `chart_search_request.search_context_json`, assistant message contentJson에 먼저 저장하고 SSE를 발행한다. 이후 `/results` 응답을 `chart_search_request.query_feature_json`, `chart_search_result_set.summary_json`, `chart_search_result_set.results_json`, assistant message contentJson에 저장한다.
+메인서버는 각 단계의 DB 저장 transaction 안에서 다음 검색엔진 호출용 plain DTO를 만들어 사용한다. 검색엔진 HTTP 호출은 detached JPA entity에 의존하지 않는다.
 
 관련 코드:
 

@@ -78,7 +78,7 @@ metadata conflict                    -> ask for confirmation
 12. Keep polling status API as fallback
 ```
 
-Search-engine HTTP calls can be long-running. Spring should keep only the persistence steps inside short DB transactions and emit SSE after commit.
+Search-engine HTTP calls can be long-running. Spring should keep only the persistence steps inside short DB transactions and emit SSE after commit. Before leaving a transaction boundary, Spring builds plain request DTOs for the next search-engine call; long-running HTTP calls must not depend on a detached JPA entity.
 
 ## Feature Draft
 ```text

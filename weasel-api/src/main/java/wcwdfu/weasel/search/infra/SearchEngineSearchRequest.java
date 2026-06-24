@@ -34,7 +34,7 @@ public record SearchEngineSearchRequest(
     private static final String DEFAULT_DISTANCE_METRIC = "l2";
     private static final int DEFAULT_WINDOW_SIZE = 48;
 
-    static SearchEngineSearchRequest from(ChartSearchRequest request) {
+    public static SearchEngineSearchRequest from(ChartSearchRequest request) {
         Map<String, Object> settings = settings(request);
         return new SearchEngineSearchRequest(
             stringId(request.getId()),

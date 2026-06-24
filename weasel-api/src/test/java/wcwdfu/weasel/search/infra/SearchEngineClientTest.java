@@ -87,7 +87,11 @@ class SearchEngineClientTest {
         })) {
             SearchEngineClient client = client(server);
 
-            SearchEngineSearchResponse response = client.inputPattern(request(), imageContent());
+            SearchEngineSearchResponse response = client.inputPattern(
+                SearchEngineSearchRequest.from(request()),
+                "chart.png",
+                imageContent()
+            );
 
             assertThat(response.inputPattern()).containsEntry("symbol", "BTCUSDT");
             assertThat(response.searchContext()).containsEntry("featureVersion", "chart-window-v1");
@@ -119,11 +123,7 @@ class SearchEngineClientTest {
                 """);
         })) {
             SearchEngineClient client = client(server);
-            ChartSearchRequest request = request();
-            request.attachInputPattern(Map.of("symbol", "BTCUSDT"));
-            request.attachSearchContext(Map.of("featureVersion", "chart-window-v1"));
-
-            SearchEngineSearchResponse response = client.results(request);
+            SearchEngineSearchResponse response = client.results(preparedResultsRequest());
 
             assertThat(response.resultSet()).containsEntry("resultCount", 0);
             assertThat(captured.get().path()).isEqualTo("/api/v1/searches/results");
@@ -154,6 +154,35 @@ class SearchEngineClientTest {
         return new SearchEngineClient(
             new SearchEngineProperties(server.baseUrl(), 5),
             new ObjectMapper().registerModule(new JavaTimeModule())
+        );
+    }
+
+    private SearchEngineResultsRequest preparedResultsRequest() {
+        return new SearchEngineResultsRequest(
+            "100",
+            Map.of("symbol", "BTCUSDT"),
+            Map.of("featureVersion", "chart-window-v1"),
+            new SearchEngineSearchRequest.SearchOptions(
+                "fixed_window",
+                48,
+                "l2",
+                20,
+                new SearchEngineSearchRequest.Filters(
+                    List.of(),
+                    "ANY_TIMEFRAME",
+                    "ANY_SYMBOL",
+                    "ANY_ASSET_CLASS",
+                    "ANY",
+                    null,
+                    null,
+                    List.of(),
+                    null,
+                    null,
+                    null,
+                    null
+                ),
+                new SearchEngineSearchRequest.RerankWeights(0.3, 0.3, 0.2, 0.15, 0.05)
+            )
         );
     }
 

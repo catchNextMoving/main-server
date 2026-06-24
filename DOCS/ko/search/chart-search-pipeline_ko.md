@@ -300,7 +300,7 @@ feature generation batch는 기본적으로 symbol 단위 멀티스레딩으로 
 12. polling API는 fallback
 ```
 
-검색엔진 HTTP 호출은 긴 작업이므로 DB transaction 안에서 오래 붙잡지 않는다. 메인서버는 단계별 저장 작업만 짧은 transaction으로 처리하고, SSE는 DB commit 이후 발행한다.
+검색엔진 HTTP 호출은 긴 작업이므로 DB transaction 안에서 오래 붙잡지 않는다. 메인서버는 단계별 저장 작업만 짧은 transaction으로 처리하고, SSE는 DB commit 이후 발행한다. transaction 경계를 벗어나기 전에 다음 검색엔진 호출에 필요한 plain request DTO를 만들어야 하며, 오래 걸리는 HTTP 호출은 detached JPA entity에 의존하지 않는다.
 
 ## 검색엔진 응답 저장
 검색엔진 서버 응답은 아래 위치에 저장한다.

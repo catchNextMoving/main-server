@@ -120,6 +120,8 @@ multi_scale feature 저장 스키마와 batch generation은 아직 구현하지 
 검증 범위: BTCUSDT, SPOT/USD_M_FUTURES, 1h, window_size 12, 2024-01, 368 rows.
 검색엔진 서버 응답 DTO는 최신 계약의 고정 필드를 typed record로 받는다. mock 결과 생성 경로는 제거했다.
 `/api/v1/searches/input-pattern`의 `status=ok` 응답은 `input_pattern`과 `search_context`를 반드시 포함해야 한다. `/api/v1/searches/results`의 `status=ok` 응답은 `result_set`을 반드시 포함해야 한다. 누락 시 메인서버는 검색엔진 계약 위반으로 실패 처리한다.
+
+Spring은 짧은 transaction 안에서 `SearchEngineSearchRequest`, `SearchEngineResultsRequest` plain DTO를 만들고, 검색엔진 HTTP 호출은 이 DTO로 수행한다. detached `ChartSearchRequest` entity를 HTTP 경계 밖으로 넘기지 않는다.
 listingId는 Spring market catalog 포맷을 사용한다. COIN_M_FUTURES는 `binance-coinm-perp-{symbol}`이며, `binance-coin-futures-{symbol}`는 현재 Spring에서 지원하지 않는다.
 `SearchEngineClient`는 FastAPI/uvicorn 검색엔진 서버와의 multipart 호환성을 위해 `SimpleClientHttpRequestFactory`를 사용한다. `JdkClientHttpRequestFactory`로 되돌릴 때는 실제 검색엔진 서버 통합 smoke test를 먼저 통과해야 한다.
 ```

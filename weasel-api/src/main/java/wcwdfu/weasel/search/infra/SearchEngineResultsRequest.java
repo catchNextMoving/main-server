@@ -15,7 +15,7 @@ public record SearchEngineResultsRequest(
     SearchEngineSearchRequest.SearchOptions searchOptions
 ) {
 
-    static SearchEngineResultsRequest from(ChartSearchRequest request) {
+    public static SearchEngineResultsRequest from(ChartSearchRequest request) {
         return new SearchEngineResultsRequest(
             request.getId() == null ? null : String.valueOf(request.getId()),
             request.getInputPatternJson(),

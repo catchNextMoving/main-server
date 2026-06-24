@@ -21,6 +21,8 @@ import wcwdfu.weasel.search.domain.ChartSearchResultSet;
 import wcwdfu.weasel.search.infra.ChartSearchRequestRepository;
 import wcwdfu.weasel.search.infra.ChartSearchResultSetRepository;
 import wcwdfu.weasel.search.infra.SearchEngineClient;
+import wcwdfu.weasel.search.infra.SearchEngineResultsRequest;
+import wcwdfu.weasel.search.infra.SearchEngineSearchRequest;
 import wcwdfu.weasel.search.infra.SearchEngineSearchResponse;
 
 @Service
@@ -59,7 +61,7 @@ public class ChartSearchJobService {
         }
 
         SearchEngineSearchResponse inputPatternResponse =
-            searchEngineClient.inputPattern(input.request(), input.imageContent());
+            searchEngineClient.inputPattern(input.request(), input.imageFilename(), input.imageContent());
         if (inputPatternResponse == null) {
             throw new IllegalStateException("Search engine input pattern response was empty.");
         }
@@ -82,12 +84,12 @@ public class ChartSearchJobService {
             ChartSearchResultPayloadMapper.searchContext(inputPatternResponse)
         );
 
-        ChartSearchRequest preparedRequest = saveInputPattern(searchRequestId, inputPatternResponse);
-        if (preparedRequest == null) {
+        SearchEngineResultsRequest resultsRequest = saveInputPattern(searchRequestId, inputPatternResponse);
+        if (resultsRequest == null) {
             return;
         }
 
-        SearchEngineSearchResponse resultsResponse = searchEngineClient.results(preparedRequest);
+        SearchEngineSearchResponse resultsResponse = searchEngineClient.results(resultsRequest);
         if (resultsResponse == null) {
             throw new IllegalStateException("Search engine results response was empty.");
         }
@@ -124,11 +126,15 @@ public class ChartSearchJobService {
             if (request.getStatus() != ChartSearchRequestStatus.RUNNING) {
                 return null;
             }
-            return new JobInput(request, imageContent(request));
+            return new JobInput(
+                SearchEngineSearchRequest.from(request),
+                filename(request),
+                imageContent(request)
+            );
         });
     }
 
-    private ChartSearchRequest saveInputPattern(Long searchRequestId, SearchEngineSearchResponse response) {
+    private SearchEngineResultsRequest saveInputPattern(Long searchRequestId, SearchEngineSearchResponse response) {
         return transactionTemplate.execute(status -> {
             ChartSearchRequest request = searchRequestRepository.findById(searchRequestId)
                 .orElseThrow(() -> new IllegalArgumentException("Search request was not found."));
@@ -144,7 +150,7 @@ public class ChartSearchJobService {
             assistantMessage.replaceContent(message, assistantContentJson);
             updateThreadPreview(request.getThread(), message, assistantMessage.getCreatedAt());
             publishAfterCommit(request, assistantMessage, assistantContentJson);
-            return request;
+            return SearchEngineResultsRequest.from(request);
         });
     }
 
@@ -215,6 +221,14 @@ public class ChartSearchJobService {
             attachment.getMimeType(),
             attachment.getFileSizeBytes()
         );
+    }
+
+    private String filename(ChartSearchRequest request) {
+        String originalFilename = request.getImageAttachment().getOriginalFilename();
+        if (originalFilename != null && !originalFilename.isBlank()) {
+            return originalFilename;
+        }
+        return "chart-search-%d.jpg".formatted(request.getId());
     }
 
     private void completeWithNeedsInput(Long searchRequestId, SearchEngineSearchResponse response) {
@@ -303,7 +317,8 @@ public class ChartSearchJobService {
     }
 
     private record JobInput(
-        ChartSearchRequest request,
+        SearchEngineSearchRequest request,
+        String imageFilename,
         StoredChatAttachmentContent imageContent
     ) {
     }

@@ -109,6 +109,8 @@ frontend resultSet mapper
 
 `/api/v1/searches/input-pattern` with `status=ok` must include both `input_pattern` and `search_context`. `/api/v1/searches/results` with `status=ok` must include `result_set`. Missing required progressive fields are treated as a search-engine contract violation.
 
+Spring builds `SearchEngineSearchRequest` and `SearchEngineResultsRequest` inside short transaction scopes and performs the search-engine HTTP calls with those plain DTOs. Do not pass a detached `ChartSearchRequest` entity across the HTTP boundary.
+
 `listingId` must use the Spring market catalog format. `COIN_M_FUTURES` is `binance-coinm-perp-{symbol}`; `binance-coin-futures-{symbol}` is not supported by Spring currently.
 
 `SearchEngineClient` uses `SimpleClientHttpRequestFactory` for multipart compatibility with the FastAPI/uvicorn search engine server. Do not switch it back to `JdkClientHttpRequestFactory` without passing a live search-engine multipart smoke test.
