@@ -7,7 +7,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import wcwdfu.weasel.batch.binance.dto.BinanceMonthlyDiscoveryRequest;
 import wcwdfu.weasel.batch.binance.dto.BinanceMonthlyDiscoveryResult;
-import wcwdfu.weasel.batch.binance.dto.BinanceMonthlyKlineFile;
+import wcwdfu.weasel.batch.binance.dto.BinanceKlineFile;
 import wcwdfu.weasel.batch.binance.dto.BinanceSymbolInfo;
 import wcwdfu.weasel.batch.binance.infra.BinanceExchangeInfoClient;
 import wcwdfu.weasel.batch.binance.infra.BinancePublicDataClient;
@@ -57,37 +57,44 @@ public class BinanceMonthlyDiscoveryService {
         for (MarketType marketType : request.marketTypes()) {
             List<BinanceSymbolInfo> symbols = resolveSymbols(request, marketType);
             log.info(
-                "Resolved Binance monthly discovery targets. marketType={}, symbolCount={}, intervalCount={}, quoteAssets={}",
+                "Resolved Binance kline discovery targets. marketType={}, symbolCount={}, intervalCount={}, quoteAssets={}, periodType={}, startMonth={}, endMonth={}, startDay={}, endDay={}",
                 marketType,
                 symbols.size(),
                 intervals.size(),
-                request.quoteAssets()
+                request.quoteAssets(),
+                request.periodType(),
+                request.startMonth(),
+                request.endMonth(),
+                request.startDay(),
+                request.endDay()
             );
 
             for (BinanceSymbolInfo symbol : symbols) {
                 MarketSymbol marketSymbol = marketSymbolResolver.findOrCreate(symbol);
                 for (String interval : intervals) {
-                    List<BinanceMonthlyKlineFile> files = publicDataClient.listMonthlyKlineFiles(
-                        marketType,
-                        marketSymbol.getSymbol(),
-                        interval
-                    );
-                    log.info(
-                        "Discovered Binance monthly kline listing. marketType={}, symbol={}, interval={}, fileCount={}",
+                    List<BinanceKlineFile> files = publicDataClient.listKlineFiles(
                         marketType,
                         marketSymbol.getSymbol(),
                         interval,
+                        request.periodFilter()
+                    );
+                    log.info(
+                        "Discovered Binance kline listing. marketType={}, symbol={}, interval={}, periodType={}, fileCount={}",
+                        marketType,
+                        marketSymbol.getSymbol(),
+                        interval,
+                        request.periodType(),
                         files.size()
                     );
 
-                    for (BinanceMonthlyKlineFile file : files) {
+                    for (BinanceKlineFile file : files) {
                         scannedFileCount++;
                         boolean exists = dataFileRepository
                             .findByMarketSymbolIdAndDataTypeAndIntervalAndPeriodTypeAndPeriodStart(
                                 marketSymbol.getId(),
                                 MarketDataType.KLINES,
                                 interval,
-                                MarketDataPeriodType.MONTHLY,
+                                request.periodType(),
                                 file.periodStart()
                             )
                             .isPresent();
@@ -101,7 +108,7 @@ public class BinanceMonthlyDiscoveryService {
                             marketSymbol,
                             MarketDataType.KLINES,
                             interval,
-                            MarketDataPeriodType.MONTHLY,
+                            request.periodType(),
                             file.periodStart(),
                             file.sourceUrl()
                         ));

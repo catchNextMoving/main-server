@@ -17,14 +17,28 @@ public record KlineCandleAggregationRequest(
 ) {
 
     public static KlineCandleAggregationRequest from(Environment environment) {
+        YearMonth targetMonth = getOptionalYearMonth(environment, "target-month");
+        YearMonth startMonth = getOptionalYearMonth(environment, "start-month");
+        YearMonth endMonth = getOptionalYearMonth(environment, "end-month");
+        if (targetMonth != null && (startMonth != null || endMonth != null)) {
+            throw new IllegalArgumentException("target-month cannot be combined with start-month/end-month.");
+        }
+        if (targetMonth != null) {
+            startMonth = targetMonth;
+            endMonth = targetMonth;
+        }
+        if (startMonth == null || endMonth == null) {
+            throw new IllegalArgumentException("target-month or start-month/end-month must be provided.");
+        }
+
         KlineCandleAggregationRequest request = new KlineCandleAggregationRequest(
             BinanceJobProperties.getOptionalMarketTypes(environment),
             BinanceJobProperties.getOptionalSymbolFilter(environment),
             BinanceJobProperties.getOptionalCsv(environment, "quote-assets", "quote-asset", true),
             BinanceJobProperties.get(environment, "source-interval", "5m"),
             BinanceJobProperties.getCsv(environment, "target-intervals", "target-interval", false, List.of("15m", "30m")),
-            YearMonth.parse(BinanceJobProperties.getRequired(environment, "start-month")),
-            YearMonth.parse(BinanceJobProperties.getRequired(environment, "end-month"))
+            startMonth,
+            endMonth
         );
         if (request.startMonth().isAfter(request.endMonth())) {
             throw new IllegalArgumentException("start-month must be earlier than or equal to end-month.");
@@ -33,5 +47,13 @@ public record KlineCandleAggregationRequest(
             throw new IllegalArgumentException("target-intervals cannot contain source-interval.");
         }
         return request;
+    }
+
+    private static YearMonth getOptionalYearMonth(Environment environment, String key) {
+        String value = BinanceJobProperties.get(environment, key);
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return YearMonth.parse(value.trim());
     }
 }

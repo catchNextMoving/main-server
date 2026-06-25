@@ -34,6 +34,9 @@ class ChartWindowFeatureGenerationServiceTest {
                         new ChartWindowFeatureSymbol(2L, "BINANCE", "SPOT", "ETHUSDT")
                     );
                 }
+                if (sql.contains("limit 1")) {
+                    return List.of(Instant.parse("2024-01-01T00:00:00Z"));
+                }
                 return candles(12);
             });
 
@@ -73,6 +76,9 @@ class ChartWindowFeatureGenerationServiceTest {
                 if (sql.contains("from market_symbol")) {
                     return List.of(new ChartWindowFeatureSymbol(1L, "BINANCE", "SPOT", "BTCUSDT"));
                 }
+                if (sql.contains("limit 1")) {
+                    return List.of(Instant.parse("2024-01-01T00:00:00Z"));
+                }
                 return candles(12);
             });
 
@@ -102,8 +108,58 @@ class ChartWindowFeatureGenerationServiceTest {
         assertThat(writer.upsertCallCount()).isZero();
     }
 
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void generateShouldUseLookbackAndGlobalStrideForBoundaryWindows() {
+        NamedParameterJdbcTemplate jdbcTemplate = mock(NamedParameterJdbcTemplate.class);
+        when(jdbcTemplate.query(anyString(), any(Map.class), any(RowMapper.class)))
+            .thenAnswer(invocation -> {
+                String sql = invocation.getArgument(0, String.class);
+                if (sql.contains("from market_symbol")) {
+                    return List.of(new ChartWindowFeatureSymbol(1L, "BINANCE", "SPOT", "BTCUSDT"));
+                }
+                if (sql.contains("limit 1")) {
+                    return List.of(Instant.parse("2024-04-30T00:00:00Z"));
+                }
+                return candles(Instant.parse("2024-04-30T13:00:00Z"), 35);
+            });
+
+        CapturingWriter writer = new CapturingWriter();
+        ChartWindowFeatureGenerationService service = new ChartWindowFeatureGenerationService(
+            jdbcTemplate,
+            new ChartWindowFeatureCalculator(),
+            writer
+        );
+
+        ChartWindowFeatureGenerationResult result = service.generate(new ChartWindowFeatureGenerationRequest(
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of("1h"),
+            List.of(12),
+            1,
+            "chart-window-v1",
+            Instant.parse("2024-05-01T00:00:00Z"),
+            Instant.parse("2024-05-02T00:00:00Z")
+        ));
+
+        assertThat(result.generatedWindowCount()).isEqualTo(6L);
+        assertThat(writer.rows()).extracting(ChartWindowFeatureRow::windowStartTime)
+            .containsExactly(
+                Instant.parse("2024-04-30T16:00:00Z"),
+                Instant.parse("2024-04-30T20:00:00Z"),
+                Instant.parse("2024-05-01T00:00:00Z"),
+                Instant.parse("2024-05-01T04:00:00Z"),
+                Instant.parse("2024-05-01T08:00:00Z"),
+                Instant.parse("2024-05-01T12:00:00Z")
+            );
+    }
+
     private static List<ChartWindowFeatureCandle> candles(int count) {
-        Instant start = Instant.parse("2024-01-01T00:00:00Z");
+        return candles(Instant.parse("2024-01-01T00:00:00Z"), count);
+    }
+
+    private static List<ChartWindowFeatureCandle> candles(Instant start, int count) {
         return java.util.stream.IntStream.range(0, count)
             .mapToObj(index -> {
                 BigDecimal open = BigDecimal.valueOf(100 + index);
@@ -119,6 +175,37 @@ class ChartWindowFeatureGenerationServiceTest {
                 );
             })
             .toList();
+    }
+
+    private static final class CapturingWriter extends ChartWindowFeatureWriter {
+
+        private final List<ChartWindowFeatureRow> rows = new java.util.ArrayList<>();
+
+        CapturingWriter() {
+            super(null);
+        }
+
+        @Override
+        int upsertAll(int windowSize, List<ChartWindowFeatureRow> rows) {
+            this.rows.addAll(rows);
+            return rows.size();
+        }
+
+        @Override
+        int countExisting(
+            int windowSize,
+            long marketSymbolId,
+            String interval,
+            String featureVersion,
+            Instant startTime,
+            Instant endTime
+        ) {
+            return 0;
+        }
+
+        List<ChartWindowFeatureRow> rows() {
+            return rows;
+        }
     }
 
     private static final class BlockingWriter extends ChartWindowFeatureWriter {

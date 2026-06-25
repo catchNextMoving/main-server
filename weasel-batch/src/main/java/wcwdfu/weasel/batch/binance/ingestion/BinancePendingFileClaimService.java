@@ -21,6 +21,7 @@ public class BinancePendingFileClaimService {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public List<MarketDataFile> claim(BinancePendingIngestionRequest request, List<String> intervals, int claimLimit) {
+        boolean periodRangeEmpty = !request.periodFilter().hasRange();
         List<Long> claimedIds = dataFileRepository.claimQueueIds(
             request.statuses().stream().map(MarketDataFileStatus::name).toList(),
             collectionOrAllMarketTypeNames(request.marketTypes()),
@@ -31,6 +32,11 @@ public class BinancePendingFileClaimService {
             request.quoteAssets().isEmpty(),
             collectionOrSentinel(intervals),
             intervals.isEmpty(),
+            periodTypeOrSentinel(request),
+            request.periodType() == null,
+            request.periodFilter().periodStartInclusive(),
+            request.periodFilter().periodEndExclusive(),
+            periodRangeEmpty,
             claimLimit
         );
         if (claimedIds.isEmpty()) {
@@ -60,5 +66,12 @@ public class BinancePendingFileClaimService {
             return List.of("__NO_FILTER__");
         }
         return values;
+    }
+
+    private String periodTypeOrSentinel(BinancePendingIngestionRequest request) {
+        if (request.periodType() == null) {
+            return "__NO_FILTER__";
+        }
+        return request.periodType().name();
     }
 }

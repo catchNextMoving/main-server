@@ -1,5 +1,7 @@
 package wcwdfu.weasel.batch.binance.infra;
 
+import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import org.springframework.stereotype.Component;
 import wcwdfu.weasel.batch.binance.dto.BinanceKlineIngestionRequest;
@@ -59,6 +61,42 @@ public class BinancePublicDataUrlBuilder {
             periodType.name().toLowerCase(),
             symbol,
             interval
+        );
+        return "%s?prefix=%s".formatted(S3_LISTING_URL, prefix);
+    }
+
+    public String buildMonthlyKlineFileListingUrl(
+        MarketType marketType,
+        String symbol,
+        String interval,
+        YearMonth month
+    ) {
+        String prefix = "data/%s/%s/klines/%s/%s/%s-%s-%s.zip".formatted(
+            tradingTypePath(marketType),
+            MarketDataPeriodType.MONTHLY.name().toLowerCase(),
+            symbol,
+            interval,
+            symbol,
+            interval,
+            month.format(MONTH_FORMATTER)
+        );
+        return "%s?prefix=%s".formatted(S3_LISTING_URL, prefix);
+    }
+
+    public String buildDailyKlineFileListingUrl(
+        MarketType marketType,
+        String symbol,
+        String interval,
+        LocalDate day
+    ) {
+        String prefix = "data/%s/%s/klines/%s/%s/%s-%s-%s.zip".formatted(
+            tradingTypePath(marketType),
+            MarketDataPeriodType.DAILY.name().toLowerCase(),
+            symbol,
+            interval,
+            symbol,
+            interval,
+            day
         );
         return "%s?prefix=%s".formatted(S3_LISTING_URL, prefix);
     }

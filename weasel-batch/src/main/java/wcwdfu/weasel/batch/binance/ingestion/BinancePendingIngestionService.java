@@ -4,6 +4,8 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import wcwdfu.weasel.batch.binance.dto.BinanceKlineIngestionResult;
 import wcwdfu.weasel.batch.binance.dto.BinancePendingIngestionRequest;
 import wcwdfu.weasel.batch.binance.dto.BinancePendingIngestionResult;
@@ -30,6 +32,7 @@ public class BinancePendingIngestionService {
         this.ingestionService = ingestionService;
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public BinancePendingIngestionResult ingest(BinancePendingIngestionRequest request) {
         List<String> intervals = resolveIntervals(request.intervals());
 
@@ -65,12 +68,17 @@ public class BinancePendingIngestionService {
         }
 
         log.info(
-            "Completed Binance pending ingestion. statuses={}, marketTypes={}, symbols={}, quoteAssets={}, intervals={}, limit={}, claimSize={}, selectedFileCount={}, importedFileCount={}, failedFileCount={}",
+            "Completed Binance pending ingestion. statuses={}, marketTypes={}, symbols={}, quoteAssets={}, intervals={}, periodType={}, startMonth={}, endMonth={}, startDay={}, endDay={}, limit={}, claimSize={}, selectedFileCount={}, importedFileCount={}, failedFileCount={}",
             request.statuses(),
             request.marketTypes(),
             request.symbols(),
             request.quoteAssets(),
             intervals,
+            request.periodType(),
+            request.startMonth(),
+            request.endMonth(),
+            request.startDay(),
+            request.endDay(),
             request.limit(),
             request.claimSize(),
             selectedFileCount,
