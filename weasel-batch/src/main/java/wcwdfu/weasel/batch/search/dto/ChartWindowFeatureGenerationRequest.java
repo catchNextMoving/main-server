@@ -1,6 +1,7 @@
 package wcwdfu.weasel.batch.search.dto;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.YearMonth;
 import java.util.List;
@@ -25,11 +26,7 @@ public record ChartWindowFeatureGenerationRequest(
     private static final String DEFAULT_FEATURE_VERSION = "chart-window-v1";
 
     public static ChartWindowFeatureGenerationRequest from(Environment environment) {
-        YearMonth startMonth = YearMonth.parse(BinanceJobProperties.getRequired(environment, "start-month"));
-        YearMonth endMonth = YearMonth.parse(BinanceJobProperties.getRequired(environment, "end-month"));
-        if (startMonth.isAfter(endMonth)) {
-            throw new IllegalArgumentException("start-month must be earlier than or equal to end-month.");
-        }
+        InstantRange targetRange = targetRange(environment);
 
         ChartWindowFeatureGenerationRequest request = new ChartWindowFeatureGenerationRequest(
             BinanceJobProperties.getOptionalMarketTypes(environment),
@@ -39,11 +36,62 @@ public record ChartWindowFeatureGenerationRequest(
             windowSizes(environment),
             BinanceJobProperties.getInt(environment, "worker-count", defaultWorkerCount()),
             BinanceJobProperties.get(environment, "feature-version", DEFAULT_FEATURE_VERSION),
-            startMonth.atDay(1).atStartOfDay().toInstant(ZoneOffset.UTC),
-            endMonth.plusMonths(1).atDay(1).atStartOfDay().toInstant(ZoneOffset.UTC)
+            targetRange.startTime(),
+            targetRange.endTime()
         );
         validate(request);
         return request;
+    }
+
+    private static InstantRange targetRange(Environment environment) {
+        YearMonth targetMonth = getOptionalYearMonth(environment, "target-month");
+        YearMonth startMonth = getOptionalYearMonth(environment, "start-month");
+        YearMonth endMonth = getOptionalYearMonth(environment, "end-month");
+        LocalDate targetDay = getOptionalLocalDate(environment, "target-day");
+        LocalDate startDay = getOptionalLocalDate(environment, "start-day");
+        LocalDate endDay = getOptionalLocalDate(environment, "end-day");
+
+        validateTargetRangeCombination(targetMonth, startMonth, endMonth, "target-month", "start-month", "end-month");
+        validateTargetRangeCombination(targetDay, startDay, endDay, "target-day", "start-day", "end-day");
+
+        if (targetMonth != null) {
+            startMonth = targetMonth;
+            endMonth = targetMonth;
+        }
+        if (targetDay != null) {
+            startDay = targetDay;
+            endDay = targetDay;
+        }
+
+        validateRangePair(startMonth, endMonth, "start-month", "end-month");
+        validateRangePair(startDay, endDay, "start-day", "end-day");
+
+        boolean hasMonthRange = startMonth != null;
+        boolean hasDayRange = startDay != null;
+        if (hasMonthRange && hasDayRange) {
+            throw new IllegalArgumentException("month and day filters cannot be combined.");
+        }
+        if (!hasMonthRange && !hasDayRange) {
+            throw new IllegalArgumentException("target-month, start-month/end-month, target-day, or start-day/end-day must be provided.");
+        }
+
+        if (hasMonthRange) {
+            if (startMonth.isAfter(endMonth)) {
+                throw new IllegalArgumentException("start-month must be earlier than or equal to end-month.");
+            }
+            return new InstantRange(
+                startMonth.atDay(1).atStartOfDay().toInstant(ZoneOffset.UTC),
+                endMonth.plusMonths(1).atDay(1).atStartOfDay().toInstant(ZoneOffset.UTC)
+            );
+        }
+
+        if (startDay.isAfter(endDay)) {
+            throw new IllegalArgumentException("start-day must be earlier than or equal to end-day.");
+        }
+        return new InstantRange(
+            startDay.atStartOfDay().toInstant(ZoneOffset.UTC),
+            endDay.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC)
+        );
     }
 
     private static List<Integer> windowSizes(Environment environment) {
@@ -80,5 +128,46 @@ public record ChartWindowFeatureGenerationRequest(
     private static int defaultWorkerCount() {
         int halfProcessors = Math.max(1, Runtime.getRuntime().availableProcessors() / 2);
         return Math.min(4, halfProcessors);
+    }
+
+    private static YearMonth getOptionalYearMonth(Environment environment, String key) {
+        String value = BinanceJobProperties.get(environment, key);
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return YearMonth.parse(value.trim());
+    }
+
+    private static LocalDate getOptionalLocalDate(Environment environment, String key) {
+        String value = BinanceJobProperties.get(environment, key);
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return LocalDate.parse(value.trim());
+    }
+
+    private static void validateTargetRangeCombination(
+        Object target,
+        Object start,
+        Object end,
+        String targetKey,
+        String startKey,
+        String endKey
+    ) {
+        if (target != null && (start != null || end != null)) {
+            throw new IllegalArgumentException(targetKey + " cannot be combined with " + startKey + "/" + endKey + ".");
+        }
+    }
+
+    private static void validateRangePair(Object start, Object end, String startKey, String endKey) {
+        if ((start == null) != (end == null)) {
+            throw new IllegalArgumentException(startKey + " and " + endKey + " must be provided together.");
+        }
+    }
+
+    private record InstantRange(
+        Instant startTime,
+        Instant endTime
+    ) {
     }
 }

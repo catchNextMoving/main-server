@@ -26,6 +26,28 @@ class ChartWindowFeatureGenerationRequestTest {
     }
 
     @Test
+    void fromShouldParseTargetMonth() {
+        ChartWindowFeatureGenerationRequest request = ChartWindowFeatureGenerationRequest.from(
+            new MockEnvironment()
+                .withProperty("target-month", "2024-05")
+        );
+
+        assertThat(request.startTime()).isEqualTo(Instant.parse("2024-05-01T00:00:00Z"));
+        assertThat(request.endTime()).isEqualTo(Instant.parse("2024-06-01T00:00:00Z"));
+    }
+
+    @Test
+    void fromShouldParseTargetDay() {
+        ChartWindowFeatureGenerationRequest request = ChartWindowFeatureGenerationRequest.from(
+            new MockEnvironment()
+                .withProperty("target-day", "2024-05-17")
+        );
+
+        assertThat(request.startTime()).isEqualTo(Instant.parse("2024-05-17T00:00:00Z"));
+        assertThat(request.endTime()).isEqualTo(Instant.parse("2024-05-18T00:00:00Z"));
+    }
+
+    @Test
     void fromShouldRejectUnsupportedWindowSize() {
         MockEnvironment environment = new MockEnvironment()
             .withProperty("start-month", "2024-01")

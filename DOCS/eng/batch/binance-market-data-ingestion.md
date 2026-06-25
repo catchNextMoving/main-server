@@ -209,6 +209,19 @@ Aggregation is idempotent through the `kline_candle` primary key. It only writes
 
 Daily aggregation uses explicit bucket policies. `3d` buckets are anchored from each symbol's first stored `1d` open time, while `1w` buckets are aligned to UTC Monday 00:00.
 
+### generateChartWindowFeaturesJob
+This job precomputes fixed-window chart embeddings from stored `kline_candle` rows into the `chart_window_feature_fixed_*` table family.
+
+The target period can be provided with `target-month`, `start-month`/`end-month`, `target-day`, or `start-day`/`end-day`.
+
+Single-month example:
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=generate-chart-window-features --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --target-month=2026-05"
+```
+
+Incremental generation expands the candle read range backward by the largest selected window size for each interval. It still only upserts windows that overlap the requested target period, and window starts are filtered by the fixed stride grid for that symbol and interval. This prevents boundary windows from being missed when new candles are appended month-by-month or day-by-day.
+
 ### ingestSingleKlineFileJob
 This job imports one specific ZIP file. It is intended for debugging, verification, and manual recovery.
 

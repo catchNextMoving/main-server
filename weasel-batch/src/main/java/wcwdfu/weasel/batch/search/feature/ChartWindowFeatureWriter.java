@@ -118,7 +118,7 @@ class ChartWindowFeatureWriter {
             where market_symbol_id = ?
               and interval_code = ?
               and feature_version = ?
-              and window_start_time >= ?
+              and window_end_time > ?
               and window_start_time < ?
             """.formatted(tableName(windowSize)),
             Integer.class,
