@@ -60,22 +60,25 @@ Service identity: "Historical Crypto Chart Similarity Search"
 - Add/update tests together with code changes whenever possible.
 - Remove unused imports, dead helpers, obsolete branches, and other unused code instead of leaving cleanup for later.
 - Avoid duplicating logic across modules or services. Extract shared utilities or helpers when the same behavior is needed in multiple places, while keeping the abstraction scoped and consistent with existing project patterns.
-- Leave rationale for important decisions in PRs or commit messages.
+
+## 5) Commit Rules
 - Commit messages must use an English prefix and Korean content.
   Example: `feat: <Korean summary>`
+- When a commit needs additional detail, use multiple `-m` paragraphs with concise summaries of the main contents, not chronological work logs.
+- When the work should be split into multiple commits, separate commits by cohesive units of change.
 
-## 5) Documentation Rules
+## 6) Documentation Rules
 - Documents should focus on current state, settled policies, structure, and next work.
 - Do not record routine change history such as "added/moved/renamed X" unless it is necessary context.
 - `SESSION_HANDOFF` should stay concise and contain only the current state, reasons for deferral, and remaining work needed by the next person.
 - Put implementation details in the relevant domain document instead of duplicating them in the handoff.
 - Do not repeat explanations for code or DB structure when the structure itself already makes the point clear.
 
-## 6) Agent Working Principles
+## 7) Agent Working Principles
 - If requirements are unclear, ask first instead of assuming.
 - Check impact before changes; share verification results after changes.
 - If blocked or failed, provide the cause and 1-2 alternatives.
 - Do not stop at emergency workarounds. Identify the root cause and the relevant contract/specification first, then fix the underlying behavior. If a temporary workaround is unavoidable, label it clearly and follow up with the proper fix.
 
-## 7) Language Note
+## 8) Language Note
 Most collaboration and task discussion for this project will happen in Korean. This document is intentionally written in English to make it easier for AI agents to parse and interpret consistently before working.
