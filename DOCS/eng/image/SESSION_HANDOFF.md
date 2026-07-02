@@ -13,10 +13,10 @@ Separate UI display cost from long-term stored image quality.
 raw original: not stored by default
 display: stored
 preview: stored
-analysis: not stored, generated only while sending to the analysis pipeline
+analysis: temporarily stored for the async search job, then deleted best-effort after use
 ```
 
-Default stored files per upload: 2.
+Default long-term stored files per upload: 2.
 
 ```text
 display -> image the user can view later
@@ -44,11 +44,13 @@ preview
 - store in local/S3
 
 analysis
-- long edge max: 1600px
-- JPEG quality: 95 or PNG
+- long edge max: 4096px
+- JPEG quality: 95, with fallback candidates only when the max-byte budget is exceeded
+- hard max size: 8MB by default
 - no upscale
-- do not store
-- send to analysis server as multipart/bytes
+- store as a temporary high-quality analysis artifact
+- send to the search engine server as multipart/bytes
+- delete after the search job no longer needs the image
 ```
 
 ## Upload Validation
@@ -69,10 +71,12 @@ decode failure: 400
 5. Strip metadata
 6. Generate display
 7. Generate preview
-8. Generate temporary analysis image when needed
+8. Generate temporary analysis image for the first search image
 9. Store display/preview in local or S3
 10. Store 1 chat_attachment row
 11. Store variant info in metadataJson
+12. Store the temporary analysis image reference on chart_search_request.analysis_image_json
+13. Delete the temporary analysis image after the search job uses it
 ```
 
 ## DB Storage
@@ -81,6 +85,7 @@ One uploaded user image is one `chat_attachment` row.
 ```text
 chat_attachment.storageKey -> display representative file
 chat_attachment.metadataJson.variants.preview -> preview file
+chart_search_request.analysis_image_json -> temporary search-engine input image reference
 ```
 
 Example:
@@ -119,6 +124,7 @@ Example:
 ```text
 chat-attachments/{yyyy}/{MM}/{userId}/{attachmentUuid}/display.jpg
 chat-attachments/{yyyy}/{MM}/{userId}/{attachmentUuid}/preview.jpg
+analysis-images/{yyyy}/{MM}/{userId}/{attachmentUuid}/analysis.jpg
 ```
 
 Only if raw/debug storage is enabled:
@@ -141,19 +147,18 @@ app.chat.attachment-storage.preview-long-edge=512
 app.chat.attachment-storage.preview-jpeg-quality=76
 app.chat.attachment-storage.preview-target-bytes=102400
 app.chat.attachment-storage.preview-max-bytes=153600
-app.chat.attachment-storage.analysis-long-edge=1600
+app.chat.attachment-storage.analysis-long-edge=4096
 app.chat.attachment-storage.analysis-jpeg-quality=95
+app.chat.attachment-storage.analysis-max-bytes=8388608
 app.chat.attachment-storage.max-image-bytes=8388608
 app.chat.attachment-storage.max-pixel-count=16000000
 ```
 
 ## Next Work
-1. Extend the current `ChatAttachmentStorage` contract for variants.
-2. Support display/preview storage in both local and S3 implementations.
-3. Add image decode/resize/compress component.
-4. Store variant information in `chat_attachment.metadata_json`.
-5. Support `variant=preview|display` on attachment content reads.
-6. Send temporary analysis images to the analysis server from the search job.
+1. Local storage supports display/preview storage and temporary analysis image creation/deletion.
+2. When S3 storage is added, implement the same temporary analysis storage/deletion contract there.
+3. Verify analysis image delivery with a live search-engine E2E smoke test.
+4. Add a cleanup job later only if leaked temporary analysis files become an operational concern.
 
 ## Note
 `DOCS/*/image/image-input-policy*` contains older search metadata assumptions.

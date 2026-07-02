@@ -95,6 +95,7 @@ fixed_window table rename V8 migration
 chart_window_feature 사전 생성 batch 초기 구현
 검색엔진 서버 request/response DTO와 `SearchEngineClient` 구현
 검색엔진 서버 request application/json multipart part 통합 검증
+검색엔진 입력용 고품질 analysis 임시 이미지 artifact
 검색엔진 서버 progressive endpoint 연동
   - POST /api/v1/searches/input-pattern
   - POST /api/v1/searches/results
@@ -123,6 +124,8 @@ multi_scale feature 저장 스키마와 batch generation은 아직 구현하지 
 `/api/v1/searches/input-pattern`의 `status=ok` 응답은 `input_pattern`과 `search_context`를 반드시 포함해야 한다. `/api/v1/searches/results`의 `status=ok` 응답은 `result_set`을 반드시 포함해야 한다. 누락 시 메인서버는 검색엔진 계약 위반으로 실패 처리한다.
 
 Spring은 짧은 transaction 안에서 `SearchEngineSearchRequest`, `SearchEngineResultsRequest` plain DTO를 만들고, 검색엔진 HTTP 호출은 이 DTO로 수행한다. detached `ChartSearchRequest` entity를 HTTP 경계 밖으로 넘기지 않는다.
+
+Spring은 `chart_search_request.analysis_image_json`에 저장된 임시 analysis 이미지를 `/input-pattern`에 전송한다. `chat_attachment`의 `display` 변형은 사용자 조회용 대표 파일로 유지하며, analysis 이미지 참조가 없을 때만 fallback으로 사용한다. analysis artifact는 검색 job이 더 이상 이미지를 필요로 하지 않으면 best-effort로 삭제한다.
 listingId는 Spring market catalog 포맷을 사용한다. COIN_M_FUTURES는 `binance-coinm-perp-{symbol}`이며, `binance-coin-futures-{symbol}`는 현재 Spring에서 지원하지 않는다.
 `SearchEngineClient`는 FastAPI/uvicorn 검색엔진 서버와의 multipart 호환성을 위해 `SimpleClientHttpRequestFactory`를 사용한다. `JdkClientHttpRequestFactory`로 되돌릴 때는 실제 검색엔진 서버 통합 smoke test를 먼저 통과해야 한다.
 ```

@@ -2,6 +2,8 @@ package wcwdfu.weasel.search.service;
 
 import java.time.Instant;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,6 +29,8 @@ import wcwdfu.weasel.search.infra.SearchEngineSearchResponse;
 
 @Service
 public class ChartSearchJobService {
+
+    private static final Logger log = LoggerFactory.getLogger(ChartSearchJobService.class);
 
     private final ChartSearchRequestRepository searchRequestRepository;
     private final ChartSearchResultSetRepository resultSetRepository;
@@ -60,50 +64,55 @@ public class ChartSearchJobService {
             return;
         }
 
-        SearchEngineSearchResponse inputPatternResponse =
-            searchEngineClient.inputPattern(input.request(), input.imageFilename(), input.imageContent());
-        if (inputPatternResponse == null) {
-            throw new IllegalStateException("Search engine input pattern response was empty.");
-        }
-        if ("needs_clarification".equals(inputPatternResponse.status())) {
-            completeWithNeedsInput(searchRequestId, inputPatternResponse);
-            return;
-        }
-        if (!"ok".equals(inputPatternResponse.status())) {
-            completeWithFailedResponse(searchRequestId, inputPatternResponse);
-            return;
-        }
-        requireProgressivePayload(
-            inputPatternResponse,
-            "input_pattern",
-            ChartSearchResultPayloadMapper.inputPattern(inputPatternResponse)
-        );
-        requireProgressivePayload(
-            inputPatternResponse,
-            "search_context",
-            ChartSearchResultPayloadMapper.searchContext(inputPatternResponse)
-        );
+        try {
+            JobImage image = loadImage(input.imageReference());
+            SearchEngineSearchResponse inputPatternResponse =
+                searchEngineClient.inputPattern(input.request(), image.filename(), image.content());
+            if (inputPatternResponse == null) {
+                throw new IllegalStateException("Search engine input pattern response was empty.");
+            }
+            if ("needs_clarification".equals(inputPatternResponse.status())) {
+                completeWithNeedsInput(searchRequestId, inputPatternResponse);
+                return;
+            }
+            if (!"ok".equals(inputPatternResponse.status())) {
+                completeWithFailedResponse(searchRequestId, inputPatternResponse);
+                return;
+            }
+            requireProgressivePayload(
+                inputPatternResponse,
+                "input_pattern",
+                ChartSearchResultPayloadMapper.inputPattern(inputPatternResponse)
+            );
+            requireProgressivePayload(
+                inputPatternResponse,
+                "search_context",
+                ChartSearchResultPayloadMapper.searchContext(inputPatternResponse)
+            );
 
-        SearchEngineResultsRequest resultsRequest = saveInputPattern(searchRequestId, inputPatternResponse);
-        if (resultsRequest == null) {
-            return;
-        }
+            SearchEngineResultsRequest resultsRequest = saveInputPattern(searchRequestId, inputPatternResponse);
+            if (resultsRequest == null) {
+                return;
+            }
 
-        SearchEngineSearchResponse resultsResponse = searchEngineClient.results(resultsRequest);
-        if (resultsResponse == null) {
-            throw new IllegalStateException("Search engine results response was empty.");
-        }
-        if ("needs_clarification".equals(resultsResponse.status())) {
-            completeWithNeedsInput(searchRequestId, resultsResponse);
-            return;
-        }
-        if (!"ok".equals(resultsResponse.status()) && !"not_found".equals(resultsResponse.status())) {
-            completeWithFailedResponse(searchRequestId, resultsResponse);
-            return;
-        }
-        requireProgressivePayload(resultsResponse, "result_set", resultsResponse.resultSet());
+            SearchEngineSearchResponse resultsResponse = searchEngineClient.results(resultsRequest);
+            if (resultsResponse == null) {
+                throw new IllegalStateException("Search engine results response was empty.");
+            }
+            if ("needs_clarification".equals(resultsResponse.status())) {
+                completeWithNeedsInput(searchRequestId, resultsResponse);
+                return;
+            }
+            if (!"ok".equals(resultsResponse.status()) && !"not_found".equals(resultsResponse.status())) {
+                completeWithFailedResponse(searchRequestId, resultsResponse);
+                return;
+            }
+            requireProgressivePayload(resultsResponse, "result_set", resultsResponse.resultSet());
 
-        completeWithResults(searchRequestId, resultsResponse);
+            completeWithResults(searchRequestId, resultsResponse);
+        } finally {
+            deleteAnalysisImage(searchRequestId, input.analysisImage());
+        }
     }
 
     private void requireProgressivePayload(
@@ -128,8 +137,7 @@ public class ChartSearchJobService {
             }
             return new JobInput(
                 SearchEngineSearchRequest.from(request),
-                filename(request),
-                imageContent(request)
+                imageReference(request)
             );
         });
     }
@@ -213,14 +221,59 @@ public class ChartSearchJobService {
         });
     }
 
-    private StoredChatAttachmentContent imageContent(ChartSearchRequest request) {
+    private JobImageReference imageReference(ChartSearchRequest request) {
+        String fallbackFilename = filename(request);
+        return ChartSearchAnalysisImageReference.fromJson(request.getAnalysisImageJson(), fallbackFilename)
+            .map(analysisImage -> new JobImageReference(
+                analysisImage.filename(),
+                analysisImage.storageProvider(),
+                analysisImage.storageKey(),
+                analysisImage.mimeType(),
+                analysisImage.fileSizeBytes(),
+                analysisImage
+            ))
+            .orElseGet(() -> displayImageReference(request, fallbackFilename));
+    }
+
+    private JobImageReference displayImageReference(ChartSearchRequest request, String fallbackFilename) {
         ChatAttachment attachment = request.getImageAttachment();
-        return attachmentStorage.load(
+        return new JobImageReference(
+            fallbackFilename,
             attachment.getStorageProvider(),
             attachment.getStorageKey(),
             attachment.getMimeType(),
-            attachment.getFileSizeBytes()
+            attachment.getFileSizeBytes(),
+            null
         );
+    }
+
+    private JobImage loadImage(JobImageReference reference) {
+        StoredChatAttachmentContent content = attachmentStorage.load(
+            reference.storageProvider(),
+            reference.storageKey(),
+            reference.mimeType(),
+            reference.fileSizeBytes()
+        );
+        return new JobImage(reference.filename(), content);
+    }
+
+    private void deleteAnalysisImage(Long searchRequestId, ChartSearchAnalysisImageReference analysisImage) {
+        if (analysisImage == null) {
+            return;
+        }
+        try {
+            analysisImage.delete(attachmentStorage);
+            transactionTemplate.executeWithoutResult(status -> searchRequestRepository.findById(searchRequestId)
+                .ifPresent(request -> request.markAnalysisImageDeleted(Instant.now())));
+        } catch (RuntimeException exception) {
+            log.warn(
+                "Failed to delete chart search analysis image. searchRequestId={}, storageProvider={}, storageKey={}",
+                searchRequestId,
+                analysisImage.storageProvider(),
+                analysisImage.storageKey(),
+                exception
+            );
+        }
     }
 
     private String filename(ChartSearchRequest request) {
@@ -318,8 +371,27 @@ public class ChartSearchJobService {
 
     private record JobInput(
         SearchEngineSearchRequest request,
-        String imageFilename,
-        StoredChatAttachmentContent imageContent
+        JobImageReference imageReference
+    ) {
+
+        ChartSearchAnalysisImageReference analysisImage() {
+            return imageReference.analysisImage();
+        }
+    }
+
+    private record JobImageReference(
+        String filename,
+        String storageProvider,
+        String storageKey,
+        String mimeType,
+        long fileSizeBytes,
+        ChartSearchAnalysisImageReference analysisImage
+    ) {
+    }
+
+    private record JobImage(
+        String filename,
+        StoredChatAttachmentContent content
     ) {
     }
 

@@ -44,13 +44,15 @@ Service identity: "Historical Crypto Chart Similarity Search"
   - Google OAuth session login and `/api/v1/auth/me` / `/api/v1/auth/logout`.
   - User account, credit wallet/ledger, and Korean PortOne identity verification foundations.
   - Market data schema, Binance historical candle ingestion foundation, and market read APIs.
+  - Chart search orchestration foundation: chat/search request persistence, search-engine HTTP client, progressive `/input-pattern` and `/results` calls, SSE/polling responses, and temporary high-quality analysis image handoff.
 - In progress:
   - Binance batch operation hardening and derived candle aggregation expansion.
   - Frontend chart integration with backend market data APIs.
+  - Search-engine live integration verification and fixed-window feature generation hardening.
 - Blocked / Pending:
   - Real PortOne verification is pending business registration and channel contracting.
   - Full test execution depends on local PostgreSQL connection information and DB state.
-  - Analysis-server integration and chart similarity search APIs are not implemented yet.
+  - Full search quality depends on the Python search-engine implementation for image analysis, feature extraction, ranking, and live smoke tests.
 
 ## 4) Development Rules
 - Prefer existing code style and patterns.

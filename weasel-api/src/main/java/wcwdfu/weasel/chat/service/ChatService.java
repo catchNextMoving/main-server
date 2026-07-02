@@ -310,7 +310,8 @@ public class ChatService {
             savedMessage.message(),
             content,
             contentJson,
-            savedMessage.attachments()
+            savedMessage.attachments(),
+            savedMessage.storedAttachments()
         );
         if (assistantMessage != null) {
             thread.recordMessage(assistantMessage.getContent(), contentSupport.messageCreatedAt(assistantMessage));

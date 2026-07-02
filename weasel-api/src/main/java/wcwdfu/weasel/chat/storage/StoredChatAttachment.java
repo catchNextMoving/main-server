@@ -14,6 +14,7 @@ public record StoredChatAttachment(
     Integer height,
     String sha256,
     Map<String, Object> metadataJson,
-    List<String> storageKeys
+    List<String> storageKeys,
+    StoredImageVariant highQualityVariant
 ) {
 }

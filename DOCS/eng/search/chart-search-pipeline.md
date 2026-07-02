@@ -65,17 +65,19 @@ metadata conflict                    -> ask for confirmation
 ## Async Flow
 ```text
 1. Store USER chat_message and chat_attachment
-2. Create chart_search_request as RUNNING
-3. Store ASSISTANT message with status RUNNING, inputPattern null, and resultSet null
-4. Call search engine POST /api/v1/searches/input-pattern
-5. Store input_pattern and search_context
-6. Update ASSISTANT contentJson.inputPattern
-7. Notify frontend through SSE with RUNNING + stage=INPUT_PATTERN_READY
-8. Call search engine POST /api/v1/searches/results with input_pattern, search_context, and search_options
-9. Store result_set in chart_search_result_set and ASSISTANT contentJson.resultSet
-10. Mark chart_search_request as SUCCEEDED + stage=COMPLETED
-11. Notify frontend through SSE
-12. Keep polling status API as fallback
+2. Create a temporary high-quality analysis image artifact for the search engine
+3. Create chart_search_request as RUNNING, including analysis_image_json
+4. Store ASSISTANT message with status RUNNING, inputPattern null, and resultSet null
+5. Call search engine POST /api/v1/searches/input-pattern with the analysis image
+6. Store input_pattern and search_context
+7. Update ASSISTANT contentJson.inputPattern
+8. Notify frontend through SSE with RUNNING + stage=INPUT_PATTERN_READY
+9. Call search engine POST /api/v1/searches/results with input_pattern, search_context, and search_options
+10. Store result_set in chart_search_result_set and ASSISTANT.contentJson.resultSet
+11. Mark chart_search_request as SUCCEEDED + stage=COMPLETED
+12. Notify frontend through SSE
+13. Delete the temporary analysis image best-effort from the search job cleanup path
+14. Keep polling status API as fallback
 ```
 
 Search-engine HTTP calls can be long-running. Spring should keep only the persistence steps inside short DB transactions and emit SSE after commit. Before leaving a transaction boundary, Spring builds plain request DTOs for the next search-engine call; long-running HTTP calls must not depend on a detached JPA entity.
@@ -170,6 +172,7 @@ initial chart window feature generation batch
 ASSISTANT RUNNING message creation
 search engine request/response DTOs and HTTP client
 search engine request application/json multipart part integration verified
+temporary high-quality analysis image artifact for search-engine input
 progressive search engine endpoints integrated
   - POST /api/v1/searches/input-pattern
   - POST /api/v1/searches/results

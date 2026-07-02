@@ -14,10 +14,10 @@ UI 표시와 장기 보관 비용을 분리한다.
 raw original: 기본 저장 안 함
 display: 저장
 preview: 저장
-analysis: 저장 안 함, 분석 요청 중에만 생성/전달
+analysis: 비동기 검색 job용 임시 저장, 사용 후 best-effort 삭제
 ```
 
-기본 저장 파일은 2개다.
+기본 장기 저장 파일은 2개다.
 
 ```text
 display -> 사용자가 나중에 다시 볼 이미지
@@ -45,11 +45,13 @@ preview
 - local/S3 저장
 
 analysis
-- long edge max: 1600px
-- JPEG quality: 95 또는 PNG
+- long edge max: 4096px
+- JPEG quality: 95, max-bytes 초과 시 fallback 후보 사용
+- hard max size: 기본 8MB
 - 업스케일 금지
-- 저장 안 함
-- 분석 서버에 multipart/bytes로 전달
+- analysis-images 임시 고품질 analysis artifact로 저장
+- 검색엔진 서버에 multipart/bytes로 전달
+- 검색 job이 더 이상 이미지를 필요로 하지 않으면 삭제
 ```
 
 ## 업로드 검증
@@ -70,10 +72,12 @@ decode 실패: 400
 5. metadata 제거
 6. display 생성
 7. preview 생성
-8. 필요 시 analysis 임시 생성
+8. 첫 번째 검색 이미지용 analysis 임시 이미지 생성
 9. local 또는 S3에 display/preview 저장
 10. chat_attachment 1 row 저장
 11. variant 정보는 metadataJson에 저장
+12. chart_search_request.analysis_image_json에 analysis 임시 이미지 참조 저장
+13. 검색 job이 analysis 이미지를 사용한 뒤 임시 이미지 삭제
 ```
 
 ## DB 저장 방식
@@ -82,6 +86,7 @@ decode 실패: 400
 ```text
 chat_attachment.storageKey -> display 대표 파일
 chat_attachment.metadataJson.variants.preview -> preview 파일
+chart_search_request.analysis_image_json -> 검색엔진 입력용 임시 이미지 참조
 ```
 
 예시:
@@ -120,6 +125,7 @@ chat_attachment.metadataJson.variants.preview -> preview 파일
 ```text
 chat-attachments/{yyyy}/{MM}/{userId}/{attachmentUuid}/display.jpg
 chat-attachments/{yyyy}/{MM}/{userId}/{attachmentUuid}/preview.jpg
+analysis-images/{yyyy}/{MM}/{userId}/{attachmentUuid}/analysis.jpg
 ```
 
 raw/debug 저장이 필요한 경우만:
@@ -142,19 +148,18 @@ app.chat.attachment-storage.preview-long-edge=512
 app.chat.attachment-storage.preview-jpeg-quality=76
 app.chat.attachment-storage.preview-target-bytes=102400
 app.chat.attachment-storage.preview-max-bytes=153600
-app.chat.attachment-storage.analysis-long-edge=1600
+app.chat.attachment-storage.analysis-long-edge=4096
 app.chat.attachment-storage.analysis-jpeg-quality=95
+app.chat.attachment-storage.analysis-max-bytes=8388608
 app.chat.attachment-storage.max-image-bytes=8388608
 app.chat.attachment-storage.max-pixel-count=16000000
 ```
 
 ## 다음 구현 작업
-1. 현재 `ChatAttachmentStorage` 계약을 variant 저장에 맞게 확장한다.
-2. local/S3 저장소 모두 display/preview 저장을 지원하게 한다.
-3. 이미지 decode/resize/compress 컴포넌트를 추가한다.
-4. `chat_attachment.metadata_json`에 variant 정보를 저장한다.
-5. attachment content 조회 시 `variant=preview|display` 선택을 지원한다.
-6. 검색 job은 analysis 임시 이미지를 분석 서버에 전달하도록 연결한다.
+1. local storage 기준 display/preview 저장과 analysis 임시 이미지 생성/삭제는 구현되어 있다.
+2. S3 저장소 구현이 추가되면 동일한 analysis 임시 저장/삭제 계약을 맞춘다.
+3. 실제 검색엔진 서버를 띄운 E2E smoke test로 analysis 이미지 전송을 검증한다.
+4. 필요 시 운영 환경에서 누락 임시 파일 정리용 cleanup job을 별도 작업으로 추가한다.
 
 ## 주의
 `DOCS/*/image/image-input-policy*`는 예전 검색 메타데이터 정책을 포함한다.

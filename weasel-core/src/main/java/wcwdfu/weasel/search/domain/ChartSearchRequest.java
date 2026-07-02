@@ -14,6 +14,7 @@ import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
@@ -122,6 +123,10 @@ public class ChartSearchRequest {
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "search_context_json", columnDefinition = "jsonb")
     private Map<String, Object> searchContextJson;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "analysis_image_json", columnDefinition = "jsonb")
+    private Map<String, Object> analysisImageJson;
 
     @Column(name = "error_code", length = 80)
     private String errorCode;
@@ -279,6 +284,10 @@ public class ChartSearchRequest {
         return searchContextJson;
     }
 
+    public Map<String, Object> getAnalysisImageJson() {
+        return analysisImageJson;
+    }
+
     public String getErrorCode() {
         return errorCode;
     }
@@ -349,6 +358,22 @@ public class ChartSearchRequest {
             return;
         }
         this.searchContextJson = searchContextJson;
+    }
+
+    public void attachAnalysisImage(Map<String, Object> analysisImageJson) {
+        if (analysisImageJson == null || analysisImageJson.isEmpty()) {
+            return;
+        }
+        this.analysisImageJson = analysisImageJson;
+    }
+
+    public void markAnalysisImageDeleted(Instant deletedAt) {
+        if (this.analysisImageJson == null) {
+            return;
+        }
+        Map<String, Object> updated = new LinkedHashMap<>(this.analysisImageJson);
+        updated.put("deletedAt", deletedAt.toString());
+        this.analysisImageJson = updated;
     }
 
     public void attachAnalysisData(

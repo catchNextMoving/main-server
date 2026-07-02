@@ -97,6 +97,7 @@ initial chart_window_feature precompute batch
 ASSISTANT RUNNING message creation
 search engine request/response DTOs and HTTP client
 search engine request application/json multipart part integration verified
+temporary high-quality analysis image artifact for search-engine input
 progressive search engine endpoints integrated
   - POST /api/v1/searches/input-pattern
   - POST /api/v1/searches/results
@@ -112,6 +113,8 @@ frontend resultSet mapper
 `/api/v1/searches/input-pattern` with `status=ok` must include both `input_pattern` and `search_context`. `/api/v1/searches/results` with `status=ok` must include `result_set`. Missing required progressive fields are treated as a search-engine contract violation.
 
 Spring builds `SearchEngineSearchRequest` and `SearchEngineResultsRequest` inside short transaction scopes and performs the search-engine HTTP calls with those plain DTOs. Do not pass a detached `ChartSearchRequest` entity across the HTTP boundary.
+
+Spring sends the temporary analysis image referenced by `chart_search_request.analysis_image_json` to `/input-pattern`. The chat attachment `display` variant remains the user-facing representative file and is only used as a fallback when no analysis image reference is available. The analysis artifact is deleted best-effort after the search job no longer needs it.
 
 `listingId` must use the Spring market catalog format. `COIN_M_FUTURES` is `binance-coinm-perp-{symbol}`; `binance-coin-futures-{symbol}` is not supported by Spring currently.
 

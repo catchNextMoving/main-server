@@ -19,6 +19,8 @@ import wcwdfu.weasel.chat.domain.ChatMessageRole;
 import wcwdfu.weasel.chat.domain.ChatThread;
 import wcwdfu.weasel.chat.infra.ChatMessageRepository;
 import wcwdfu.weasel.chat.service.ChatApiException;
+import wcwdfu.weasel.chat.storage.StoredChatAttachment;
+import wcwdfu.weasel.chat.storage.StoredImageVariant;
 import wcwdfu.weasel.search.domain.ChartSearchAssetScope;
 import wcwdfu.weasel.search.domain.ChartSearchRequest;
 import wcwdfu.weasel.search.infra.ChartSearchRequestRepository;
@@ -55,7 +57,8 @@ class ChartSearchChatServiceTest {
             userMessage,
             "",
             null,
-            List.of(attachment)
+            List.of(attachment),
+            List.of(storedAttachment())
         );
 
         ArgumentCaptor<ChartSearchRequest> captor = ArgumentCaptor.forClass(ChartSearchRequest.class);
@@ -64,6 +67,7 @@ class ChartSearchChatServiceTest {
         assertThat(request.getAssetScope()).isEqualTo(ChartSearchAssetScope.ANY_ASSET_CLASS);
         assertThat(request.getSearchSettingsJson()).containsEntry("assetScope", "ANY_ASSET_CLASS");
         assertThat(request.getSearchSettingsJson()).containsEntry("searchProfile", "fixed_window");
+        assertThat(request.getAnalysisImageJson()).containsEntry("storageKey", "analysis-images/test/analysis.jpg");
         ArgumentCaptor<ChatMessage> messageCaptor = ArgumentCaptor.forClass(ChatMessage.class);
         verify(messageRepository).saveAndFlush(messageCaptor.capture());
         assertThat(messageCaptor.getValue().getContentJson())
@@ -94,7 +98,8 @@ class ChartSearchChatServiceTest {
             userMessage,
             "",
             Map.of("searchPreferences", Map.of("searchProfile", "fixed_window")),
-            List.of(attachment)
+            List.of(attachment),
+            List.of(storedAttachment())
         );
 
         ArgumentCaptor<ChartSearchRequest> captor = ArgumentCaptor.forClass(ChartSearchRequest.class);
@@ -123,7 +128,8 @@ class ChartSearchChatServiceTest {
             userMessage,
             "",
             Map.of("searchPreferences", Map.of("searchProfile", "multi_scale")),
-            List.of(attachment)
+            List.of(attachment),
+            List.of(storedAttachment())
         ))
             .isInstanceOf(ChatApiException.class)
             .hasMessage("Unsupported searchProfile. Supported values: fixed_window.")
@@ -192,5 +198,35 @@ class ChartSearchChatServiceTest {
         );
         ReflectionTestUtils.setField(attachment, "id", 30L);
         return attachment;
+    }
+
+    private StoredChatAttachment storedAttachment() {
+        return new StoredChatAttachment(
+            "IMAGE",
+            "LOCAL",
+            "chat-attachments/test/display.jpg",
+            "chart.png",
+            "image/jpeg",
+            100L,
+            100,
+            100,
+            "sha256",
+            Map.of(),
+            List.of(
+                "chat-attachments/test/display.jpg",
+                "chat-attachments/test/preview.jpg",
+                "analysis-images/test/analysis.jpg"
+            ),
+            new StoredImageVariant(
+                "LOCAL",
+                "analysis-images/test/analysis.jpg",
+                "analysis.jpg",
+                "image/jpeg",
+                120L,
+                200,
+                200,
+                "analysis-sha256"
+            )
+        );
     }
 }

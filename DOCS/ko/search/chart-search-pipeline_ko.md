@@ -287,17 +287,19 @@ feature generation batch는 기본적으로 symbol 단위 멀티스레딩으로 
 ## 메인 서버 처리 흐름
 ```text
 1. USER chat_message / chat_attachment 저장
-2. chart_search_request RUNNING 생성
-3. ASSISTANT RUNNING 메시지 저장
-4. 검색엔진 서버 POST /api/v1/searches/input-pattern 호출
-5. input_pattern / search_context 저장
-6. ASSISTANT contentJson에 inputPattern 추가
-7. RUNNING + stage=INPUT_PATTERN_READY SSE 발행
-8. 검색엔진 서버 POST /api/v1/searches/results 호출
-9. result_set을 chart_search_result_set과 ASSISTANT contentJson.resultSet에 저장
-10. chart_search_request SUCCEEDED + stage=COMPLETED 처리
-11. SSE 발행
-12. polling API는 fallback
+2. 검색엔진 입력용 고품질 analysis 임시 이미지 artifact 생성
+3. chart_search_request RUNNING 생성, analysis_image_json 포함
+4. ASSISTANT RUNNING 메시지 저장
+5. 검색엔진 서버 POST /api/v1/searches/input-pattern 호출, image part에는 analysis 이미지 사용
+6. input_pattern / search_context 저장
+7. ASSISTANT contentJson에 inputPattern 추가
+8. RUNNING + stage=INPUT_PATTERN_READY SSE 발행
+9. 검색엔진 서버 POST /api/v1/searches/results 호출
+10. result_set을 chart_search_result_set과 ASSISTANT contentJson.resultSet에 저장
+11. chart_search_request SUCCEEDED + stage=COMPLETED 처리
+12. SSE 발행
+13. 검색 job cleanup 경로에서 analysis 임시 이미지 best-effort 삭제
+14. polling API는 fallback
 ```
 
 검색엔진 HTTP 호출은 긴 작업이므로 DB transaction 안에서 오래 붙잡지 않는다. 메인서버는 단계별 저장 작업만 짧은 transaction으로 처리하고, SSE는 DB commit 이후 발행한다. transaction 경계를 벗어나기 전에 다음 검색엔진 호출에 필요한 plain request DTO를 만들어야 하며, 오래 걸리는 HTTP 호출은 detached JPA entity에 의존하지 않는다.
@@ -354,6 +356,7 @@ fixed_window table rename V8 migration
 chart window feature generation batch 초기 구현
 검색엔진 서버 request/response DTO와 HTTP client 구현
 검색엔진 서버 request application/json multipart part 통합 검증
+검색엔진 입력용 고품질 analysis 임시 이미지 artifact
 검색엔진 서버 progressive endpoint 연동
   - POST /api/v1/searches/input-pattern
   - POST /api/v1/searches/results

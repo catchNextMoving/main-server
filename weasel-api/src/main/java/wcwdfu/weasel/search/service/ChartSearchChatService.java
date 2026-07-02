@@ -10,6 +10,7 @@ import wcwdfu.weasel.chat.domain.ChatMessage;
 import wcwdfu.weasel.chat.domain.ChatMessageRole;
 import wcwdfu.weasel.chat.domain.ChatThread;
 import wcwdfu.weasel.chat.infra.ChatMessageRepository;
+import wcwdfu.weasel.chat.storage.StoredChatAttachment;
 import wcwdfu.weasel.search.domain.ChartSearchMarketScope;
 import wcwdfu.weasel.search.domain.ChartSearchMode;
 import wcwdfu.weasel.search.domain.ChartSearchRequest;
@@ -43,14 +44,15 @@ public class ChartSearchChatService {
         ChatMessage userMessage,
         String prompt,
         Map<String, Object> userContentJson,
-        List<ChatAttachment> attachments
+        List<ChatAttachment> attachments,
+        List<StoredChatAttachment> storedAttachments
     ) {
         if (attachments == null || attachments.isEmpty()) {
             return null;
         }
 
         ChartSearchSettings settings = ChartSearchSettings.from(userContentJson);
-        ChartSearchRequest searchRequest = searchRequestRepository.saveAndFlush(new ChartSearchRequest(
+        ChartSearchRequest searchRequest = new ChartSearchRequest(
             user,
             thread,
             userMessage,
@@ -67,7 +69,9 @@ public class ChartSearchChatService {
             settings.resultLimit(),
             settings.resultOffset(),
             settings.toJson()
-        ));
+        );
+        searchRequest.attachAnalysisImage(ChartSearchAnalysisImageReference.jsonFrom(storedAttachments));
+        searchRequestRepository.saveAndFlush(searchRequest);
         searchRequest.markRunning();
 
         String message = "Searching similar historical chart windows.";

@@ -194,7 +194,7 @@ image part:
 
 메인서버의 `SearchEngineClient`는 검색엔진 서버 multipart 호환성을 위해 `SimpleClientHttpRequestFactory`를 사용한다. `JdkClientHttpRequestFactory`는 로컬 FastAPI/uvicorn 검색엔진 서버와의 multipart 요청에서 400 응답을 유발하는 호환 문제가 확인됐으므로, 재변경 시 실제 검색엔진 서버를 띄운 통합 smoke test를 먼저 통과해야 한다.
 
-현재 메인서버는 업로드 이미지를 저장할 때 `display.jpg`와 `preview.jpg` 변형을 만든다. 검색엔진 서버에는 기본적으로 `display` 변형을 보낸다. 추후 분석 전용 고품질 변형이 추가되면 `analysis` 변형을 우선 사용한다.
+현재 메인서버는 업로드 이미지를 저장할 때 `display.jpg`와 `preview.jpg` 변형을 만들고, 첫 번째 검색 이미지에 대해 검색엔진 입력용 고품질 `analysis` 임시 이미지를 별도로 만든다. `/input-pattern` multipart `image` part에는 `chart_search_request.analysis_image_json`이 가리키는 `analysis` 이미지를 우선 전송한다. `analysis` 참조가 없거나 이미 삭제된 경우에만 기존 `display` 변형을 fallback으로 사용한다. `analysis` 임시 이미지는 검색 job이 더 이상 이미지를 필요로 하지 않으면 best-effort로 삭제한다.
 
 ### Request JSON
 ```json

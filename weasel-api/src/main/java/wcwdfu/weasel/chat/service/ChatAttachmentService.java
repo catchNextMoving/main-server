@@ -18,6 +18,7 @@ import wcwdfu.weasel.chat.domain.ChatAttachmentType;
 import wcwdfu.weasel.chat.domain.ChatMessage;
 import wcwdfu.weasel.chat.infra.ChatAttachmentRepository;
 import wcwdfu.weasel.chat.storage.ChatAttachmentStorage;
+import wcwdfu.weasel.chat.storage.ImageStorageOptions;
 import wcwdfu.weasel.chat.storage.StoredChatAttachment;
 import wcwdfu.weasel.chat.storage.StoredChatAttachmentContent;
 
@@ -59,7 +60,10 @@ public class ChatAttachmentService {
         List<StoredChatAttachment> storedImages = new ArrayList<>();
         try {
             for (MultipartFile image : images) {
-                storedImages.add(attachmentStorage.storeImage(userId, image));
+                ImageStorageOptions options = storedImages.isEmpty()
+                    ? ImageStorageOptions.withHighQualityVariant()
+                    : ImageStorageOptions.standard();
+                storedImages.add(attachmentStorage.storeImage(userId, image, options));
             }
             return storedImages;
         } catch (RuntimeException exception) {

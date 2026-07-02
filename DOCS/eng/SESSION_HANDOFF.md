@@ -118,7 +118,7 @@ POST /api/v1/identity-verifications/kr/portone/complete
 - Add file claiming with `FOR UPDATE SKIP LOCKED` for parallel batch workers.
 - Add `symbols=ALL`, `intervals=ALL`, and optional date filters to Binance discovery.
 - Optionally filter market catalog symbols/timeframes by actual imported candle availability.
-- Design chart image input, analysis-server integration, and similar-section search APIs.
+- Verify chart image search end-to-end with the live search engine and harden remaining failure mappings.
 - Confirm PortOne response fields with real credentials. This is on hold until business registration and channel contracting are available.
 - Implement token debit service for search execution.
 - Design idempotency key for search debit.
