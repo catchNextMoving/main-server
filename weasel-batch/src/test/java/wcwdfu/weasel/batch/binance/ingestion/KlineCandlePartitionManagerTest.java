@@ -15,7 +15,7 @@ class KlineCandlePartitionManagerTest {
     private final KlineCandlePartitionManager manager = new KlineCandlePartitionManager(jdbcTemplate);
 
     @Test
-    void ensureMonthlyPartitionShouldUseUtcPartitionBounds() {
+    void ensureMonthlyPartitionShouldUseKstPartitionBounds() {
         manager.ensureMonthlyPartition(YearMonth.of(2026, 5));
 
         ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
@@ -23,7 +23,7 @@ class KlineCandlePartitionManagerTest {
 
         assertThat(sqlCaptor.getValue())
             .contains("kline_candle_2026_05")
-            .contains("from ('2026-05-01 00:00:00+00')")
-            .contains("to ('2026-06-01 00:00:00+00')");
+            .contains("from ('2026-05-01 00:00:00+09')")
+            .contains("to ('2026-06-01 00:00:00+09')");
     }
 }

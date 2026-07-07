@@ -26,6 +26,17 @@ DISCOVERED -> DOWNLOADED -> IMPORTING -> IMPORTED
                                       -> FAILED
 ```
 
+상태 의미:
+
+```text
+DISCOVERED : discover 단계에서 ZIP 존재를 확인했고 아직 적재 전
+DOWNLOADED : ZIP 다운로드 완료, DB 적재 완료 전
+IMPORTING  : worker가 claim해서 처리 중
+IMPORTED   : 정상 적재 완료
+FAILED     : 처리 실패, error_message 확인 후 재시도 필요
+SKIPPED    : 스킵 처리용 상태
+```
+
 `market_data_file`은 수집 계획이자 작업 큐 역할을 한다. 동일 파일은 `market_symbol_id + data_type + interval_code + period_type + period_start` unique key로 중복 생성하지 않는다.
 
 ## 현재 Job 구조

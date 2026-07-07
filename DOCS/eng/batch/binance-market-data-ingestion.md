@@ -26,6 +26,17 @@ DISCOVERED -> DOWNLOADED -> IMPORTING -> IMPORTED
                                       -> FAILED
 ```
 
+Status meanings:
+
+```text
+DISCOVERED : ZIP was found during discovery and has not been ingested yet.
+DOWNLOADED : ZIP download completed, but database ingestion has not completed yet.
+IMPORTING  : a worker has claimed the row and is ingesting it.
+IMPORTED   : ZIP parsing and kline_candle upsert completed successfully.
+FAILED     : download, parse, or upsert failed. Check error_message before retry.
+SKIPPED    : reserved skip state; not normally used by monthly candle ingestion.
+```
+
 `market_data_file` acts as both the discovery result and the ingestion queue. Duplicate file work items are prevented by the unique key on `market_symbol_id + data_type + interval_code + period_type + period_start`.
 
 ## Current Job Structure
@@ -173,8 +184,8 @@ For large ingestion, first create the queue with `discover-monthly`, then run th
 
 ### ensureCandlePartitionsJob
 This job prepares monthly `kline_candle` partitions for an inclusive month range. It is intended to run once in a single process before large multi-process ingestion.
-Partition bounds are created as UTC instants because `kline_candle.open_time` is `timestamptz`.
-Existing partitions are not modified by this job. If a partition was created by an older version with local-time bounds, inspect and recreate that partition before relying on the corrected UTC boundary behavior.
+Partition bounds use the existing KST calendar-month convention, such as `2026-07-01 00:00:00+09`.
+Existing partitions are not modified by this job.
 
 Example:
 

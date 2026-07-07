@@ -40,8 +40,8 @@ public class KlineCandlePartitionManager {
 
     public void ensureMonthlyPartition(YearMonth yearMonth) {
         String partitionName = "kline_candle_%04d_%02d".formatted(yearMonth.getYear(), yearMonth.getMonthValue());
-        String from = utcMonthStart(yearMonth);
-        String to = utcMonthStart(yearMonth.plusMonths(1));
+        String from = kstMonthStart(yearMonth);
+        String to = kstMonthStart(yearMonth.plusMonths(1));
 
         jdbcTemplate.execute("""
             create table if not exists %s
@@ -50,7 +50,7 @@ public class KlineCandlePartitionManager {
             """.formatted(partitionName, from, to));
     }
 
-    private String utcMonthStart(YearMonth yearMonth) {
-        return "%04d-%02d-01 00:00:00+00".formatted(yearMonth.getYear(), yearMonth.getMonthValue());
+    private String kstMonthStart(YearMonth yearMonth) {
+        return "%04d-%02d-01 00:00:00+09".formatted(yearMonth.getYear(), yearMonth.getMonthValue());
     }
 }
