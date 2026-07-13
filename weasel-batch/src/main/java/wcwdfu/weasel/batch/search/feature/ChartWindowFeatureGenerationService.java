@@ -309,8 +309,7 @@ public class ChartWindowFeatureGenerationService {
         return switch (windowSize) {
             case 12 -> 4;
             case 24 -> 8;
-            case 48 -> 16;
-            case 96 -> 32;
+            case 48, 72, 96, 120, 144 -> 12;
             default -> throw new IllegalArgumentException("Unsupported window size: " + windowSize);
         };
     }

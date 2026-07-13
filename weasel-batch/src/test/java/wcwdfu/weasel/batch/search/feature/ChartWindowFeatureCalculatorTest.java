@@ -32,6 +32,20 @@ class ChartWindowFeatureCalculatorTest {
     }
 
     @Test
+    void calculateShouldCreateExtendedWindowEmbeddingDimension() {
+        ChartWindowFeatureRow row = calculator.calculate(
+            new ChartWindowFeatureSymbol(1L, "BINANCE", "SPOT", "BTCUSDT"),
+            "1h",
+            144,
+            "chart-window-v1",
+            candles(144)
+        );
+
+        assertThat(row.embeddingLiteral().substring(1, row.embeddingLiteral().length() - 1).split(","))
+            .hasSize(576);
+    }
+
+    @Test
     void calculateShouldUseNeutralPriceLevelWhenWindowHasFlatClosePrices() {
         List<ChartWindowFeatureCandle> candles = new ArrayList<>();
         Instant start = Instant.parse("2024-01-01T00:00:00Z");

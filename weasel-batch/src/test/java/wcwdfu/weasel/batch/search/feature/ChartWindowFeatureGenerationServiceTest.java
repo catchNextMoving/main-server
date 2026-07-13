@@ -155,6 +155,51 @@ class ChartWindowFeatureGenerationServiceTest {
             );
     }
 
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void generateShouldUseTwelveCandleStrideFromWindowSize48() {
+        NamedParameterJdbcTemplate jdbcTemplate = mock(NamedParameterJdbcTemplate.class);
+        when(jdbcTemplate.query(anyString(), any(Map.class), any(RowMapper.class)))
+            .thenAnswer(invocation -> {
+                String sql = invocation.getArgument(0, String.class);
+                if (sql.contains("from market_symbol")) {
+                    return List.of(new ChartWindowFeatureSymbol(1L, "BINANCE", "SPOT", "BTCUSDT"));
+                }
+                if (sql.contains("limit 1")) {
+                    return List.of(Instant.parse("2024-01-01T00:00:00Z"));
+                }
+                return candles(180);
+            });
+
+        CapturingWriter writer = new CapturingWriter();
+        ChartWindowFeatureGenerationService service = new ChartWindowFeatureGenerationService(
+            jdbcTemplate,
+            new ChartWindowFeatureCalculator(),
+            writer
+        );
+
+        ChartWindowFeatureGenerationResult result = service.generate(new ChartWindowFeatureGenerationRequest(
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of("1h"),
+            List.of(48, 72, 96, 120, 144),
+            1,
+            "chart-window-v1",
+            Instant.parse("2024-01-01T00:00:00Z"),
+            Instant.parse("2024-02-01T00:00:00Z")
+        ));
+
+        assertThat(result.generatedWindowCount()).isEqualTo(40L);
+        assertThat(writer.rows()).filteredOn(row -> row.windowSize() == 48)
+            .extracting(ChartWindowFeatureRow::windowStartTime)
+            .startsWith(
+                Instant.parse("2024-01-01T00:00:00Z"),
+                Instant.parse("2024-01-01T12:00:00Z")
+            );
+        assertThat(writer.rows()).filteredOn(row -> row.windowSize() == 144).hasSize(4);
+    }
+
     private static List<ChartWindowFeatureCandle> candles(int count) {
         return candles(Instant.parse("2024-01-01T00:00:00Z"), count);
     }

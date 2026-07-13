@@ -136,7 +136,10 @@ class ChartWindowFeatureWriter {
             case 12 -> "chart_window_feature_fixed_12";
             case 24 -> "chart_window_feature_fixed_24";
             case 48 -> "chart_window_feature_fixed_48";
+            case 72 -> "chart_window_feature_fixed_72";
             case 96 -> "chart_window_feature_fixed_96";
+            case 120 -> "chart_window_feature_fixed_120";
+            case 144 -> "chart_window_feature_fixed_144";
             default -> throw new IllegalArgumentException("Unsupported window size: " + windowSize);
         };
     }

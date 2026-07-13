@@ -22,7 +22,7 @@ public record ChartWindowFeatureGenerationRequest(
 ) {
 
     private static final List<String> DEFAULT_INTERVALS = List.of("1h", "4h", "1d", "3d", "1w");
-    private static final List<Integer> DEFAULT_WINDOW_SIZES = List.of(12, 24, 48, 96);
+    private static final List<Integer> DEFAULT_WINDOW_SIZES = List.of(12, 24, 48, 72, 96, 120, 144);
     private static final String DEFAULT_FEATURE_VERSION = "chart-window-v1";
 
     public static ChartWindowFeatureGenerationRequest from(Environment environment) {
