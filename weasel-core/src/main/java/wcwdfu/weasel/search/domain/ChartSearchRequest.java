@@ -118,7 +118,7 @@ public class ChartSearchRequest {
 
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "input_pattern_json", columnDefinition = "jsonb")
-    private Map<String, Object> inputPatternJson;
+    private ChartSearchInputPattern inputPatternJson;
 
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "search_context_json", columnDefinition = "jsonb")
@@ -276,7 +276,7 @@ public class ChartSearchRequest {
         return queryFeatureJson;
     }
 
-    public Map<String, Object> getInputPatternJson() {
+    public ChartSearchInputPattern getInputPatternJson() {
         return inputPatternJson;
     }
 
@@ -343,7 +343,7 @@ public class ChartSearchRequest {
         this.completedAt = Instant.now();
     }
 
-    public void attachInputPattern(Map<String, Object> inputPatternJson) {
+    public void attachInputPattern(ChartSearchInputPattern inputPatternJson) {
         if (inputPatternJson == null) {
             return;
         }

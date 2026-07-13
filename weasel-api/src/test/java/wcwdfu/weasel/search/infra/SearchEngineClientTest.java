@@ -29,6 +29,7 @@ import wcwdfu.weasel.search.domain.ChartSearchInstrumentTypeScope;
 import wcwdfu.weasel.search.domain.ChartSearchMarketScope;
 import wcwdfu.weasel.search.domain.ChartSearchMode;
 import wcwdfu.weasel.search.domain.ChartSearchRequest;
+import wcwdfu.weasel.search.domain.ChartSearchInputPattern;
 import wcwdfu.weasel.search.domain.ChartSearchSymbolMode;
 import wcwdfu.weasel.search.domain.ChartSearchTimeframeMode;
 import wcwdfu.weasel.user.account.domain.UserAccount;
@@ -93,7 +94,7 @@ class SearchEngineClientTest {
                 imageContent()
             );
 
-            assertThat(response.inputPattern()).containsEntry("symbol", "BTCUSDT");
+            assertThat(response.inputPattern().symbol()).isEqualTo("BTCUSDT");
             assertThat(response.searchContext()).containsEntry("featureVersion", "chart-window-v1");
             assertThat(captured.get().path()).isEqualTo("/api/v1/searches/input-pattern");
             assertThat(captured.get().contentType()).startsWith("multipart/form-data");
@@ -129,7 +130,7 @@ class SearchEngineClientTest {
             assertThat(captured.get().path()).isEqualTo("/api/v1/searches/results");
             assertThat(captured.get().contentType()).startsWith("application/json");
             assertThat(captured.get().body()).contains("\"request_id\":\"100\"");
-            assertThat(captured.get().body()).contains("\"input_pattern\":{\"symbol\":\"BTCUSDT\"}");
+            assertThat(captured.get().body()).contains("\"symbol\":\"BTCUSDT\"");
             assertThat(captured.get().body()).contains("\"search_context\":{\"featureVersion\":\"chart-window-v1\"}");
             assertThat(captured.get().body()).contains("\"search_options\"");
         }
@@ -160,7 +161,19 @@ class SearchEngineClientTest {
     private SearchEngineResultsRequest preparedResultsRequest() {
         return new SearchEngineResultsRequest(
             "100",
-            Map.of("symbol", "BTCUSDT"),
+            new ChartSearchInputPattern(
+                null,
+                null,
+                "BTCUSDT",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
+            ),
             Map.of("featureVersion", "chart-window-v1"),
             new SearchEngineSearchRequest.SearchOptions(
                 "fixed_window",

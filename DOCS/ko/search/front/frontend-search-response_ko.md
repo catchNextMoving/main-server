@@ -136,6 +136,7 @@ GET /api/v1/chart-search/requests/{requestId}
     "dataProvider": "binance",
     "pointCount": 48,
     "extractionConfidence": 1.0,
+    "extractionMethod": "database_with_image_tail",
     "points": [
       { "x": 0, "y": 0.0 },
       { "x": 1, "y": 0.04 }
@@ -144,6 +145,16 @@ GET /api/v1/chart-search/requests/{requestId}
   "resultSet": null
 }
 ```
+
+`inputPattern.extractionMethod`는 입력 패턴을 만든 데이터 출처를 나타낸다.
+
+- `database`: DB 원본 OHLCV 데이터 기반
+- `database_with_image_tail`: DB OHLCV 데이터에 이미지에서 추출한 최근 누락 구간을 보강
+- `image_fallback`: DB 범위가 충분하지 않아 이미지 인식으로 생성
+
+이전 검색 데이터에는 이 필드가 없을 수 있으므로 프론트는 `null` 또는 필드 누락을 허용한다.
+내부 검색용 `searchContext.querySource`는 `/results` 호출에 계속 사용되며 `extractionMethod`로 대체하지 않는다.
+대응 값은 각각 `db_ohlcv`, `db_ohlcv_with_image_tail`, `image_extracted`다.
 
 검색 완료:
 
@@ -162,6 +173,7 @@ GET /api/v1/chart-search/requests/{requestId}
     "instrumentType": "perpetual",
     "pointCount": 48,
     "extractionConfidence": 1.0,
+    "extractionMethod": "database_with_image_tail",
     "points": [
       { "x": 0, "y": 0.0 },
       { "x": 1, "y": 0.04 }

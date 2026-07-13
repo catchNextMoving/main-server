@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import wcwdfu.weasel.search.domain.ChartSearchInputPattern;
 import wcwdfu.weasel.search.infra.SearchEngineSearchResponse;
 
 class ChartSearchResultPayloadMapperTest {
@@ -82,7 +83,19 @@ class ChartSearchResultPayloadMapperTest {
             "100",
             "fixed_window",
             "image_extracted",
-            Map.of("symbol", "BTCUSDT", "timeframe", "1h"),
+            new ChartSearchInputPattern(
+                "crypto",
+                null,
+                "BTCUSDT",
+                null,
+                "1h",
+                null,
+                null,
+                1,
+                0.8,
+                "image_fallback",
+                List.of(Map.of("x", 0, "y", 0.22))
+            ),
             Map.of("status", "succeeded", "resultCount", 2, "results", List.of()),
             Map.of("featureVersion", "chart-window-v1"),
             null,
@@ -96,8 +109,12 @@ class ChartSearchResultPayloadMapperTest {
         Map<String, Object> resultSet = ChartSearchResultPayloadMapper.resultSet(response, 2, summary);
 
         assertThat(ChartSearchResultPayloadMapper.inputPattern(response))
-            .containsEntry("symbol", "BTCUSDT")
-            .containsEntry("timeframe", "1h");
+            .extracting(
+                ChartSearchInputPattern::symbol,
+                ChartSearchInputPattern::timeframe,
+                ChartSearchInputPattern::extractionMethod
+            )
+            .containsExactly("BTCUSDT", "1h", "image_fallback");
         assertThat(ChartSearchResultPayloadMapper.searchContext(response))
             .containsEntry("featureVersion", "chart-window-v1");
         assertThat(resultSet)

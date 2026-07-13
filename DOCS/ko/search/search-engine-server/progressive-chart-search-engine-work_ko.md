@@ -66,6 +66,7 @@ image   image/jpeg | image/png
     "dataProvider": "binance",
     "pointCount": 64,
     "extractionConfidence": 0.92,
+    "extractionMethod": "database",
     "points": [
       { "x": 0, "y": 0.22 },
       { "x": 1, "y": 0.2 },
@@ -219,8 +220,13 @@ instrumentType      spot, perpetual, futures, equity, etf 등
 dataProvider        binance 등
 pointCount          points 개수 또는 추출 기준 point 수
 extractionConfidence 0.0 ~ 1.0
+extractionMethod     database | database_with_image_tail | image_fallback
 points              normalized pattern points
 ```
+
+`extractionMethod`는 입력 패턴 생성에 사용한 데이터 출처를 나타낸다. `database`는 DB OHLCV만 사용한 경우, `database_with_image_tail`은 DB OHLCV에 이미지에서 추출한 최근 누락 구간을 보강한 경우, `image_fallback`은 DB 범위가 충분하지 않아 이미지 인식 fallback으로 생성한 경우다.
+
+`search_context.querySource`는 내부 검색용 필드로 유지한다. 매핑은 `database -> db_ohlcv`, `database_with_image_tail -> db_ohlcv_with_image_tail`, `image_fallback -> image_extracted`다.
 
 `points`는 아래 형태를 우선 사용한다.
 

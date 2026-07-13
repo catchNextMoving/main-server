@@ -94,6 +94,7 @@ Input pattern ready:
     "dataProvider": "binance",
     "pointCount": 48,
     "extractionConfidence": 1.0,
+    "extractionMethod": "database_with_image_tail",
     "points": [
       { "x": 0, "y": 0.0 },
       { "x": 1, "y": 0.04 }
@@ -102,6 +103,16 @@ Input pattern ready:
   "resultSet": null
 }
 ```
+
+`inputPattern.extractionMethod` identifies the data source used to build the input pattern.
+
+- `database`: original OHLCV data from the database
+- `database_with_image_tail`: database OHLCV supplemented with the latest missing intervals extracted from the image
+- `image_fallback`: image recognition fallback because the database range was insufficient
+
+Older searches may omit this field, so the frontend must allow a missing or `null` value.
+The internal `searchContext.querySource` remains required for the `/results` request and is not replaced by `extractionMethod`.
+The corresponding values are `db_ohlcv`, `db_ohlcv_with_image_tail`, and `image_extracted`.
 
 Succeeded:
 
@@ -120,6 +131,7 @@ Succeeded:
     "instrumentType": "perpetual",
     "pointCount": 48,
     "extractionConfidence": 1.0,
+    "extractionMethod": "database_with_image_tail",
     "points": [
       { "x": 0, "y": 0.0 },
       { "x": 1, "y": 0.04 }

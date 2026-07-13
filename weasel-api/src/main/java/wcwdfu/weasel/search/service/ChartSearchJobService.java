@@ -17,6 +17,7 @@ import wcwdfu.weasel.chat.infra.ChatThreadRepository;
 import wcwdfu.weasel.chat.storage.ChatAttachmentStorage;
 import wcwdfu.weasel.chat.storage.StoredChatAttachmentContent;
 import wcwdfu.weasel.search.api.response.ChartSearchStreamEvent;
+import wcwdfu.weasel.search.domain.ChartSearchInputPattern;
 import wcwdfu.weasel.search.domain.ChartSearchRequest;
 import wcwdfu.weasel.search.domain.ChartSearchRequestStatus;
 import wcwdfu.weasel.search.domain.ChartSearchResultSet;
@@ -118,14 +119,31 @@ public class ChartSearchJobService {
     private void requireProgressivePayload(
         SearchEngineSearchResponse response,
         String fieldName,
+        ChartSearchInputPattern payload
+    ) {
+        if (payload == null) {
+            throw missingProgressivePayload(response, fieldName);
+        }
+    }
+
+    private void requireProgressivePayload(
+        SearchEngineSearchResponse response,
+        String fieldName,
         Map<String, Object> payload
     ) {
         if (payload == null || payload.isEmpty()) {
-            throw new IllegalStateException(
-                "Search engine response for request %s is missing %s."
-                    .formatted(response.requestId(), fieldName)
-            );
+            throw missingProgressivePayload(response, fieldName);
         }
+    }
+
+    private IllegalStateException missingProgressivePayload(
+        SearchEngineSearchResponse response,
+        String fieldName
+    ) {
+        return new IllegalStateException(
+            "Search engine response for request %s is missing %s."
+                .formatted(response.requestId(), fieldName)
+        );
     }
 
     private JobInput loadJobInput(Long searchRequestId) {

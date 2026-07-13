@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.same;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -13,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -29,14 +31,17 @@ import wcwdfu.weasel.chat.storage.ChatAttachmentStorage;
 import wcwdfu.weasel.chat.storage.StoredChatAttachmentContent;
 import wcwdfu.weasel.search.domain.ChartSearchAssetScope;
 import wcwdfu.weasel.search.domain.ChartSearchInstrumentTypeScope;
+import wcwdfu.weasel.search.domain.ChartSearchInputPattern;
 import wcwdfu.weasel.search.domain.ChartSearchMode;
 import wcwdfu.weasel.search.domain.ChartSearchRequest;
 import wcwdfu.weasel.search.domain.ChartSearchRequestStatus;
 import wcwdfu.weasel.search.domain.ChartSearchSymbolMode;
 import wcwdfu.weasel.search.domain.ChartSearchTimeframeMode;
+import wcwdfu.weasel.search.api.response.ChartSearchStreamEvent;
 import wcwdfu.weasel.search.infra.ChartSearchRequestRepository;
 import wcwdfu.weasel.search.infra.ChartSearchResultSetRepository;
 import wcwdfu.weasel.search.infra.SearchEngineClient;
+import wcwdfu.weasel.search.infra.SearchEngineResultsRequest;
 import wcwdfu.weasel.search.infra.SearchEngineSearchResponse;
 import wcwdfu.weasel.user.account.domain.UserAccount;
 
@@ -90,6 +95,34 @@ class ChartSearchJobServiceTest {
         verify(attachmentStorage).delete("LOCAL", "analysis-images/test/analysis.jpg");
         assertThat(request.getStatus()).isEqualTo(ChartSearchRequestStatus.SUCCEEDED);
         assertThat(request.getAnalysisImageJson()).containsKey("deletedAt");
+        assertThat(request.getInputPatternJson().extractionMethod())
+            .isEqualTo("database_with_image_tail");
+        assertThat(request.getSearchContextJson())
+            .containsEntry("querySource", "db_ohlcv_with_image_tail");
+        assertThat(request.getAssistantMessage().getContentJson())
+            .extractingByKey("inputPattern")
+            .isInstanceOfSatisfying(
+                ChartSearchInputPattern.class,
+                pattern -> assertThat(pattern.extractionMethod()).isEqualTo("database_with_image_tail")
+            );
+
+        ArgumentCaptor<SearchEngineResultsRequest> resultsRequestCaptor =
+            ArgumentCaptor.forClass(SearchEngineResultsRequest.class);
+        verify(searchEngineClient).results(resultsRequestCaptor.capture());
+        assertThat(resultsRequestCaptor.getValue().inputPattern().extractionMethod())
+            .isEqualTo("database_with_image_tail");
+        assertThat(resultsRequestCaptor.getValue().searchContext())
+            .containsEntry("querySource", "db_ohlcv_with_image_tail");
+
+        ArgumentCaptor<ChartSearchStreamEvent> eventCaptor = ArgumentCaptor.forClass(ChartSearchStreamEvent.class);
+        verify(streamService, atLeastOnce()).publish(eq(1L), eq(10L), eventCaptor.capture());
+        assertThat(eventCaptor.getAllValues())
+            .anySatisfy(event -> assertThat(event.assistantContentJson())
+                .extractingByKey("inputPattern")
+                .isInstanceOfSatisfying(
+                    ChartSearchInputPattern.class,
+                    pattern -> assertThat(pattern.extractionMethod()).isEqualTo("database_with_image_tail")
+                ));
     }
 
     private ChartSearchRequest runningRequestWithAnalysisImage() {
@@ -181,10 +214,13 @@ class ChartSearchJobServiceTest {
             "ok",
             "100",
             "fixed_window",
-            "image_extracted",
-            Map.of("symbol", "BTCUSDT", "timeframe", "1h"),
+            "db_ohlcv_with_image_tail",
+            inputPattern(),
             null,
-            Map.of("featureVersion", "chart-window-v1"),
+            Map.of(
+                "featureVersion", "chart-window-v1",
+                "querySource", "db_ohlcv_with_image_tail"
+            ),
             null,
             null,
             List.of(),
@@ -199,14 +235,30 @@ class ChartSearchJobServiceTest {
             "100",
             "fixed_window",
             "image_extracted",
-            Map.of("symbol", "BTCUSDT", "timeframe", "1h"),
+            null,
             Map.of("status", "succeeded", "resultCount", 0, "results", List.of()),
-            Map.of("featureVersion", "chart-window-v1"),
+            null,
             null,
             null,
             List.of(),
             List.of(),
             List.of()
+        );
+    }
+
+    private ChartSearchInputPattern inputPattern() {
+        return new ChartSearchInputPattern(
+            "crypto",
+            "BINANCE_USDT_FUTURES",
+            "BTCUSDT",
+            "BINANCE",
+            "1h",
+            "perpetual",
+            "binance",
+            1,
+            1.0,
+            "database_with_image_tail",
+            List.of(Map.of("x", 0, "y", 0.22))
         );
     }
 

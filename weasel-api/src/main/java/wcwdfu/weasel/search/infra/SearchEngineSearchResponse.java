@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import wcwdfu.weasel.search.domain.ChartSearchInputPattern;
 
 @JsonIgnoreProperties(ignoreUnknown = false)
 public record SearchEngineSearchResponse(
@@ -17,7 +18,7 @@ public record SearchEngineSearchResponse(
     @JsonProperty("query_source")
     String querySource,
     @JsonProperty("input_pattern")
-    Map<String, Object> inputPattern,
+    ChartSearchInputPattern inputPattern,
     @JsonProperty("result_set")
     Map<String, Object> resultSet,
     @JsonProperty("search_context")

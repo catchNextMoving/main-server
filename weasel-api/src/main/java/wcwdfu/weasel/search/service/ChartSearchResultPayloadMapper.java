@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.LinkedHashMap;
 import java.util.Locale;
+import wcwdfu.weasel.search.domain.ChartSearchInputPattern;
 import wcwdfu.weasel.search.infra.SearchEngineSearchResponse;
 
 final class ChartSearchResultPayloadMapper {
@@ -61,7 +62,7 @@ final class ChartSearchResultPayloadMapper {
         return response.results() == null ? 0 : response.results().size();
     }
 
-    static Map<String, Object> inputPattern(SearchEngineSearchResponse response) {
+    static ChartSearchInputPattern inputPattern(SearchEngineSearchResponse response) {
         return response.inputPattern();
     }
 

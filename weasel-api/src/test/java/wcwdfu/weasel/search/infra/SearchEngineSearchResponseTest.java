@@ -7,12 +7,35 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 import java.math.BigDecimal;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
+import wcwdfu.weasel.search.domain.ChartSearchInputPattern;
 
 class SearchEngineSearchResponseTest {
 
     private static final ObjectMapper OBJECT_MAPPER = JsonMapper.builder()
         .findAndAddModules()
         .build();
+
+    @Test
+    void allowsLegacyInputPatternWithoutExtractionMethod() throws Exception {
+        String json = """
+            {
+              "status": "ok",
+              "request_id": "legacy-100",
+              "input_pattern": {
+                "symbol": "BTCUSDT",
+                "timeframe": "1h",
+                "points": [0.22, 0.2]
+              },
+              "search_context": {}
+            }
+            """;
+
+        SearchEngineSearchResponse response = OBJECT_MAPPER.readValue(json, SearchEngineSearchResponse.class);
+
+        assertThat(response.inputPattern().symbol()).isEqualTo("BTCUSDT");
+        assertThat(response.inputPattern().extractionMethod()).isNull();
+        assertThat(response.inputPattern().points()).containsExactly(0.22, 0.2);
+    }
 
     @Test
     void deserializesAnalysisSearchResponseContract() throws Exception {
@@ -26,6 +49,7 @@ class SearchEngineSearchResponseTest {
                 "assetClass": "crypto",
                 "symbol": "BTCUSDT",
                 "timeframe": "1h",
+                "extractionMethod": "database_with_image_tail",
                 "points": [{"x": 0, "y": 0.22}]
               },
               "result_set": {
@@ -127,7 +151,12 @@ class SearchEngineSearchResponseTest {
         SearchEngineSearchResponse response = OBJECT_MAPPER.readValue(json, SearchEngineSearchResponse.class);
 
         assertThat(response.searchProfile()).isEqualTo("fixed_window");
-        assertThat(response.inputPattern()).containsEntry("symbol", "BTCUSDT");
+        assertThat(response.inputPattern())
+            .extracting(
+                ChartSearchInputPattern::symbol,
+                ChartSearchInputPattern::extractionMethod
+            )
+            .containsExactly("BTCUSDT", "database_with_image_tail");
         assertThat(response.resultSet()).containsEntry("resultCount", 1);
         assertThat(response.searchContext()).containsEntry("featureVersion", "chart-window-v1");
         assertThat(response.query().windowSize()).isEqualTo(48);
