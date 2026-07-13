@@ -40,7 +40,7 @@ SKIPPED    : reserved skip state; not normally used by monthly candle ingestion.
 `market_data_file` acts as both the discovery result and the ingestion queue. Duplicate file work items are prevented by the unique key on `market_symbol_id + data_type + interval_code + period_type + period_start`.
 
 ## Current Job Structure
-Binance kline ingestion is split into six Spring Batch Jobs.
+Binance kline ingestion and feature generation are split into seven Spring Batch Jobs.
 
 ```text
 discoverMonthlyKlineJob
@@ -49,6 +49,7 @@ ingestSingleKlineFileJob
 discoverAndIngestKlineJob
 ensureCandlePartitionsJob
 aggregateKlineCandlesJob
+generateChartWindowFeaturesJob
 ```
 
 The existing CLI aliases are kept.
@@ -60,6 +61,7 @@ The existing CLI aliases are kept.
 --job=discover-and-ingest -> discoverAndIngestKlineJob
 --job=ensure-candle-partitions -> ensureCandlePartitionsJob
 --job=aggregate-candles -> aggregateKlineCandlesJob
+--job=generate-chart-window-features -> generateChartWindowFeaturesJob
 ```
 
 Each run is recorded in Spring Batch metadata under the actual Job name. Important inputs such as `requestedJob`, `marketType`, `symbol(s)`, `interval(s)`, and `limit` are also stored as JobParameters.
@@ -222,6 +224,10 @@ Daily aggregation uses explicit bucket policies. `3d` buckets are anchored from 
 
 ### generateChartWindowFeaturesJob
 This job precomputes fixed-window chart embeddings from stored `kline_candle` rows into the `chart_window_feature_fixed_*` table family.
+
+V12 adds the `chart_window_feature_multi_scale` storage schema for raw window sizes `48,72,96,120,144`, normalized to resolution 96 and stored as `vector(384)`. It uses interval and raw-window leaf partitions with an L2 HNSW index on each leaf. Multi-scale generation is not implemented yet, so this job remains fixed-window only.
+
+The default window sizes are `12,24,48,72,96,120,144`. The stride is 4 for window size 12, 8 for window size 24, and 12 for every window size from 48 onward. A single size can be selected with `--window-size`, and multiple sizes can be selected with `--window-sizes`.
 
 The target period can be provided with `target-month`, `start-month`/`end-month`, `target-day`, or `start-day`/`end-day`.
 

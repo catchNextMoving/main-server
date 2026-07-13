@@ -93,6 +93,7 @@ chart_search_request
 chart_search_result_set
 legacy chart_window_feature draft table
 fixed_window pgvector feature tables
+multi_scale pgvector storage schema from V12
 initial chart_window_feature precompute batch
 ASSISTANT RUNNING message creation
 search engine request/response DTOs and HTTP client
@@ -120,6 +121,10 @@ Spring sends the temporary analysis image referenced by `chart_search_request.an
 
 `SearchEngineClient` uses `SimpleClientHttpRequestFactory` for multipart compatibility with the FastAPI/uvicorn search engine server. Do not switch it back to `JdkClientHttpRequestFactory` without passing a live search-engine multipart smoke test.
 
+V12 adds `chart_window_feature_multi_scale` with raw sizes `48,72,96,120,144`, normalization resolution 96, `vector(384)`, and 25 L2 HNSW leaf indexes partitioned by interval and raw size. The initial feature version is `chart-multi-scale-v1`. Multi-scale batch generation is not implemented yet.
+
+The settled retrieval policy uses fixed-window only below 48 detected candles and fixed-window plus multi-scale candidates at 48 or more candles. The latter path must deduplicate and apply a common reranker instead of comparing raw distances across embedding spaces. Spring's automatic/hybrid profile contract and search-engine routing are not implemented yet.
+
 Main locations:
 
 ```text
@@ -135,7 +140,8 @@ chart region extraction
 image feature extraction
 prompt intent extraction
 feature generation operational verification
-multi_scale feature storage schema and batch generation
+multi_scale feature batch generation
+fixed-window + multi-scale hybrid retrieval and common reranking for queries with at least 48 candles
 live smoke test against progressive search engine endpoints
 outcome calculation policy
 ```
@@ -145,6 +151,7 @@ outcome calculation policy
 2. Add a live smoke test against the search engine progressive endpoints.
 3. Harden failure and timeout mapping.
 4. Operationally verify chart_window_feature_fixed_* generation.
+5. Implement multi-scale feature generation and automatic hybrid retrieval.
 
 ## Architecture Note
 ```text

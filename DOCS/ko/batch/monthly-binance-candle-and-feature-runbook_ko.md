@@ -191,16 +191,19 @@ FAILED 재시도:
 
 ```text
 검색엔진 서버가 사용할 fixed-window chart embedding을 생성한다.
-출력 대상은 chart_window_feature_fixed_12, fixed_24, fixed_48, fixed_96 테이블이다.
+출력 대상은 window size별 chart_window_feature_fixed_* 테이블이다.
+V12의 chart_window_feature_multi_scale 저장 스키마는 별도로 존재하지만 multi-scale batch generation은 아직 이 Job에 연결하지 않는다.
 ```
 
 기본 대상:
 
 ```text
 intervals: 1h,4h,1d,3d,1w
-window-sizes: 12,24,48,96
+window-sizes: 12,24,48,72,96,120,144
 feature-version: chart-window-v1
 ```
+
+stride는 window size 12에서 4, 24에서 8, 48 이상에서 12다.
 
 증분 생성 보정:
 
@@ -316,8 +319,29 @@ where feature_version = 'chart-window-v1'
   and window_start_time < timestamp with time zone '2026-07-01 00:00:00+00'
 group by interval_code
 union all
+select 'fixed_72' as feature_table, interval_code, count(*) as row_count
+from chart_window_feature_fixed_72
+where feature_version = 'chart-window-v1'
+  and window_end_time > timestamp with time zone '2026-06-01 00:00:00+00'
+  and window_start_time < timestamp with time zone '2026-07-01 00:00:00+00'
+group by interval_code
+union all
 select 'fixed_96' as feature_table, interval_code, count(*) as row_count
 from chart_window_feature_fixed_96
+where feature_version = 'chart-window-v1'
+  and window_end_time > timestamp with time zone '2026-06-01 00:00:00+00'
+  and window_start_time < timestamp with time zone '2026-07-01 00:00:00+00'
+group by interval_code
+union all
+select 'fixed_120' as feature_table, interval_code, count(*) as row_count
+from chart_window_feature_fixed_120
+where feature_version = 'chart-window-v1'
+  and window_end_time > timestamp with time zone '2026-06-01 00:00:00+00'
+  and window_start_time < timestamp with time zone '2026-07-01 00:00:00+00'
+group by interval_code
+union all
+select 'fixed_144' as feature_table, interval_code, count(*) as row_count
+from chart_window_feature_fixed_144
 where feature_version = 'chart-window-v1'
   and window_end_time > timestamp with time zone '2026-06-01 00:00:00+00'
   and window_start_time < timestamp with time zone '2026-07-01 00:00:00+00'

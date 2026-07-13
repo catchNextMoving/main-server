@@ -178,11 +178,11 @@ generateChartWindowFeaturesJob
 일봉 집계는 별도 bucket 정책을 사용한다. `3d`는 각 symbol의 최초 `1d` open time을 기준으로 3개씩 묶고, `1w`는 UTC 월요일 00:00 기준으로 묶는다.
 
 ### generateChartWindowFeaturesJob
-검색엔진 서버가 사용할 `fixed_window` 과거 chart window embedding을 사전 생성한다. 입력 candle은 `kline_candle`이고, 출력은 `chart_window_feature_fixed_12`, `chart_window_feature_fixed_24`, `chart_window_feature_fixed_48`, `chart_window_feature_fixed_96` 테이블이다.
+검색엔진 서버가 사용할 `fixed_window` 과거 chart window embedding을 사전 생성한다. 입력 candle은 `kline_candle`이고, 출력은 window size별 `chart_window_feature_fixed_*` 테이블이다.
 
 이 job은 V7 pgvector feature table과 V8 fixed table rename migration이 적용된 뒤 실행할 수 있다. PostgreSQL 서버에 pgvector가 설치되어 있지 않으면 V7 migration의 `create extension vector` 단계에서 실패한다.
 
-`multi_scale` feature table과 batch generation은 아직 구현하지 않는다. 별도 지시가 있기 전까지 이 job은 `fixed_window` 전용이다.
+V12는 `chart_window_feature_multi_scale` 저장 스키마를 추가한다. raw window 48/72/96/120/144를 embedding resolution 96의 vector(384)로 저장하고, interval + raw window size leaf partition별 L2 HNSW index를 사용한다. multi-scale batch generation은 아직 구현하지 않았으므로 현재 job은 계속 `fixed_window` 전용이다.
 
 로컬 검증:
 
@@ -196,10 +196,12 @@ BTCUSDT / SPOT,USD_M_FUTURES / 1h / window_size 12 / 2024-01
 
 ```text
 intervals: 1h,4h,1d,3d,1w
-window-sizes: 12,24,48,96
+window-sizes: 12,24,48,72,96,120,144
 feature-version: chart-window-v1
 worker-count: CPU 절반, 최대 4, 최소 1
 ```
+
+stride는 window size 12에서 4, 24에서 8을 사용하고, 48 이상에서는 모두 12를 사용한다.
 
 `start-month`, `end-month`는 필수다. 기간은 UTC 기준으로 `start-month` 첫날 이상, `end-month` 다음 달 첫날 미만이다.
 

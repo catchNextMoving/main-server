@@ -115,8 +115,23 @@ The fixed-window vector-search target is the `chart_window_feature_fixed_*` tabl
 chart_window_feature_fixed_12.embedding  vector(48)
 chart_window_feature_fixed_24.embedding  vector(96)
 chart_window_feature_fixed_48.embedding  vector(192)
+chart_window_feature_fixed_72.embedding  vector(288)
 chart_window_feature_fixed_96.embedding  vector(384)
+chart_window_feature_fixed_120.embedding vector(480)
+chart_window_feature_fixed_144.embedding vector(576)
 ```
+
+The multi-scale storage target is `chart_window_feature_multi_scale`. It stores raw windows of `48,72,96,120,144` candles after normalization to `embedding_resolution = 96`, producing `vector(384)` from four features per normalized candle. The table is list-partitioned first by `interval_code` and then by `raw_window_size`; each of the 25 leaf partitions has its own L2 HNSW index. Its initial feature version is `chart-multi-scale-v1`, and it denormalizes `exchange`, `market_type`, and `symbol` alongside the same volatility and volume summary metadata used by fixed-window storage.
+
+The settled hybrid retrieval policy is:
+
+```text
+detected candle count < 48  -> fixed-window only
+detected candle count >= 48 -> fixed-window + multi-scale candidates
+                               -> deduplicate -> common reranking -> final top-K
+```
+
+Raw distances from the two retrieval paths are not directly comparable. The automatic/hybrid request contract, candidate merge, and common reranker are not implemented yet; Spring currently continues to accept only `fixed_window`.
 
 The legacy `chart_window_feature` table is an early draft and is not the fixed-window vector-search target.
 
@@ -124,6 +139,8 @@ The legacy `chart_window_feature` table is an early draft and is not the fixed-w
 ```text
 chart_search_request 1 row
 chart_search_request.input_pattern_json stores display inputPattern
+inputPattern.extractionMethod stores the frontend display data source:
+  database | database_with_image_tail | image_fallback
 chart_search_request.search_context_json stores internal /results payload
 chart_search_result_set 1 row
 ASSISTANT.contentJson.inputPattern is available before resultSet
@@ -168,6 +185,7 @@ chart_search_request
 chart_search_result_set
 legacy chart_window_feature draft table
 fixed_window pgvector feature tables
+multi_scale pgvector storage schema from V12
 initial chart window feature generation batch
 ASSISTANT RUNNING message creation
 search engine request/response DTOs and HTTP client
@@ -191,7 +209,8 @@ Not implemented:
 
 ```text
 feature generation operational verification
-multi_scale feature storage schema and batch generation
+multi_scale feature batch generation
+fixed-window + multi-scale hybrid retrieval and common reranking for queries with at least 48 candles
 result-reference follow-ups
 ```
 
@@ -200,5 +219,6 @@ result-reference follow-ups
 1. Keep an end-to-end regression path for chat/SSE/polling image search.
 2. Harden failure and timeout mapping.
 3. Operationally verify chart_window_feature_fixed_* batch generation.
-4. Keep multi_scale out until a separate profile/index design is approved.
+4. Implement chart_window_feature_multi_scale batch generation.
+5. Implement automatic hybrid retrieval and common reranking for queries with at least 48 candles.
 ```

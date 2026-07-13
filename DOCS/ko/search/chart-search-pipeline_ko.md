@@ -65,7 +65,10 @@ MVP에서 우선 지원하는 window_size:
 12
 24
 48
+72
 96
+120
+144
 ```
 
 window_size별 stride:
@@ -73,11 +76,14 @@ window_size별 stride:
 ```text
 window_size 12 -> stride 4
 window_size 24 -> stride 8
-window_size 48 -> stride 16
-window_size 96 -> stride 32
+window_size 48 -> stride 12
+window_size 72 -> stride 12
+window_size 96 -> stride 12
+window_size 120 -> stride 12
+window_size 144 -> stride 12
 ```
 
-기존 문서의 `80/120봉` 기준은 최신 검색엔진 서버 문서와 다르므로 더 이상 기준으로 삼지 않는다.
+기존 문서의 `80봉` 기준은 최신 검색엔진 서버 문서와 다르므로 더 이상 기준으로 삼지 않는다.
 
 프론트의 검색 환경설정은 메인서버에 저장한 뒤 검색엔진 서버 요청의 `search_options.filters`에도 전달한다.
 
@@ -101,6 +107,14 @@ kline_candle
 -> window feature embedding 생성
 -> chart_window_feature_fixed_* 저장
 -> interval partition별 vector index 생성
+
+kline_candle
+-> interval별 정렬
+-> multi_scale: raw_window_size 48/72/96/120/144 구간 생성
+-> 각 구간을 embedding_resolution 96으로 정규화
+-> 384차원 embedding 생성
+-> chart_window_feature_multi_scale 저장
+-> interval_code + raw_window_size leaf partition별 vector index 생성
 ```
 
 원본 캔들은 query 구간 복원, 후보 구간 복원, reranking에 사용한다. 검색 대상은 사전 생성된 chart window feature다.
@@ -136,7 +150,10 @@ per_candle_feature_count = 4
 window_size 12 -> 48 dimensions
 window_size 24 -> 96 dimensions
 window_size 48 -> 192 dimensions
+window_size 72 -> 288 dimensions
 window_size 96 -> 384 dimensions
+window_size 120 -> 480 dimensions
+window_size 144 -> 576 dimensions
 ```
 
 ## Feature 저장 스키마 방향
@@ -158,13 +175,33 @@ chart_window_feature_fixed_24   # parent table, vector(96)
 chart_window_feature_fixed_48   # parent table, vector(192)
   -> interval partitions
 
+chart_window_feature_fixed_72   # parent table, vector(288)
+  -> interval partitions
+
 chart_window_feature_fixed_96   # parent table, vector(384)
+  -> interval partitions
+
+chart_window_feature_fixed_120  # parent table, vector(480)
+  -> interval partitions
+
+chart_window_feature_fixed_144  # parent table, vector(576)
   -> interval partitions
 ```
 
 각 interval partition마다 별도 HNSW index를 둔다.
 
-`multi_scale` feature table은 별도 profile/index로 분리해야 하지만 아직 구현하지 않는다. 별도 지시가 있기 전까지 메인서버/배치는 `multi_scale` 저장 스키마나 batch generation을 추가하지 않는다.
+`multi_scale` 저장 구조:
+
+```text
+chart_window_feature_multi_scale  # parent table, vector(384)
+  -> interval_code partition: 1h, 4h, 1d, 3d, 1w
+    -> raw_window_size partition: 48, 72, 96, 120, 144
+      -> leaf partition별 HNSW index
+```
+
+`embedding_resolution`은 96으로 고정하고, feature는 캔들당 4개이므로 embedding 차원은 384다. `feature_version`은 fixed-window의 `chart-window-v1`과 분리된 `chart-multi-scale-v1`을 사용한다. multi-scale table은 `exchange`, `market_type`, `symbol`을 비정규화하고 fixed-window와 동일한 거래량·변동성 summary metadata를 저장한다.
+
+중복 방지와 멱등 upsert 기준은 `market_symbol_id + interval_code + raw_window_size + embedding_resolution + window_start_time + feature_version`이다.
 
 저장해야 하는 metadata:
 
@@ -221,7 +258,10 @@ V8 적용 후 구조:
 chart_window_feature_fixed_12   # embedding vector(48)
 chart_window_feature_fixed_24   # embedding vector(96)
 chart_window_feature_fixed_48   # embedding vector(192)
+chart_window_feature_fixed_72   # embedding vector(288)
 chart_window_feature_fixed_96   # embedding vector(384)
+chart_window_feature_fixed_120  # embedding vector(480)
+chart_window_feature_fixed_144  # embedding vector(576)
 ```
 
 각 table은 `interval_code` 기준 list partition을 사용한다.
@@ -235,6 +275,10 @@ chart_window_feature_fixed_96   # embedding vector(384)
 ```
 
 각 interval partition에는 `embedding vector_l2_ops` HNSW index를 둔다. Batch feature generation과 검색엔진 서버는 `chart_window_feature_fixed_*` 테이블을 기준으로 연동한다. 기존 V4 `chart_window_feature`는 legacy 초안 테이블로만 남긴다.
+
+`V12__create_multi_scale_chart_window_feature_table.sql`은 `chart_window_feature_multi_scale`을 추가한다. 이 table은 `interval_code` 다음 `raw_window_size`로 이중 list partition하고, 25개 leaf partition 각각에 `embedding vector_l2_ops` HNSW index를 둔다. V12는 저장 스키마만 추가하며 multi-scale batch generation과 실제 hybrid 검색은 후속 구현 대상이다.
+
+확정된 hybrid 검색 정책은 query에서 감지된 캔들 수가 48 미만이면 fixed-window만 검색하고, 48 이상이면 fixed-window와 multi-scale 후보를 함께 검색하는 것이다. 두 검색의 원본 vector distance는 직접 비교하지 않고 후보 중복 제거와 공통 reranking을 거쳐 최종 top-K를 만든다. 현재 Spring 요청 검증은 아직 `fixed_window`만 허용하므로 `auto`/hybrid routing 계약과 구현은 별도 변경이 필요하다.
 
 V7 migration은 PostgreSQL 서버에 pgvector가 설치되어 있어야 적용된다. migration 안에는 `create extension if not exists vector;`가 있지만, 서버의 extension 디렉터리에 pgvector 파일이 없으면 Flyway가 실패한다.
 
@@ -259,7 +303,7 @@ weasel-batch에 feature generation job이 필요하다.
 market_type
 symbol 또는 symbol 범위
 interval: 1h, 4h, 1d, 3d, 1w
-window_size: 12, 24, 48, 96
+window_size: 12, 24, 48, 72, 96, 120, 144
 feature_version
 worker_count
 start_time / end_time
@@ -312,6 +356,10 @@ input_pattern
   -> chart_search_request.input_pattern_json
   -> ASSISTANT.contentJson.inputPattern
 
+inputPattern.extractionMethod
+  -> 프론트 표시용 추출 데이터 출처
+  -> database | database_with_image_tail | image_fallback
+
 search_context
   -> chart_search_request.search_context_json
   -> 다음 /api/v1/searches/results 요청 payload
@@ -353,6 +401,7 @@ chart_search_result_set
 chart_window_feature 초안 테이블
 pgvector 기반 fixed_window chart window feature 테이블
 fixed_window table rename V8 migration
+multi_scale chart window feature 저장 스키마 V12 migration
 chart window feature generation batch 초기 구현
 검색엔진 서버 request/response DTO와 HTTP client 구현
 검색엔진 서버 request application/json multipart part 통합 검증
@@ -376,7 +425,8 @@ frontend resultSet DTO 초안
 
 ```text
 feature generation 운영 검증
-multi_scale feature 저장 스키마와 batch generation
+multi_scale feature batch generation
+48개 이상 query의 fixed-window + multi-scale hybrid 검색과 공통 reranking
 ```
 
 ## 작업 순서
@@ -384,5 +434,6 @@ multi_scale feature 저장 스키마와 batch generation
 1. 실제 검색 기능이 chat/SSE/polling까지 end-to-end로 동작하는 회귀 테스트 유지
 2. 실패 응답과 timeout 매핑을 보강
 3. chart_window_feature_fixed_* batch generation 운영 검증
-4. multi_scale은 별도 profile/index 설계 승인 전까지 제외
+4. chart_window_feature_multi_scale batch generation 구현
+5. 48개 이상 query의 fixed-window + multi-scale hybrid 검색과 공통 reranking 구현
 ```

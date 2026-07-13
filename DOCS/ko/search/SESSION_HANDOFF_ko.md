@@ -92,6 +92,7 @@ chart_search_result_set
 chart_window_feature 초안 테이블
 pgvector 기반 fixed_window chart window feature 테이블
 fixed_window table rename V8 migration
+multi_scale chart window feature 저장 스키마 V12 migration
 chart_window_feature 사전 생성 batch 초기 구현
 검색엔진 서버 request/response DTO와 `SearchEngineClient` 구현
 검색엔진 서버 request application/json multipart part 통합 검증
@@ -114,10 +115,12 @@ frontend resultSet mapper
 ```text
 현재 chart_window_feature는 window_bars + shape_feature_json 기반 초안이다.
 검색엔진 서버 최신 문서 기준의 fixed_window pgvector embedding 저장 스키마는 V7 migration에서 추가했고, V8에서 `chart_window_feature_fixed_*` 이름으로 변경한다.
-fixed_window 기준은 window_size 12/24/48/96, 캔들당 feature 4개, vector(48/96/192/384), interval partition, HNSW index다.
+fixed_window 기준은 window_size 12/24/48/72/96/120/144, 캔들당 feature 4개, vector(48/96/192/288/384/480/576), interval partition, HNSW index다.
 신규 batch job `generate-chart-window-features`는 `chart_window_feature_fixed_*` table에 embedding과 metadata summary를 upsert한다.
 `searchProfile`은 생략 시 `fixed_window`가 기본값이며, 현재 메인서버는 `fixed_window`만 허용한다.
-multi_scale feature 저장 스키마와 batch generation은 아직 구현하지 않는다. 별도 지시 전까지 추가하지 않는다.
+V12는 `chart_window_feature_multi_scale`을 추가한다. raw window 48/72/96/120/144를 resolution 96, vector(384)로 저장하고 interval + raw window size의 25개 leaf partition마다 L2 HNSW index를 둔다. feature version은 `chart-multi-scale-v1`이다.
+multi_scale batch generation은 아직 구현하지 않는다.
+검색 정책은 감지 캔들 수 48 미만이면 fixed-window만, 48 이상이면 fixed-window + multi-scale 후보를 공통 reranking하는 hybrid 방식으로 확정했다. 현재 Spring의 `auto`/hybrid profile 계약과 검색엔진 routing은 아직 구현하지 않았다.
 로컬 PostgreSQL 18.3에는 pgvector 0.8.3이 설치되어 있고, V7 migration과 작은 범위 feature generation 검증이 완료됐다.
 검증 범위: BTCUSDT, SPOT/USD_M_FUTURES, 1h, window_size 12, 2024-01, 368 rows.
 검색엔진 서버 응답 DTO는 최신 계약의 고정 필드를 typed record로 받는다. mock 결과 생성 경로는 제거했다.
@@ -145,7 +148,8 @@ DOCS/ko/search/front/frontend-search-response_ko.md
 이미지 feature 추출
 prompt intent 추출
 feature generation 운영 검증
-multi_scale feature 저장 스키마와 batch generation
+multi_scale feature batch generation
+48개 이상 query의 fixed-window + multi-scale hybrid 검색과 공통 reranking
 실제 유사도 검색
 검색엔진 서버 progressive endpoint live smoke test
 outcome 계산 기준 확정

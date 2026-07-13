@@ -32,6 +32,7 @@ ASSISTANT RUNNING 메시지 생성
 검색엔진 서버 progressive 호출 job
 chart_search_request.stage / input_pattern_json / search_context_json 저장
 chart window feature fixed_window table
+chart window feature multi_scale 저장 스키마 V12
 chart window feature generation batch 초기 구현
 SSE stream API
 polling status API
@@ -50,17 +51,31 @@ ASSISTANT INPUT_PATTERN_READY/SUCCEEDED/FAILED 업데이트
 - chart_window_feature_fixed_12.embedding vector(48)
 - chart_window_feature_fixed_24.embedding vector(96)
 - chart_window_feature_fixed_48.embedding vector(192)
+- chart_window_feature_fixed_72.embedding vector(288)
 - chart_window_feature_fixed_96.embedding vector(384)
+- chart_window_feature_fixed_120.embedding vector(480)
+- chart_window_feature_fixed_144.embedding vector(576)
 - interval_code list partition: 1h, 4h, 1d, 3d, 1w
 - partition별 HNSW index
 - metadata filter용 요약 컬럼
+
+신규 multi_scale feature table:
+- chart_window_feature_multi_scale.embedding vector(384)
+- raw_window_size: 48, 72, 96, 120, 144
+- embedding_resolution: 96
+- interval_code -> raw_window_size 이중 list partition
+- 25개 leaf partition별 vector_l2_ops HNSW index
+- feature_version: chart-multi-scale-v1
+- exchange, market_type, symbol 비정규화
+- fixed_window와 동일한 거래량·변동성 summary metadata
 ```
 
 미구현:
 
 ```text
 feature generation 운영 검증
-multi_scale feature 저장 스키마와 batch generation
+multi_scale feature batch generation
+48개 이상 query의 fixed_window + multi_scale hybrid 검색과 공통 reranking
 ```
 
 구현된 연동 코드:
@@ -113,6 +128,8 @@ image   image/jpeg | image/png
 ```
 
 응답은 `status = ok`일 때 `input_pattern`과 `search_context`를 반드시 포함해야 한다. 메인서버는 둘 중 하나가 비어 있으면 검색엔진 계약 위반으로 실패 처리한다.
+
+`input_pattern.extractionMethod`는 정상적으로 패턴을 생성한 응답에서 채운다. 허용값은 `database`, `database_with_image_tail`, `image_fallback`이다. 이전 저장 데이터와 `needs_clarification`·추출 실패 응답에서는 이 필드 또는 `input_pattern` 자체가 없을 수 있다. `search_context.querySource`는 `/results` 호출에 필요한 기존 내부 필드이므로 유지하며, 값은 각각 `db_ohlcv`, `db_ohlcv_with_image_tail`, `image_extracted`를 사용한다.
 
 ```json
 {
@@ -313,6 +330,8 @@ instrumentTypeScope:
 
 메인서버는 현재 위 값들을 `chart_search_request`의 개별 컬럼과 `search_settings_json`에 저장한다.
 프론트 요청에서 `searchProfile`이 생략되면 메인서버는 `fixed_window`를 기본값으로 저장하고 검색엔진 서버에는 `search_options.search_profile = "fixed_window"`를 보낸다. 현재 메인서버는 `fixed_window`만 지원하며, `multi_scale` 같은 미지원 값은 검색 job 생성 전에 `CHAT_SEARCH_INVALID_PREFERENCE`로 거절한다.
+
+후속 검색 계약은 `search_profile = auto`를 기본으로 하고, 검색엔진이 감지한 캔들 수가 48 미만이면 fixed-window만, 48 이상이면 fixed-window와 multi-scale을 함께 검색하는 것으로 확정한다. hybrid 결과는 두 검색 결과를 합친 뒤 동일 후보를 제거하고 공통 reranking을 적용해야 하며, 서로 다른 embedding 공간의 원본 distance를 직접 비교하지 않는다. 응답은 실제 적용된 검색 경로를 `applied_search_profiles`로 내려주는 방향을 사용한다. 이 자동 routing 계약과 구현은 아직 현재 메인서버 허용값에 반영되지 않았다.
 
 ## 검색엔진 서버 -> 메인서버
 ### Success Response
