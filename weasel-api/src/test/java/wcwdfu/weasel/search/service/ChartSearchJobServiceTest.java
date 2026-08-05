@@ -38,6 +38,8 @@ import wcwdfu.weasel.search.domain.ChartSearchRequestStatus;
 import wcwdfu.weasel.search.domain.ChartSearchSymbolMode;
 import wcwdfu.weasel.search.domain.ChartSearchTimeframeMode;
 import wcwdfu.weasel.search.api.response.ChartSearchStreamEvent;
+import wcwdfu.weasel.search.config.ChartSearchExecutionIdentity;
+import wcwdfu.weasel.search.config.ChartSearchExecutionProperties;
 import wcwdfu.weasel.search.infra.ChartSearchRequestRepository;
 import wcwdfu.weasel.search.infra.ChartSearchResultSetRepository;
 import wcwdfu.weasel.search.infra.SearchEngineClient;
@@ -55,6 +57,8 @@ class ChartSearchJobServiceTest {
     private final ChartSearchStreamService streamService = org.mockito.Mockito.mock(ChartSearchStreamService.class);
     private final ChatAttachmentStorage attachmentStorage = org.mockito.Mockito.mock(ChatAttachmentStorage.class);
     private final SearchEngineClient searchEngineClient = org.mockito.Mockito.mock(SearchEngineClient.class);
+    private final ChartSearchExecutionIdentity executionIdentity = new ChartSearchExecutionIdentity();
+    private final ChartSearchExecutionProperties executionProperties = new ChartSearchExecutionProperties(120, 100);
 
     private final ChartSearchJobService service = new ChartSearchJobService(
         searchRequestRepository,
@@ -63,8 +67,50 @@ class ChartSearchJobServiceTest {
         streamService,
         attachmentStorage,
         searchEngineClient,
+        executionIdentity,
+        executionProperties,
         new TestTransactionManager()
     );
+
+    @Test
+    void startTransitionsAPendingRequestToRunning() {
+        ChartSearchRequest request = pendingRequestWithAnalysisImage();
+        when(searchRequestRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(request));
+
+        boolean started = service.start(100L);
+
+        assertThat(started).isTrue();
+        assertThat(request.getStatus()).isEqualTo(ChartSearchRequestStatus.RUNNING);
+        assertThat(request.getStartedAt()).isNotNull();
+        assertThat(request.getLeaseExpiresAt()).isAfter(request.getStartedAt());
+        assertThat(request.getAssistantMessage().getContentJson())
+            .containsEntry("status", "RUNNING")
+            .containsEntry("stage", "ANALYZING_IMAGE");
+    }
+
+    @Test
+    void failIfActiveReleasesTheLeaseAndDeletesTheAnalysisImage() {
+        ChartSearchRequest request = pendingRequestWithAnalysisImage();
+        when(searchRequestRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(request));
+
+        boolean failed = service.failIfActive(100L, "SEARCH_QUEUE_REJECTED", "queue full");
+
+        assertThat(failed).isTrue();
+        assertThat(request.getStatus()).isEqualTo(ChartSearchRequestStatus.FAILED);
+        assertThat(request.getLeaseExpiresAt()).isNull();
+        assertThat(request.getAnalysisImageJson()).containsKey("deletedAt");
+        verify(attachmentStorage).delete("LOCAL", "analysis-images/test/analysis.jpg");
+    }
+
+    @Test
+    void needsInputDoesNotOccupyAnExecutionLease() {
+        ChartSearchRequest request = runningRequestWithAnalysisImage();
+
+        request.markNeedsInput("SEARCH_NEEDS_INPUT", "Missing chart metadata.");
+
+        assertThat(request.getStatus()).isEqualTo(ChartSearchRequestStatus.NEEDS_INPUT);
+        assertThat(request.getLeaseExpiresAt()).isNull();
+    }
 
     @Test
     void completeWithSearchEngineShouldUseAnalysisImageAndMarkItDeleted() {
@@ -76,6 +122,7 @@ class ChartSearchJobServiceTest {
         );
 
         when(searchRequestRepository.findById(100L)).thenReturn(Optional.of(request));
+        when(searchRequestRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(request));
         when(attachmentStorage.load("LOCAL", "analysis-images/test/analysis.jpg", "image/jpeg", 3L))
             .thenReturn(analysisContent);
         when(searchEngineClient.inputPattern(any(), eq("analysis.jpg"), same(analysisContent)))
@@ -126,6 +173,17 @@ class ChartSearchJobServiceTest {
     }
 
     private ChartSearchRequest runningRequestWithAnalysisImage() {
+        ChartSearchRequest request = pendingRequestWithAnalysisImage();
+        Instant startedAt = Instant.parse("2026-01-01T00:03:00Z");
+        request.markRunning(
+            executionIdentity.ownerId(),
+            startedAt,
+            executionProperties.leaseExpiresAt(startedAt)
+        );
+        return request;
+    }
+
+    private ChartSearchRequest pendingRequestWithAnalysisImage() {
         UserAccount user = new UserAccount(
             "google-sub",
             "user@example.com",
@@ -205,7 +263,8 @@ class ChartSearchJobServiceTest {
             "height", 360,
             "sha256", "analysis-sha256"
         ));
-        request.markRunning();
+        Instant reservedAt = Instant.parse("2026-01-01T00:02:30Z");
+        request.reserveExecution(executionIdentity.ownerId(), executionProperties.leaseExpiresAt(reservedAt));
         return request;
     }
 

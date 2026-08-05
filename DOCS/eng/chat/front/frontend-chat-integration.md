@@ -144,6 +144,21 @@ HTTP 409 Conflict
 }
 ```
 
+Requests that start a search have an additional concurrency limit.
+
+```text
+maximum active searches in the same thread: 1
+maximum active searches for one user across different threads: 2
+active statuses: PENDING, RUNNING
+statuses that do not occupy a slot: NEEDS_INPUT, SUCCEEDED, FAILED, CANCELLED
+```
+
+If the same thread already has an active search, the API returns `HTTP 409 Conflict` with
+`CHAT_THREAD_SEARCH_ALREADY_RUNNING`. If the user already has searches in two different threads,
+a search in a third thread returns `HTTP 409 Conflict` with
+`ACCOUNT_CONCURRENT_SEARCH_LIMIT_EXCEEDED`. Rejected requests are not queued, and messages or a new
+thread created by the rejected request are not persisted.
+
 The backend does not create or delete sessions automatically. The frontend should show a toast/alert and let the user create or delete sessions manually.
 
 ## Load Messages

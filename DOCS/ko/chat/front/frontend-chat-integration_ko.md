@@ -145,6 +145,21 @@ HTTP 409 Conflict
 }
 ```
 
+검색이 포함된 요청에는 별도의 동시 실행 제한이 적용된다.
+
+```text
+같은 thread에서 활성 검색 최대 1개
+사용자당 서로 다른 thread의 활성 검색 최대 2개
+활성 상태: PENDING, RUNNING
+슬롯을 점유하지 않는 상태: NEEDS_INPUT, SUCCEEDED, FAILED, CANCELLED
+```
+
+같은 thread에 이미 활성 검색이 있으면 `HTTP 409 Conflict`와
+`CHAT_THREAD_SEARCH_ALREADY_RUNNING`을 반환한다. 한 사용자가 서로 다른 두 thread에서 이미 검색 중이면
+세 번째 thread의 검색 요청에 `HTTP 409 Conflict`와
+`ACCOUNT_CONCURRENT_SEARCH_LIMIT_EXCEEDED`를 반환한다. 거절된 요청은 대기열에 넣지 않으며,
+해당 요청에서 생성하려던 메시지와 신규 thread는 저장하지 않는다.
+
 백엔드는 세션을 자동 생성하거나 자동 삭제하지 않는다. 프론트는 toast/alert로 안내하고 사용자가 직접 새 세션 생성 또는 기존 세션 삭제를 하게 한다.
 
 ## 메시지 조회

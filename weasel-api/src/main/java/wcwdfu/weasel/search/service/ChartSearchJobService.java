@@ -6,7 +6,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -17,6 +17,8 @@ import wcwdfu.weasel.chat.infra.ChatThreadRepository;
 import wcwdfu.weasel.chat.storage.ChatAttachmentStorage;
 import wcwdfu.weasel.chat.storage.StoredChatAttachmentContent;
 import wcwdfu.weasel.search.api.response.ChartSearchStreamEvent;
+import wcwdfu.weasel.search.config.ChartSearchExecutionIdentity;
+import wcwdfu.weasel.search.config.ChartSearchExecutionProperties;
 import wcwdfu.weasel.search.domain.ChartSearchInputPattern;
 import wcwdfu.weasel.search.domain.ChartSearchRequest;
 import wcwdfu.weasel.search.domain.ChartSearchRequestStatus;
@@ -39,7 +41,10 @@ public class ChartSearchJobService {
     private final ChartSearchStreamService streamService;
     private final ChatAttachmentStorage attachmentStorage;
     private final SearchEngineClient searchEngineClient;
+    private final ChartSearchExecutionIdentity executionIdentity;
+    private final ChartSearchExecutionProperties executionProperties;
     private final TransactionTemplate transactionTemplate;
+    private final TransactionTemplate requiresNewTransactionTemplate;
 
     public ChartSearchJobService(
         ChartSearchRequestRepository searchRequestRepository,
@@ -48,6 +53,8 @@ public class ChartSearchJobService {
         ChartSearchStreamService streamService,
         ChatAttachmentStorage attachmentStorage,
         SearchEngineClient searchEngineClient,
+        ChartSearchExecutionIdentity executionIdentity,
+        ChartSearchExecutionProperties executionProperties,
         PlatformTransactionManager transactionManager
     ) {
         this.searchRequestRepository = searchRequestRepository;
@@ -56,7 +63,39 @@ public class ChartSearchJobService {
         this.streamService = streamService;
         this.attachmentStorage = attachmentStorage;
         this.searchEngineClient = searchEngineClient;
+        this.executionIdentity = executionIdentity;
+        this.executionProperties = executionProperties;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.requiresNewTransactionTemplate = new TransactionTemplate(transactionManager);
+        this.requiresNewTransactionTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    }
+
+    public boolean start(Long searchRequestId) {
+        Boolean started = transactionTemplate.execute(status -> {
+            ChartSearchRequest request = searchRequestRepository.findByIdForUpdate(searchRequestId)
+                .orElseThrow(() -> new IllegalArgumentException("Search request was not found."));
+            if (request.getStatus() != ChartSearchRequestStatus.PENDING) {
+                return false;
+            }
+            if (!executionIdentity.ownerId().equals(request.getExecutionOwner())) {
+                return false;
+            }
+
+            Instant now = Instant.now();
+            request.markRunning(
+                executionIdentity.ownerId(),
+                now,
+                executionProperties.leaseExpiresAt(now)
+            );
+            String message = "Searching similar historical chart windows.";
+            ChatMessage assistantMessage = request.getAssistantMessage();
+            Map<String, Object> assistantContentJson = ChartSearchAssistantContent.running(request, message);
+            assistantMessage.replaceContent(message, assistantContentJson);
+            updateThreadPreview(request.getThread(), message, assistantMessage.getCreatedAt());
+            publishAfterCommit(request, assistantMessage, assistantContentJson);
+            return true;
+        });
+        return Boolean.TRUE.equals(started);
     }
 
     public void completeWithSearchEngine(Long searchRequestId) {
@@ -162,13 +201,17 @@ public class ChartSearchJobService {
 
     private SearchEngineResultsRequest saveInputPattern(Long searchRequestId, SearchEngineSearchResponse response) {
         return transactionTemplate.execute(status -> {
-            ChartSearchRequest request = searchRequestRepository.findById(searchRequestId)
+            ChartSearchRequest request = searchRequestRepository.findByIdForUpdate(searchRequestId)
                 .orElseThrow(() -> new IllegalArgumentException("Search request was not found."));
             if (request.getStatus() != ChartSearchRequestStatus.RUNNING) {
                 return null;
             }
             request.attachInputPattern(ChartSearchResultPayloadMapper.inputPattern(response));
             request.attachSearchContext(ChartSearchResultPayloadMapper.searchContext(response));
+            request.renewExecutionLease(
+                executionIdentity.ownerId(),
+                executionProperties.leaseExpiresAt(Instant.now())
+            );
 
             String message = "Input chart pattern is ready. Searching similar historical chart windows.";
             ChatMessage assistantMessage = request.getAssistantMessage();
@@ -182,7 +225,7 @@ public class ChartSearchJobService {
 
     private void completeWithResults(Long searchRequestId, SearchEngineSearchResponse response) {
         transactionTemplate.executeWithoutResult(status -> {
-            ChartSearchRequest request = searchRequestRepository.findById(searchRequestId)
+            ChartSearchRequest request = searchRequestRepository.findByIdForUpdate(searchRequestId)
                 .orElseThrow(() -> new IllegalArgumentException("Search request was not found."));
             if (request.getStatus() != ChartSearchRequestStatus.RUNNING) {
                 return;
@@ -216,8 +259,11 @@ public class ChartSearchJobService {
 
     private void completeWithFailedResponse(Long searchRequestId, SearchEngineSearchResponse response) {
         transactionTemplate.executeWithoutResult(status -> {
-            ChartSearchRequest request = searchRequestRepository.findById(searchRequestId)
+            ChartSearchRequest request = searchRequestRepository.findByIdForUpdate(searchRequestId)
                 .orElseThrow(() -> new IllegalArgumentException("Search request was not found."));
+            if (request.getStatus() != ChartSearchRequestStatus.RUNNING) {
+                return;
+            }
             request.attachInputPattern(ChartSearchResultPayloadMapper.inputPattern(response));
             request.attachSearchContext(ChartSearchResultPayloadMapper.searchContext(response));
 
@@ -281,7 +327,7 @@ public class ChartSearchJobService {
         }
         try {
             analysisImage.delete(attachmentStorage);
-            transactionTemplate.executeWithoutResult(status -> searchRequestRepository.findById(searchRequestId)
+            requiresNewTransactionTemplate.executeWithoutResult(status -> searchRequestRepository.findByIdForUpdate(searchRequestId)
                 .ifPresent(request -> request.markAnalysisImageDeleted(Instant.now())));
         } catch (RuntimeException exception) {
             log.warn(
@@ -304,8 +350,11 @@ public class ChartSearchJobService {
 
     private void completeWithNeedsInput(Long searchRequestId, SearchEngineSearchResponse response) {
         transactionTemplate.executeWithoutResult(status -> {
-            ChartSearchRequest request = searchRequestRepository.findById(searchRequestId)
+            ChartSearchRequest request = searchRequestRepository.findByIdForUpdate(searchRequestId)
                 .orElseThrow(() -> new IllegalArgumentException("Search request was not found."));
+            if (request.getStatus() != ChartSearchRequestStatus.RUNNING) {
+                return;
+            }
             request.attachInputPattern(ChartSearchResultPayloadMapper.inputPattern(response));
             request.attachSearchContext(ChartSearchResultPayloadMapper.searchContext(response));
 
@@ -332,9 +381,12 @@ public class ChartSearchJobService {
         return "Missing chart metadata: " + String.join(", ", response.missingFields());
     }
 
-    @Transactional
-    public void fail(Long searchRequestId, String errorCode, String errorMessage) {
-        searchRequestRepository.findById(searchRequestId).ifPresent(request -> {
+    public boolean failIfActive(Long searchRequestId, String errorCode, String errorMessage) {
+        FailedSearch failedSearch = requiresNewTransactionTemplate.execute(status -> {
+            ChartSearchRequest request = searchRequestRepository.findByIdForUpdate(searchRequestId).orElse(null);
+            if (request == null || !isActive(request.getStatus())) {
+                return null;
+            }
             ChatMessage assistantMessage = request.getAssistantMessage();
             String message = "Search failed.";
             request.markFailed(errorCode, errorMessage);
@@ -347,7 +399,33 @@ public class ChartSearchJobService {
             assistantMessage.replaceContent(message, assistantContentJson);
             updateThreadPreview(request.getThread(), message, assistantMessage.getCreatedAt());
             publishAfterCommit(request, assistantMessage, assistantContentJson);
+            ChartSearchAnalysisImageReference analysisImage = ChartSearchAnalysisImageReference.fromJson(
+                request.getAnalysisImageJson(),
+                filename(request)
+            ).orElse(null);
+            return new FailedSearch(analysisImage);
         });
+        if (failedSearch == null) {
+            return false;
+        }
+        deleteAnalysisImage(searchRequestId, failedSearch.analysisImage());
+        return true;
+    }
+
+    public void cleanupAnalysisImage(Long searchRequestId) {
+        ChartSearchAnalysisImageReference analysisImage = transactionTemplate.execute(status ->
+            searchRequestRepository.findById(searchRequestId)
+                .flatMap(request -> ChartSearchAnalysisImageReference.fromJson(
+                    request.getAnalysisImageJson(),
+                    filename(request)
+                ))
+                .orElse(null)
+        );
+        deleteAnalysisImage(searchRequestId, analysisImage);
+    }
+
+    private boolean isActive(ChartSearchRequestStatus status) {
+        return status == ChartSearchRequestStatus.PENDING || status == ChartSearchRequestStatus.RUNNING;
     }
 
     private void updateThreadPreview(ChatThread thread, String message, Instant messageCreatedAt) {
@@ -411,6 +489,9 @@ public class ChartSearchJobService {
         String filename,
         StoredChatAttachmentContent content
     ) {
+    }
+
+    private record FailedSearch(ChartSearchAnalysisImageReference analysisImage) {
     }
 
 }
