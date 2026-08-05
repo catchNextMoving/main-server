@@ -1,5 +1,6 @@
 package wcwdfu.weasel.search.service;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Service;
@@ -15,6 +16,8 @@ import wcwdfu.weasel.search.domain.ChartSearchMarketScope;
 import wcwdfu.weasel.search.domain.ChartSearchMode;
 import wcwdfu.weasel.search.domain.ChartSearchRequest;
 import wcwdfu.weasel.search.api.response.ChartSearchStreamEvent;
+import wcwdfu.weasel.search.config.ChartSearchExecutionIdentity;
+import wcwdfu.weasel.search.config.ChartSearchExecutionProperties;
 import wcwdfu.weasel.search.infra.ChartSearchRequestRepository;
 import wcwdfu.weasel.user.account.domain.UserAccount;
 
@@ -25,17 +28,26 @@ public class ChartSearchChatService {
     private final ChatMessageRepository messageRepository;
     private final ChartSearchJobLauncher jobLauncher;
     private final ChartSearchStreamService streamService;
+    private final ChartSearchAdmissionPolicy admissionPolicy;
+    private final ChartSearchExecutionIdentity executionIdentity;
+    private final ChartSearchExecutionProperties executionProperties;
 
     public ChartSearchChatService(
         ChartSearchRequestRepository searchRequestRepository,
         ChatMessageRepository messageRepository,
         ChartSearchJobLauncher jobLauncher,
-        ChartSearchStreamService streamService
+        ChartSearchStreamService streamService,
+        ChartSearchAdmissionPolicy admissionPolicy,
+        ChartSearchExecutionIdentity executionIdentity,
+        ChartSearchExecutionProperties executionProperties
     ) {
         this.searchRequestRepository = searchRequestRepository;
         this.messageRepository = messageRepository;
         this.jobLauncher = jobLauncher;
         this.streamService = streamService;
+        this.admissionPolicy = admissionPolicy;
+        this.executionIdentity = executionIdentity;
+        this.executionProperties = executionProperties;
     }
 
     public ChatMessage createAssistantMessageIfSearch(
@@ -52,6 +64,7 @@ public class ChartSearchChatService {
         }
 
         ChartSearchSettings settings = ChartSearchSettings.from(userContentJson);
+        admissionPolicy.assertCanStart(user.getId(), thread.getId());
         ChartSearchRequest searchRequest = new ChartSearchRequest(
             user,
             thread,
@@ -70,11 +83,15 @@ public class ChartSearchChatService {
             settings.resultOffset(),
             settings.toJson()
         );
+        Instant now = Instant.now();
+        searchRequest.reserveExecution(
+            executionIdentity.ownerId(),
+            executionProperties.leaseExpiresAt(now)
+        );
         searchRequest.attachAnalysisImage(ChartSearchAnalysisImageReference.jsonFrom(storedAttachments));
         searchRequestRepository.saveAndFlush(searchRequest);
-        searchRequest.markRunning();
 
-        String message = "Searching similar historical chart windows.";
+        String message = "Search request accepted and waiting to start.";
         Map<String, Object> assistantContentJson = ChartSearchAssistantContent.running(searchRequest, message);
 
         ChatMessage assistantMessage = messageRepository.saveAndFlush(new ChatMessage(

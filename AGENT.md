@@ -67,18 +67,35 @@ Service identity: "Historical Crypto Chart Similarity Search"
 - When a commit needs additional detail, use multiple `-m` paragraphs with concise summaries of the main contents, not chronological work logs.
 - When the work should be split into multiple commits, separate commits by cohesive units of change.
 
-## 6) Documentation Rules
+## 6) Branch and Pull Request Workflow
+- Always perform each task on a newly created, dedicated branch. Do not make task changes directly on the base branch.
+- Before starting a task, check the current branch and working tree, preserve unrelated user changes, and create the task branch from the intended base branch.
+- Use a conventional branch prefix that matches the nature of the work, followed by a concise lowercase kebab-case description.
+  Examples:
+  - `feature/account-search-concurrency-limit`
+  - `fix/chart-search-running-state`
+  - `refactor/search-job-lifecycle`
+  - `docs/frontend-search-contract`
+  - `test/chart-search-recovery`
+  - `chore/gradle-dependency-update`
+  - `hotfix/search-request-data-loss`
+- Keep one branch and one pull request focused on one cohesive task. Do not mix unrelated changes into the same branch or pull request.
+- After implementation and verification, create intentional commits, push the branch, and open a pull request against the intended base branch.
+- Merge changes into the base branch only through the pull request after the required tests, checks, and review or approval have completed. Do not merge by directly committing or pushing to the base branch.
+- If pre-existing working-tree changes prevent the task from being isolated safely, stop and ask how those changes should be handled instead of moving, discarding, or committing them implicitly.
+
+## 7) Documentation Rules
 - Documents should focus on current state, settled policies, structure, and next work.
 - Do not record routine change history such as "added/moved/renamed X" unless it is necessary context.
 - `SESSION_HANDOFF` should stay concise and contain only the current state, reasons for deferral, and remaining work needed by the next person.
 - Put implementation details in the relevant domain document instead of duplicating them in the handoff.
 - Do not repeat explanations for code or DB structure when the structure itself already makes the point clear.
 
-## 7) Agent Working Principles
+## 8) Agent Working Principles
 - If requirements are unclear, ask first instead of assuming.
 - Check impact before changes; share verification results after changes.
 - If blocked or failed, provide the cause and 1-2 alternatives.
 - Do not stop at emergency workarounds. Identify the root cause and the relevant contract/specification first, then fix the underlying behavior. If a temporary workaround is unavoidable, label it clearly and follow up with the proper fix.
 
-## 8) Language Note
+## 9) Language Note
 Most collaboration and task discussion for this project will happen in Korean. This document is intentionally written in English to make it easier for AI agents to parse and interpret consistently before working.

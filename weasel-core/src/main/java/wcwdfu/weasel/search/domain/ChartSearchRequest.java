@@ -143,6 +143,15 @@ public class ChartSearchRequest {
     @Column(name = "completed_at")
     private Instant completedAt;
 
+    @Column(name = "started_at")
+    private Instant startedAt;
+
+    @Column(name = "execution_owner", length = 64)
+    private String executionOwner;
+
+    @Column(name = "lease_expires_at")
+    private Instant leaseExpiresAt;
+
     protected ChartSearchRequest() {
     }
 
@@ -308,9 +317,43 @@ public class ChartSearchRequest {
         return completedAt;
     }
 
-    public void markRunning() {
+    public Instant getStartedAt() {
+        return startedAt;
+    }
+
+    public String getExecutionOwner() {
+        return executionOwner;
+    }
+
+    public Instant getLeaseExpiresAt() {
+        return leaseExpiresAt;
+    }
+
+    public void reserveExecution(String executionOwner, Instant leaseExpiresAt) {
+        this.executionOwner = executionOwner;
+        this.leaseExpiresAt = leaseExpiresAt;
+    }
+
+    public void markRunning(String executionOwner, Instant startedAt, Instant leaseExpiresAt) {
+        if (this.status != ChartSearchRequestStatus.PENDING) {
+            throw new IllegalStateException("Only a pending chart search can start running.");
+        }
         this.status = ChartSearchRequestStatus.RUNNING;
         this.stage = ChartSearchStage.ANALYZING_IMAGE;
+        this.executionOwner = executionOwner;
+        this.startedAt = startedAt;
+        this.leaseExpiresAt = leaseExpiresAt;
+    }
+
+    public void renewExecutionLease(String executionOwner, Instant leaseExpiresAt) {
+        if (this.status != ChartSearchRequestStatus.RUNNING) {
+            return;
+        }
+        if (this.executionOwner != null && !this.executionOwner.equals(executionOwner)) {
+            throw new IllegalStateException("Chart search execution owner does not match.");
+        }
+        this.executionOwner = executionOwner;
+        this.leaseExpiresAt = leaseExpiresAt;
     }
 
     public void attachAssistantMessage(ChatMessage assistantMessage) {
@@ -324,6 +367,7 @@ public class ChartSearchRequest {
         }
         this.errorCode = errorCode;
         this.errorMessage = errorMessage;
+        this.leaseExpiresAt = null;
     }
 
     public void markSucceeded(ChatMessage assistantMessage) {
@@ -333,6 +377,7 @@ public class ChartSearchRequest {
         this.completedAt = Instant.now();
         this.errorCode = null;
         this.errorMessage = null;
+        this.leaseExpiresAt = null;
     }
 
     public void markFailed(String errorCode, String errorMessage) {
@@ -341,6 +386,7 @@ public class ChartSearchRequest {
         this.errorCode = errorCode;
         this.errorMessage = errorMessage;
         this.completedAt = Instant.now();
+        this.leaseExpiresAt = null;
     }
 
     public void attachInputPattern(ChartSearchInputPattern inputPatternJson) {

@@ -23,7 +23,11 @@ import wcwdfu.weasel.chat.storage.StoredChatAttachment;
 import wcwdfu.weasel.chat.storage.StoredImageVariant;
 import wcwdfu.weasel.search.domain.ChartSearchAssetScope;
 import wcwdfu.weasel.search.domain.ChartSearchRequest;
+import wcwdfu.weasel.search.domain.ChartSearchRequestStatus;
+import wcwdfu.weasel.search.config.ChartSearchExecutionIdentity;
+import wcwdfu.weasel.search.config.ChartSearchExecutionProperties;
 import wcwdfu.weasel.search.infra.ChartSearchRequestRepository;
+import wcwdfu.weasel.search.service.ChartSearchAdmissionPolicy;
 import wcwdfu.weasel.search.service.ChartSearchChatService;
 import wcwdfu.weasel.search.service.ChartSearchJobLauncher;
 import wcwdfu.weasel.search.service.ChartSearchStreamService;
@@ -36,6 +40,9 @@ class ChartSearchChatServiceTest {
     private final ChatMessageRepository messageRepository = org.mockito.Mockito.mock(ChatMessageRepository.class);
     private final ChartSearchJobLauncher jobLauncher = org.mockito.Mockito.mock(ChartSearchJobLauncher.class);
     private final ChartSearchStreamService streamService = org.mockito.Mockito.mock(ChartSearchStreamService.class);
+    private final ChartSearchAdmissionPolicy admissionPolicy = org.mockito.Mockito.mock(ChartSearchAdmissionPolicy.class);
+    private final ChartSearchExecutionIdentity executionIdentity = new ChartSearchExecutionIdentity();
+    private final ChartSearchExecutionProperties executionProperties = new ChartSearchExecutionProperties(120, 100);
 
     @Test
     void searchSettingsDefaultAssetScopeIsAnyAssetClass() {
@@ -43,7 +50,10 @@ class ChartSearchChatServiceTest {
             searchRequestRepository,
             messageRepository,
             jobLauncher,
-            streamService
+            streamService,
+            admissionPolicy,
+            executionIdentity,
+            executionProperties
         );
         UserAccount user = user();
         ChatThread thread = thread(user);
@@ -68,13 +78,17 @@ class ChartSearchChatServiceTest {
         assertThat(request.getSearchSettingsJson()).containsEntry("assetScope", "ANY_ASSET_CLASS");
         assertThat(request.getSearchSettingsJson()).containsEntry("searchProfile", "fixed_window");
         assertThat(request.getAnalysisImageJson()).containsEntry("storageKey", "analysis-images/test/analysis.jpg");
+        assertThat(request.getStatus()).isEqualTo(ChartSearchRequestStatus.PENDING);
+        assertThat(request.getExecutionOwner()).isEqualTo(executionIdentity.ownerId());
+        assertThat(request.getLeaseExpiresAt()).isNotNull();
         ArgumentCaptor<ChatMessage> messageCaptor = ArgumentCaptor.forClass(ChatMessage.class);
         verify(messageRepository).saveAndFlush(messageCaptor.capture());
         assertThat(messageCaptor.getValue().getContentJson())
             .containsEntry("status", "RUNNING")
-            .containsEntry("stage", "ANALYZING_IMAGE")
+            .containsEntry("stage", "REQUEST_ACCEPTED")
             .containsEntry("inputPattern", null)
             .containsEntry("resultSet", null);
+        verify(admissionPolicy).assertCanStart(1L, 10L);
         verify(jobLauncher).launch(100L);
     }
 
@@ -84,7 +98,10 @@ class ChartSearchChatServiceTest {
             searchRequestRepository,
             messageRepository,
             jobLauncher,
-            streamService
+            streamService,
+            admissionPolicy,
+            executionIdentity,
+            executionProperties
         );
         UserAccount user = user();
         ChatThread thread = thread(user);
@@ -114,7 +131,10 @@ class ChartSearchChatServiceTest {
             searchRequestRepository,
             messageRepository,
             jobLauncher,
-            streamService
+            streamService,
+            admissionPolicy,
+            executionIdentity,
+            executionProperties
         );
         UserAccount user = user();
         ChatThread thread = thread(user);
