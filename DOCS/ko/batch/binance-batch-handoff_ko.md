@@ -42,18 +42,27 @@ CLI alias:
 
 ## 핵심 테이블
 ### market_symbol
-Binance 심볼 메타데이터.
+전 자산군에서 공통으로 사용하는 listing 카탈로그다. 현재 Binance 배치는 이 테이블에 Binance listing을 등록하며 기존 PK/FK를 유지한다.
 
 주요 필드:
 
 ```text
+listing_id
+display_name
+asset_class
 exchange
 market_type
 symbol
+instrument_type
+product_form
+data_provider
+currency
 base_asset
 quote_asset
 status
 ```
+
+현재 Binance 배치는 `crypto` 자산군으로 등록하며 `SPOT -> spot_pair/cash`, `USD_M_FUTURES -> perpetual_future/derivative`, `COIN_M_FUTURES -> futures_contract/derivative`로 분류한다. 다른 자산군 적재 배치는 별도 요구 전까지 구현하지 않는다.
 
 `USD_M_FUTURES` 자동 discovery는 Binance `exchangeInfo`에서 `contractType=PERPETUAL`만 사용한다. 분기물/만기물인 `BTCUSDT_260626` 같은 심볼은 제외해야 한다.
 

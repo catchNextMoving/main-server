@@ -99,6 +99,8 @@ public record SearchEngineSearchResponse(
         String assetScope,
         @JsonProperty("instrument_type_scope")
         String instrumentTypeScope,
+        @JsonProperty("product_form_scope")
+        String productFormScope,
         @JsonProperty("start_time_from")
         Instant startTimeFrom,
         @JsonProperty("end_time_to")
@@ -114,6 +116,37 @@ public record SearchEngineSearchResponse(
         @JsonProperty("min_volume_spike_ratio")
         BigDecimal minVolumeSpikeRatio
     ) {
+
+        public Filters(
+            List<String> marketTypes,
+            String timeframeMode,
+            String symbolMode,
+            String assetScope,
+            String instrumentTypeScope,
+            Instant startTimeFrom,
+            Instant endTimeTo,
+            List<String> excludeSymbols,
+            BigDecimal minAvgQuoteVolume,
+            BigDecimal minMaxQuoteVolume,
+            BigDecimal minTotalQuoteVolume,
+            BigDecimal minVolumeSpikeRatio
+        ) {
+            this(
+                marketTypes,
+                timeframeMode,
+                symbolMode,
+                assetScope,
+                instrumentTypeScope,
+                null,
+                startTimeFrom,
+                endTimeTo,
+                excludeSymbols,
+                minAvgQuoteVolume,
+                minMaxQuoteVolume,
+                minTotalQuoteVolume,
+                minVolumeSpikeRatio
+            );
+        }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = false)
@@ -136,6 +169,9 @@ public record SearchEngineSearchResponse(
     @JsonIgnoreProperties(ignoreUnknown = false)
     public record Result(
         Integer rank,
+        Double similarityScore,
+        CandidateListingDto candidateListing,
+        ChartTarget chartTarget,
         String symbol,
         String interval,
         @JsonProperty("start_time")
@@ -150,6 +186,64 @@ public record SearchEngineSearchResponse(
         @JsonProperty("chart_data_ref")
         String chartDataRef,
         String explanation
+    ) {
+
+        public Result {
+            if (
+                candidateListing != null
+                    && chartTarget != null
+                    && candidateListing.listingId() != null
+                    && chartTarget.listingId() != null
+                    && !candidateListing.listingId().equals(chartTarget.listingId())
+            ) {
+                throw new IllegalArgumentException(
+                    "candidateListing.listingId must match chartTarget.listingId."
+                );
+            }
+        }
+
+        public Result(
+            Integer rank,
+            String symbol,
+            String interval,
+            Instant startTime,
+            Instant endTime,
+            Window window,
+            Double distance,
+            Double score,
+            Scores scores,
+            Metadata metadata,
+            String chartDataRef,
+            String explanation
+        ) {
+            this(
+                rank,
+                score,
+                null,
+                null,
+                symbol,
+                interval,
+                startTime,
+                endTime,
+                window,
+                distance,
+                score,
+                scores,
+                metadata,
+                chartDataRef,
+                explanation
+            );
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = false)
+    public record ChartTarget(
+        String listingId,
+        String timeframe,
+        Long startTime,
+        Long endTime,
+        Long highlightStartTime,
+        Long highlightEndTime
     ) {
     }
 

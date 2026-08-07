@@ -68,13 +68,14 @@ ASSISTANT INPUT_PATTERN_READY/SUCCEEDED/FAILED 업데이트
 - feature_version: chart-multi-scale-v1
 - exchange, market_type, symbol 비정규화
 - fixed_window와 동일한 거래량·변동성 summary metadata
+- 별도 generateMultiScaleChartWindowFeaturesJob으로 사전 생성
+- 120/144 축소 시 주요 고저점·반전·몸통·꼬리 구조 앵커 보존
 ```
 
 미구현:
 
 ```text
 feature generation 운영 검증
-multi_scale feature batch generation
 48개 이상 query의 fixed_window + multi_scale hybrid 검색과 공통 reranking
 ```
 
@@ -234,6 +235,7 @@ image part:
       "symbol_mode": "ANY_SYMBOL",
       "asset_scope": "ANY_ASSET_CLASS",
       "instrument_type_scope": "ANY",
+      "product_form_scope": "ANY",
       "start_time_from": null,
       "end_time_to": null,
       "exclude_symbols": [],
@@ -286,11 +288,15 @@ search_options.filters.asset_scope
 - ANY_ASSET_CLASS: 자산군을 제한하지 않는다.
 
 search_options.filters.instrument_type_scope
-- SAME_INSTRUMENT_TYPE: query 차트와 같은 상품 유형, 예를 들어 현물/선물 유형 안에서만 검색한다.
+- SAME_INSTRUMENT_TYPE: query 차트와 정확히 같은 상품 유형(common_stock, spot_pair 등)만 검색한다.
 - ANY: 상품 유형을 제한하지 않는다.
+
+search_options.filters.product_form_scope
+- SAME_PRODUCT_FORM: query 차트와 같은 상위 상품 형태(cash 또는 derivative)만 검색한다.
+- ANY: 현물·파생 형태를 제한하지 않는다.
 ```
 
-`SAME_SYMBOL_ONLY`, `SAME_ASSET_CLASS`, `SAME_INSTRUMENT_TYPE`, `EXACT_TIMEFRAME`, `SAME_TIME_UNIT`을 적용하려면 검색엔진 서버가 이미지나 메타데이터에서 query 차트의 기준 symbol/asset/instrument/interval을 식별해야 한다. 식별하지 못하면 무시하고 전체 검색으로 넓히지 말고 `needs_clarification` 또는 대응 errorCode를 반환한다.
+`SAME_SYMBOL_ONLY`, `SAME_ASSET_CLASS`, `SAME_INSTRUMENT_TYPE`, `SAME_PRODUCT_FORM`, `EXACT_TIMEFRAME`, `SAME_TIME_UNIT`을 적용하려면 검색엔진 서버가 대응 기준 metadata를 식별해야 한다. 식별하지 못하면 무시하고 전체 검색으로 넓히지 말고 `needs_clarification` 또는 대응 errorCode를 반환한다. 반대로 대응 범위가 `ANY`이면 metadata 누락만으로 검색을 막지 않는다.
 
 ### Search Preferences
 ```json
@@ -325,6 +331,10 @@ assetScope:
 
 instrumentTypeScope:
 - SAME_INSTRUMENT_TYPE
+- ANY
+
+productFormScope:
+- SAME_PRODUCT_FORM
 - ANY
 ```
 
@@ -368,7 +378,8 @@ Content-Type: application/json
       "timeframe_mode": "EXACT_TIMEFRAME",
       "symbol_mode": "SAME_SYMBOL_ONLY",
       "asset_scope": "SAME_ASSET_CLASS",
-      "instrument_type_scope": "SAME_INSTRUMENT_TYPE"
+      "instrument_type_scope": "SAME_INSTRUMENT_TYPE",
+      "product_form_scope": "SAME_PRODUCT_FORM"
     },
     "rerank_weights": {
       "price_shape": 0.3,
@@ -383,7 +394,27 @@ Content-Type: application/json
   "results": [
     {
       "rank": 1,
-      "symbol": "ETHUSDT",
+      "similarityScore": 0.87,
+      "candidateListing": {
+        "listingId": "binance-perp-ethusdt",
+        "symbol": "ETHUSDT",
+        "displayName": "ETH/USDT Perp",
+        "assetClass": "crypto",
+        "exchange": "BINANCE",
+        "marketType": "USD_M_FUTURES",
+        "instrumentType": "perpetual_future",
+        "productForm": "derivative",
+        "dataProvider": "binance",
+        "currency": "USDT"
+      },
+      "chartTarget": {
+        "listingId": "binance-perp-ethusdt",
+        "timeframe": "1h",
+        "startTime": 1709251200,
+        "endTime": 1709942400,
+        "highlightStartTime": 1709251200,
+        "highlightEndTime": 1709942400
+      },
       "interval": "1h",
       "start_time": "2024-03-01T00:00:00Z",
       "end_time": "2024-03-09T00:00:00Z",
@@ -431,8 +462,10 @@ query          검색에 사용한 query chart 정보
 search_options  applied SearchOption
 warnings        {code,message} warning object list
 missing_fields  missing field list for needs_clarification
-results        유사 구간 결과 목록
+results        candidateListing과 chartTarget을 포함하는 유사 구간 결과 목록
 ```
+
+`candidateListing`은 검색 카탈로그에서 선택된 후보이며 `sourceChart`와 분리한다. `candidateListing.listingId`와 `chartTarget.listingId`가 다르면 메인서버는 결과를 저장하지 않는다. 레거시 `result.market` 객체는 사용하지 않는다.
 
 메인서버 저장 위치:
 

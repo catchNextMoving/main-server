@@ -1,9 +1,6 @@
 package wcwdfu.weasel.market.service;
 
 import java.util.List;
-import java.util.Locale;
-import java.util.Optional;
-import wcwdfu.weasel.market.symbol.domain.Exchange;
 import wcwdfu.weasel.market.symbol.domain.MarketSymbol;
 import wcwdfu.weasel.market.symbol.domain.MarketType;
 
@@ -14,41 +11,8 @@ final class MarketListings {
     private MarketListings() {
     }
 
-    static Optional<ListingKey> parseListingId(String listingId) {
-        String normalized = listingId.toLowerCase(Locale.ROOT);
-
-        if (normalized.startsWith("binance-spot-")) {
-            return symbolToken(normalized, "binance-spot-")
-                .map(symbol -> new ListingKey(Exchange.BINANCE, MarketType.SPOT, symbol));
-        }
-
-        if (normalized.startsWith("binance-perp-")) {
-            return symbolToken(normalized, "binance-perp-")
-                .map(symbol -> new ListingKey(Exchange.BINANCE, MarketType.USD_M_FUTURES, symbol));
-        }
-
-        if (normalized.startsWith("binance-coinm-perp-")) {
-            return symbolToken(normalized, "binance-coinm-perp-")
-                .map(symbol -> new ListingKey(Exchange.BINANCE, MarketType.COIN_M_FUTURES, symbol));
-        }
-
-        return Optional.empty();
-    }
-
     static String listingId(MarketSymbol symbol) {
-        String symbolToken = symbol.getSymbol().toLowerCase(Locale.ROOT);
-        return switch (symbol.getMarketType()) {
-            case SPOT -> "binance-spot-" + symbolToken;
-            case USD_M_FUTURES -> "binance-perp-" + symbolToken;
-            case COIN_M_FUTURES -> "binance-coinm-perp-" + symbolToken;
-        };
-    }
-
-    static String instrumentType(MarketType marketType) {
-        return switch (marketType) {
-            case SPOT -> "spot";
-            case USD_M_FUTURES, COIN_M_FUTURES -> "perpetual";
-        };
+        return symbol.getListingId();
     }
 
     static String market(MarketType marketType) {
@@ -59,14 +23,20 @@ final class MarketListings {
     }
 
     static String displayName(MarketSymbol symbol) {
+        if (
+            symbol.getDisplayName() != null
+                && !symbol.getDisplayName().equalsIgnoreCase(symbol.getSymbol())
+        ) {
+            return symbol.getDisplayName();
+        }
+        if (!"BINANCE".equals(symbol.getExchangeCode())) {
+            return symbol.getDisplayName() == null ? symbol.getSymbol() : symbol.getDisplayName();
+        }
         SymbolParts symbolParts = symbolParts(symbol);
         String baseDisplay = symbolParts.quoteSymbol() == null
             ? symbol.getSymbol()
             : symbolParts.baseSymbol() + "/" + symbolParts.quoteSymbol();
-        if (symbol.getMarketType() == MarketType.SPOT) {
-            return baseDisplay;
-        }
-        return baseDisplay + " Perp";
+        return symbol.getMarketType() == MarketType.SPOT ? baseDisplay : baseDisplay + " Perp";
     }
 
     static SymbolParts symbolParts(MarketSymbol symbol) {
@@ -81,21 +51,6 @@ final class MarketListings {
             }
         }
         return new SymbolParts(token, null);
-    }
-
-    private static Optional<String> symbolToken(String listingId, String prefix) {
-        String symbol = listingId.substring(prefix.length()).trim().toUpperCase(Locale.ROOT);
-        if (symbol.isBlank()) {
-            return Optional.empty();
-        }
-        return Optional.of(symbol);
-    }
-
-    record ListingKey(
-        Exchange exchange,
-        MarketType marketType,
-        String symbol
-    ) {
     }
 
     record SymbolParts(

@@ -1,9 +1,9 @@
 # Market Data Schema
 
 ## Purpose
-Define the core tables for historical Binance market data ingestion and chart similarity search.
+Define the core tables for market listing catalog, historical candle ingestion, and chart similarity search. The current ingestion job is Binance-specific, while the catalog identity is provider-neutral.
 
-The current schema source of truth is `weasel-core/src/main/resources/db/migration/V2__create_market_data_tables.sql`.
+The current schema source of truth is the ordered Flyway migrations, especially `V2__create_market_data_tables.sql` and `V14__generalize_market_listing_catalog.sql`.
 
 ## Shared Time Policy
 - Java entities use `Instant` for time values.
@@ -23,15 +23,22 @@ imported_at
 ```
 
 ## market_symbol
-Stores exchange, market type, and symbol metadata.
+Stores stable listing identity and classification metadata. The table name remains `market_symbol` to preserve existing foreign keys.
 
 Main columns:
 
 ```text
 id bigint PK
+listing_id varchar(160)
+display_name varchar(160)
+asset_class varchar(40)
 exchange varchar(30)
 market_type varchar(30)
 symbol varchar(40)
+instrument_type varchar(60)
+product_form varchar(30)
+data_provider varchar(60) nullable
+currency varchar(20) nullable
 base_asset varchar(30)
 quote_asset varchar(30)
 status varchar(30)
@@ -42,11 +49,12 @@ updated_at timestamptz
 Constraints:
 
 ```text
+unique (listing_id)
 unique (exchange, market_type, symbol)
-exchange in ('BINANCE')
-market_type in ('SPOT', 'USD_M_FUTURES', 'COIN_M_FUTURES')
 status in ('TRADING', 'BREAK', 'HALT', 'DELISTED', 'UNKNOWN')
 ```
+
+`exchange` and `market_type` are open string classifications; Binance-only check constraints were removed. `symbol` is a string so exchange codes such as Korean `005930` retain leading zeroes. Existing Binance rows keep their listing ID formats and are backfilled as `crypto` with exact instrument type and `cash`/`derivative` product form.
 
 ## kline_interval
 Reference table for allowed kline intervals.

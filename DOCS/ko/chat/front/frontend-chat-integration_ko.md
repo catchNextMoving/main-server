@@ -50,10 +50,11 @@ images      required file[] for search
   "resultOffset": 0,
   "searchPreferences": {
     "searchProfile": "fixed_window",
-    "timeframeMode": "EXACT_TIMEFRAME",
+    "timeframeMode": "ANY_TIMEFRAME",
     "symbolMode": "ANY_SYMBOL",
     "assetScope": "ANY_ASSET_CLASS",
-    "instrumentTypeScope": "ANY"
+    "instrumentTypeScope": "ANY",
+    "productFormScope": "ANY"
   }
 }
 ```
@@ -68,6 +69,7 @@ timeframeMode: ANY_TIMEFRAME | EXACT_TIMEFRAME | SAME_TIME_UNIT
 symbolMode: ANY_SYMBOL | SAME_SYMBOL_ONLY
 assetScope: SAME_ASSET_CLASS | ANY_ASSET_CLASS
 instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
+productFormScope: SAME_PRODUCT_FORM | ANY
 ```
 
 `resultLimit: null`은 보내지 않는다. 기본값은 `20`을 보낸다.
@@ -81,7 +83,10 @@ timeframeMode -> timeframe_mode
 symbolMode -> symbol_mode
 assetScope -> asset_scope
 instrumentTypeScope -> instrument_type_scope
+productFormScope -> product_form_scope
 ```
+
+일반 사용자의 현물/선물 동일 설정은 `productFormScope`에 연결한다. `instrumentTypeScope`는 정확한 상품 유형 동일 검색에만 사용한다.
 
 검색엔진 서버는 이 값을 UI 표시용 메타데이터가 아니라 후보군 제한 조건으로 사용해야 한다. 예를 들어 `symbolMode: SAME_SYMBOL_ONLY`는 query 차트 symbol을 식별한 뒤 같은 symbol만 검색한다는 의미다.
 
@@ -274,7 +279,8 @@ SSE 재연결 실패 또는 새로고침 이후 상태 복구용 fallback으로 
         "timeframeMode": "EXACT_TIMEFRAME",
         "symbolMode": "SAME_SYMBOL_ONLY",
         "assetScope": "SAME_ASSET_CLASS",
-        "instrumentTypeScope": "SAME_INSTRUMENT_TYPE"
+        "instrumentTypeScope": "SAME_INSTRUMENT_TYPE",
+        "productFormScope": "SAME_PRODUCT_FORM"
       }
     },
     "results": [],

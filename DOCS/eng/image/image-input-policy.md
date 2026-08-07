@@ -10,8 +10,9 @@ The system may infer these values from the image, user text, chart context, or l
 
 - `symbol` example: `BTCUSDT`
 - `timeframe` example: `1h`, `4h`, `1d`
-- `asset_class` example: crypto, stock, forex
-- `instrument_type` example: spot, futures
+- `asset_class` example: crypto, equity, forex
+- `instrument_type` example: spot_pair, perpetual_future, common_stock
+- `product_form` example: cash, derivative, unknown
 
 ## Search Scope Options
 The frontend can send these scope preferences in `contentJson.searchPreferences`:
@@ -21,6 +22,7 @@ timeframeMode: ANY_TIMEFRAME | EXACT_TIMEFRAME | SAME_TIME_UNIT
 symbolMode: ANY_SYMBOL | SAME_SYMBOL_ONLY
 assetScope: ANY_ASSET_CLASS | SAME_ASSET_CLASS
 instrumentTypeScope: ANY | SAME_INSTRUMENT_TYPE
+productFormScope: ANY | SAME_PRODUCT_FORM
 ```
 
 Spring forwards the effective values to the search engine under `search_options.filters`:
@@ -30,6 +32,7 @@ timeframe_mode
 symbol_mode
 asset_scope
 instrument_type_scope
+product_form_scope
 ```
 
 ## Validation Rule
@@ -39,6 +42,7 @@ instrument_type_scope
 - `SAME_TIME_UNIT` requires a query timeframe unit.
 - `SAME_ASSET_CLASS` requires a query asset class.
 - `SAME_INSTRUMENT_TYPE` requires a query instrument type.
+- `SAME_PRODUCT_FORM` requires a query product form.
 - If a selected scope requires metadata and that metadata is missing or uncertain, do not silently widen the search. Return `needs_clarification` or the corresponding missing-field error.
 
 ## Missing-Info Fallback Flow

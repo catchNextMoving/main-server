@@ -10,7 +10,7 @@ candle은 아래 조합으로 식별한다.
 market_symbol_id + interval_code + open_time
 ```
 
-`market_symbol_id`는 exchange, market type, symbol 정보를 가진 `market_symbol`을 참조한다.
+`market_symbol_id`는 `listing_id`, symbol/display name, 분류, 거래소, provider metadata를 가진 일반화된 `market_symbol` listing 카탈로그를 참조한다.
 
 `kline_candle`에는 별도 bigint surrogate id를 두지 않는다.
 

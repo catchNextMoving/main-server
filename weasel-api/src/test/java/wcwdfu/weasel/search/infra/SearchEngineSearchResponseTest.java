@@ -1,6 +1,7 @@
 package wcwdfu.weasel.search.infra;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
@@ -8,12 +9,36 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import wcwdfu.weasel.search.domain.ChartSearchInputPattern;
+import wcwdfu.weasel.search.domain.ChartSearchSourceChart;
 
 class SearchEngineSearchResponseTest {
 
     private static final ObjectMapper OBJECT_MAPPER = JsonMapper.builder()
         .findAndAddModules()
         .build();
+
+    @Test
+    void candidateListingKeepsStrictUnknownFieldValidation() {
+        String json = """
+            {
+              "status": "ok",
+              "results": [{
+                "rank": 1,
+                "candidateListing": {
+                  "listingId": "binance-spot-btcusdt",
+                  "symbol": "BTCUSDT",
+                  "displayName": "BTC/USDT",
+                  "assetClass": "crypto",
+                  "productForm": "cash",
+                  "unexpected": true
+                }
+              }]
+            }
+            """;
+
+        assertThatThrownBy(() -> OBJECT_MAPPER.readValue(json, SearchEngineSearchResponse.class))
+            .hasMessageContaining("unexpected");
+    }
 
     @Test
     void allowsLegacyInputPatternWithoutExtractionMethod() throws Exception {
@@ -35,6 +60,98 @@ class SearchEngineSearchResponseTest {
         assertThat(response.inputPattern().symbol()).isEqualTo("BTCUSDT");
         assertThat(response.inputPattern().extractionMethod()).isNull();
         assertThat(response.inputPattern().points()).containsExactly(0.22, 0.2);
+        assertThat(response.inputPattern().sourceChart()).isNull();
+    }
+
+    @Test
+    void deserializesExternalSourceChartWithNullableQueryMetadata() throws Exception {
+        String json = """
+            {
+              "status": "ok",
+              "request_id": "stock-100",
+              "query_source": "image_extracted",
+              "input_pattern": {
+                "assetClass": "crypto",
+                "market": "BINANCE_USDT_FUTURES",
+                "symbol": null,
+                "exchange": "BINANCE",
+                "timeframe": null,
+                "instrumentType": "perpetual",
+                "dataProvider": "binance",
+                "pointCount": 48,
+                "extractionConfidence": 0.9,
+                "extractionMethod": "image_fallback",
+                "points": [{"x": 0, "y": 0.22}],
+                "sourceChart": {
+                  "sourceType": "image",
+                  "assetClass": "stock",
+                  "instrumentName": "온코닉테라퓨틱스",
+                  "symbol": null,
+                  "exchange": "KRX",
+                  "interval": "1d",
+                  "dateRange": {
+                    "start_time": "2025-08-07T00:00:00+09:00",
+                    "end_time": "2026-08-06T00:00:00+09:00"
+                  },
+                  "instrumentType": "common_stock",
+                  "productForm": "cash",
+                  "chartType": "candlestick",
+                  "confidence": 0.9,
+                  "visibleTimeTicks": ["25/08/07", "10/01", "12/01", "02/02", "04/01", "06/01", "08/06"],
+                  "dateRangeIsInferred": true
+                }
+              },
+              "search_context": {
+                "querySource": "image_extracted",
+                "sourceChart": {
+                  "sourceType": "image",
+                  "symbol": null,
+                  "exchange": "KRX"
+                }
+              },
+              "query": {
+                "symbol": null,
+                "interval": null,
+                "range_start": null,
+                "range_end": null
+              },
+              "warnings": [],
+              "missing_fields": []
+            }
+            """;
+
+        SearchEngineSearchResponse response = OBJECT_MAPPER.readValue(json, SearchEngineSearchResponse.class);
+
+        assertThat(response.status()).isEqualTo("ok");
+        assertThat(response.querySource()).isEqualTo("image_extracted");
+        assertThat(response.query())
+            .extracting(
+                SearchEngineSearchResponse.Query::symbol,
+                SearchEngineSearchResponse.Query::interval,
+                SearchEngineSearchResponse.Query::rangeStart,
+                SearchEngineSearchResponse.Query::rangeEnd
+            )
+            .containsOnlyNulls();
+        assertThat(response.inputPattern())
+            .extracting(ChartSearchInputPattern::symbol, ChartSearchInputPattern::timeframe)
+            .containsOnlyNulls();
+
+        ChartSearchSourceChart sourceChart = response.inputPattern().sourceChart();
+        assertThat(sourceChart.sourceType()).isEqualTo("image");
+        assertThat(sourceChart.assetClass()).isEqualTo("equity");
+        assertThat(sourceChart.instrumentName()).isEqualTo("온코닉테라퓨틱스");
+        assertThat(sourceChart.symbol()).isNull();
+        assertThat(sourceChart.exchange()).isEqualTo("KRX");
+        assertThat(sourceChart.interval()).isEqualTo("1d");
+        assertThat(sourceChart.dateRange().startTime()).isEqualTo(Instant.parse("2025-08-06T15:00:00Z"));
+        assertThat(sourceChart.dateRange().endTime()).isEqualTo(Instant.parse("2026-08-05T15:00:00Z"));
+        assertThat(sourceChart.instrumentType()).isEqualTo("common_stock");
+        assertThat(sourceChart.productForm()).isEqualTo("cash");
+        assertThat(sourceChart.chartType()).isEqualTo("candlestick");
+        assertThat(sourceChart.confidence()).isEqualTo(0.9);
+        assertThat(sourceChart.visibleTimeTicks())
+            .containsExactly("25/08/07", "10/01", "12/01", "02/02", "04/01", "06/01", "08/06");
+        assertThat(sourceChart.dateRangeIsInferred()).isTrue();
     }
 
     @Test
@@ -47,8 +164,13 @@ class SearchEngineSearchResponseTest {
               "query_source": "image_extracted",
               "input_pattern": {
                 "assetClass": "crypto",
+                "market": "BINANCE_USDT_FUTURES",
                 "symbol": "BTCUSDT",
+                "exchange": "BINANCE",
                 "timeframe": "1h",
+                "instrumentType": "perpetual",
+                "productForm": "derivative",
+                "dataProvider": "binance",
                 "extractionMethod": "database_with_image_tail",
                 "points": [{"x": 0, "y": 0.22}]
               },
@@ -86,6 +208,7 @@ class SearchEngineSearchResponseTest {
                   "symbol_mode": "SAME_SYMBOL_ONLY",
                   "asset_scope": "SAME_ASSET_CLASS",
                   "instrument_type_scope": "SAME_INSTRUMENT_TYPE",
+                  "product_form_scope": "SAME_PRODUCT_FORM",
                   "start_time_from": "2024-01-01T00:00:00Z",
                   "end_time_to": "2026-01-01T00:00:00Z",
                   "exclude_symbols": ["DOGEUSDT"],
@@ -112,6 +235,27 @@ class SearchEngineSearchResponseTest {
               "results": [
                 {
                   "rank": 1,
+                  "similarityScore": 0.87,
+                  "candidateListing": {
+                    "listingId": "binance-perp-ethusdt",
+                    "symbol": "ETHUSDT",
+                    "displayName": "ETH/USDT Perp",
+                    "assetClass": "crypto",
+                    "exchange": "BINANCE",
+                    "marketType": "USD_M_FUTURES",
+                    "instrumentType": "perpetual_future",
+                    "productForm": "derivative",
+                    "dataProvider": "binance",
+                    "currency": "USDT"
+                  },
+                  "chartTarget": {
+                    "listingId": "binance-perp-ethusdt",
+                    "timeframe": "1h",
+                    "startTime": 1709251200,
+                    "endTime": 1709942400,
+                    "highlightStartTime": 1709251200,
+                    "highlightEndTime": 1709942400
+                  },
                   "symbol": "ETHUSDT",
                   "interval": "1h",
                   "start_time": "2024-03-01T00:00:00Z",
@@ -153,10 +297,27 @@ class SearchEngineSearchResponseTest {
         assertThat(response.searchProfile()).isEqualTo("fixed_window");
         assertThat(response.inputPattern())
             .extracting(
+                ChartSearchInputPattern::assetClass,
+                ChartSearchInputPattern::market,
                 ChartSearchInputPattern::symbol,
+                ChartSearchInputPattern::exchange,
+                ChartSearchInputPattern::timeframe,
+                ChartSearchInputPattern::instrumentType,
+                ChartSearchInputPattern::productForm,
+                ChartSearchInputPattern::dataProvider,
                 ChartSearchInputPattern::extractionMethod
             )
-            .containsExactly("BTCUSDT", "database_with_image_tail");
+            .containsExactly(
+                "crypto",
+                "BINANCE_USDT_FUTURES",
+                "BTCUSDT",
+                "BINANCE",
+                "1h",
+                "perpetual",
+                "derivative",
+                "binance",
+                "database_with_image_tail"
+            );
         assertThat(response.resultSet()).containsEntry("resultCount", 1);
         assertThat(response.searchContext()).containsEntry("featureVersion", "chart-window-v1");
         assertThat(response.query().windowSize()).isEqualTo(48);
@@ -167,11 +328,15 @@ class SearchEngineSearchResponseTest {
         assertThat(response.searchOptions().filters().symbolMode()).isEqualTo("SAME_SYMBOL_ONLY");
         assertThat(response.searchOptions().filters().assetScope()).isEqualTo("SAME_ASSET_CLASS");
         assertThat(response.searchOptions().filters().instrumentTypeScope()).isEqualTo("SAME_INSTRUMENT_TYPE");
+        assertThat(response.searchOptions().filters().productFormScope()).isEqualTo("SAME_PRODUCT_FORM");
         assertThat(response.warnings())
             .extracting(SearchEngineSearchResponse.Warning::code)
             .containsExactly("low_image_quality");
         assertThat(response.results()).hasSize(1);
         SearchEngineSearchResponse.Result result = response.results().get(0);
+        assertThat(result.candidateListing().listingId()).isEqualTo("binance-perp-ethusdt");
+        assertThat(result.candidateListing().productForm()).isEqualTo("derivative");
+        assertThat(result.chartTarget().listingId()).isEqualTo(result.candidateListing().listingId());
         assertThat(result.startTime()).isEqualTo(Instant.parse("2024-03-01T00:00:00Z"));
         assertThat(result.window().searchProfile()).isEqualTo("fixed_window");
         assertThat(result.window().windowSize()).isEqualTo(48);

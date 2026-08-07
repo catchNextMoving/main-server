@@ -1,9 +1,9 @@
 # 마켓 데이터 스키마
 
 ## 목적
-Binance 과거 마켓 데이터 수집과 차트 유사도 검색에 필요한 핵심 테이블을 정의한다.
+상장 상품 카탈로그, 과거 캔들 수집, 차트 유사도 검색에 필요한 핵심 테이블을 정의한다. 현재 적재 job은 Binance 전용이지만 카탈로그 식별 구조는 provider 중립적이다.
 
-현재 스키마 기준은 `weasel-core/src/main/resources/db/migration/V2__create_market_data_tables.sql`이다.
+현재 스키마 기준은 순서대로 적용되는 Flyway migration이며, 핵심 파일은 `V2__create_market_data_tables.sql`과 `V14__generalize_market_listing_catalog.sql`이다.
 
 ## 공통 시간 정책
 - Java entity에서는 시간 값을 `Instant`로 다룬다.
@@ -23,15 +23,22 @@ imported_at
 ```
 
 ## market_symbol
-거래소, market type, symbol metadata를 저장한다.
+안정적인 listing 식별자와 분류 metadata를 저장한다. 기존 FK 보존을 위해 테이블명은 `market_symbol`을 유지한다.
 
 주요 컬럼:
 
 ```text
 id bigint PK
+listing_id varchar(160)
+display_name varchar(160)
+asset_class varchar(40)
 exchange varchar(30)
 market_type varchar(30)
 symbol varchar(40)
+instrument_type varchar(60)
+product_form varchar(30)
+data_provider varchar(60) nullable
+currency varchar(20) nullable
 base_asset varchar(30)
 quote_asset varchar(30)
 status varchar(30)
@@ -42,11 +49,12 @@ updated_at timestamptz
 제약:
 
 ```text
+unique (listing_id)
 unique (exchange, market_type, symbol)
-exchange in ('BINANCE')
-market_type in ('SPOT', 'USD_M_FUTURES', 'COIN_M_FUTURES')
 status in ('TRADING', 'BREAK', 'HALT', 'DELISTED', 'UNKNOWN')
 ```
+
+`exchange`와 `market_type`은 열린 문자열 분류이며 Binance 전용 check constraint는 제거했다. `symbol`은 문자열이므로 한국 종목 코드 `005930` 같은 앞자리 0을 보존한다. 기존 Binance row는 listing ID 형식을 유지하고 `crypto`, 정확한 instrument type, `cash`/`derivative` product form으로 백필한다.
 
 ## kline_interval
 저장 허용 kline interval 기준 테이블이다.

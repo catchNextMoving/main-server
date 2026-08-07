@@ -10,8 +10,9 @@
 
 - `symbol` 예: `BTCUSDT`
 - `timeframe` 예: `1h`, `4h`, `1d`
-- `asset_class` 예: crypto, stock, forex
-- `instrument_type` 예: spot, futures
+- `asset_class` 예: crypto, equity, forex
+- `instrument_type` 예: spot_pair, perpetual_future, common_stock
+- `product_form` 예: cash, derivative, unknown
 
 ## 검색 범위 옵션
 프론트는 `contentJson.searchPreferences`에 아래 검색 범위 옵션을 보낼 수 있습니다.
@@ -21,6 +22,7 @@ timeframeMode: ANY_TIMEFRAME | EXACT_TIMEFRAME | SAME_TIME_UNIT
 symbolMode: ANY_SYMBOL | SAME_SYMBOL_ONLY
 assetScope: ANY_ASSET_CLASS | SAME_ASSET_CLASS
 instrumentTypeScope: ANY | SAME_INSTRUMENT_TYPE
+productFormScope: ANY | SAME_PRODUCT_FORM
 ```
 
 Spring API는 확정된 값을 검색엔진 요청의 `search_options.filters`로 전달합니다.
@@ -30,6 +32,7 @@ timeframe_mode
 symbol_mode
 asset_scope
 instrument_type_scope
+product_form_scope
 ```
 
 ## 검증 규칙
@@ -39,6 +42,7 @@ instrument_type_scope
 - `SAME_TIME_UNIT`은 query timeframe의 시간 단위가 필요하다.
 - `SAME_ASSET_CLASS`는 query 자산군이 필요하다.
 - `SAME_INSTRUMENT_TYPE`은 query 상품 유형이 필요하다.
+- `SAME_PRODUCT_FORM`은 query 현물·파생 상위 형태가 필요하다.
 - 선택된 범위 옵션에 필요한 메타데이터가 없거나 불확실하면 검색 범위를 조용히 전체로 넓히지 않는다. `needs_clarification` 또는 대응 누락 필드 오류를 반환한다.
 
 ## 누락 정보 처리 흐름

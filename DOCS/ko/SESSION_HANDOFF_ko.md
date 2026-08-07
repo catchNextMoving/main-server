@@ -172,6 +172,9 @@ GET /api/v1/market/candles?listingId=binance-spot-btcusdt&timeframe=1h&startTime
 
 ```text
 .\gradlew.bat assemble -x test
+.\gradlew.bat test
 ```
+
+전체 테스트는 명시된 `TEST_DB_*`를 우선 사용하고, 로컬 Gradle 실행에서는 루트 `.env`의 `DB_LOCAL_*`를 자동으로 사용한다. 로컬 PostgreSQL은 실행 중이어야 한다.
 
 실제 batch bootRun도 `BTCUSDT / 3d / limit=1` 기준 통과했다.

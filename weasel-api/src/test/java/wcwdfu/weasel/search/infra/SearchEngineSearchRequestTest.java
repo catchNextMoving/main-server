@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -17,6 +19,7 @@ import wcwdfu.weasel.chat.domain.ChatThread;
 import wcwdfu.weasel.search.domain.ChartSearchAssetScope;
 import wcwdfu.weasel.search.domain.ChartSearchInstrumentTypeScope;
 import wcwdfu.weasel.search.domain.ChartSearchMode;
+import wcwdfu.weasel.search.domain.ChartSearchProductFormScope;
 import wcwdfu.weasel.search.domain.ChartSearchRequest;
 import wcwdfu.weasel.search.domain.ChartSearchSymbolMode;
 import wcwdfu.weasel.search.domain.ChartSearchTimeframeMode;
@@ -26,6 +29,7 @@ class SearchEngineSearchRequestTest {
 
     private static final ObjectMapper OBJECT_MAPPER = JsonMapper.builder()
         .findAndAddModules()
+        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
         .build();
 
     @Test
@@ -59,6 +63,9 @@ class SearchEngineSearchRequestTest {
             .isEqualTo("ANY_ASSET_CLASS");
         assertThat(json.path("search_options").path("filters").path("instrument_type_scope").asText())
             .isEqualTo("ANY");
+        assertThat(json.path("search_options").path("filters").path("product_form_scope").asText())
+            .isEqualTo("ANY");
+        assertThat(json.has("sourceChart")).isFalse();
         assertThat(json.has("searchPreferences")).isFalse();
     }
 
@@ -69,6 +76,7 @@ class SearchEngineSearchRequestTest {
         ReflectionTestUtils.setField(request, "symbolMode", ChartSearchSymbolMode.SAME_SYMBOL_ONLY);
         ReflectionTestUtils.setField(request, "assetScope", ChartSearchAssetScope.SAME_ASSET_CLASS);
         ReflectionTestUtils.setField(request, "instrumentTypeScope", ChartSearchInstrumentTypeScope.SAME_INSTRUMENT_TYPE);
+        ReflectionTestUtils.setField(request, "productFormScope", ChartSearchProductFormScope.SAME_PRODUCT_FORM);
 
         JsonNode filters = OBJECT_MAPPER
             .readTree(OBJECT_MAPPER.writeValueAsString(SearchEngineSearchRequest.from(request)))
@@ -79,6 +87,40 @@ class SearchEngineSearchRequestTest {
         assertThat(filters.path("symbol_mode").asText()).isEqualTo("SAME_SYMBOL_ONLY");
         assertThat(filters.path("asset_scope").asText()).isEqualTo("SAME_ASSET_CLASS");
         assertThat(filters.path("instrument_type_scope").asText()).isEqualTo("SAME_INSTRUMENT_TYPE");
+        assertThat(filters.path("product_form_scope").asText()).isEqualTo("SAME_PRODUCT_FORM");
+    }
+
+    @Test
+    void keepsAssetInstrumentAndProductFormScopesIndependent() throws Exception {
+        ChartSearchRequest sameCashProduct = request(Map.of());
+        ReflectionTestUtils.setField(
+            sameCashProduct,
+            "productFormScope",
+            ChartSearchProductFormScope.SAME_PRODUCT_FORM
+        );
+        JsonNode cashFilters = filters(sameCashProduct);
+        assertThat(cashFilters.path("asset_scope").asText()).isEqualTo("ANY_ASSET_CLASS");
+        assertThat(cashFilters.path("instrument_type_scope").asText()).isEqualTo("ANY");
+        assertThat(cashFilters.path("product_form_scope").asText()).isEqualTo("SAME_PRODUCT_FORM");
+
+        ChartSearchRequest sameAsset = request(Map.of());
+        ReflectionTestUtils.setField(sameAsset, "assetScope", ChartSearchAssetScope.SAME_ASSET_CLASS);
+        JsonNode assetFilters = filters(sameAsset);
+        assertThat(assetFilters.path("asset_scope").asText()).isEqualTo("SAME_ASSET_CLASS");
+        assertThat(assetFilters.path("instrument_type_scope").asText()).isEqualTo("ANY");
+        assertThat(assetFilters.path("product_form_scope").asText()).isEqualTo("ANY");
+
+        ChartSearchRequest sameInstrument = request(Map.of());
+        ReflectionTestUtils.setField(
+            sameInstrument,
+            "instrumentTypeScope",
+            ChartSearchInstrumentTypeScope.SAME_INSTRUMENT_TYPE
+        );
+        JsonNode instrumentFilters = filters(sameInstrument);
+        assertThat(instrumentFilters.path("asset_scope").asText()).isEqualTo("ANY_ASSET_CLASS");
+        assertThat(instrumentFilters.path("instrument_type_scope").asText())
+            .isEqualTo("SAME_INSTRUMENT_TYPE");
+        assertThat(instrumentFilters.path("product_form_scope").asText()).isEqualTo("ANY");
     }
 
     @Test
@@ -92,6 +134,49 @@ class SearchEngineSearchRequestTest {
         assertThat(searchOptions.has("window_size")).isFalse();
         assertThat(searchOptions.path("search_profile").asText()).isEqualTo("fixed_window");
         assertThat(searchOptions.path("top_k").asInt()).isEqualTo(20);
+    }
+
+    @Test
+    void forwardsKnownSourceChartWhenSpringAlreadyHasIt() throws Exception {
+        Map<String, Object> sourceChart = new LinkedHashMap<>();
+        sourceChart.put("sourceType", "image");
+        sourceChart.put("assetClass", "stock");
+        sourceChart.put("instrumentName", "온코닉테라퓨틱스");
+        sourceChart.put("symbol", null);
+        sourceChart.put("exchange", "KRX");
+        sourceChart.put("interval", "1d");
+        sourceChart.put("dateRange", Map.of(
+            "start_time", "2025-08-07T00:00:00+09:00",
+            "end_time", "2026-08-06T00:00:00+09:00"
+        ));
+        sourceChart.put("instrumentType", "common_stock");
+        sourceChart.put("productForm", "cash");
+        sourceChart.put("chartType", "candlestick");
+        sourceChart.put("confidence", 0.9);
+        sourceChart.put("visibleTimeTicks", java.util.List.of("25/08/07", "08/06"));
+        sourceChart.put("dateRangeIsInferred", true);
+
+        JsonNode json = OBJECT_MAPPER.readTree(OBJECT_MAPPER.writeValueAsString(
+            SearchEngineSearchRequest.from(request(Map.of("sourceChart", sourceChart)))
+        ));
+
+        JsonNode serializedSourceChart = json.path("sourceChart");
+        assertThat(serializedSourceChart.path("sourceType").asText()).isEqualTo("image");
+        assertThat(serializedSourceChart.path("assetClass").asText()).isEqualTo("equity");
+        assertThat(serializedSourceChart.path("instrumentName").asText()).isEqualTo("온코닉테라퓨틱스");
+        assertThat(serializedSourceChart.path("symbol").isNull()).isTrue();
+        assertThat(serializedSourceChart.path("exchange").asText()).isEqualTo("KRX");
+        assertThat(serializedSourceChart.path("productForm").asText()).isEqualTo("cash");
+        assertThat(serializedSourceChart.path("dateRange").path("start_time").asText())
+            .isEqualTo("2025-08-06T15:00:00Z");
+        assertThat(serializedSourceChart.path("dateRangeIsInferred").asBoolean()).isTrue();
+    }
+
+    private JsonNode filters(ChartSearchRequest request) throws Exception {
+        return OBJECT_MAPPER
+            .readTree(OBJECT_MAPPER.writeValueAsString(SearchEngineSearchRequest.from(request)))
+            .path("search_options")
+            .path("filters");
     }
 
     private ChartSearchRequest request(Map<String, Object> searchSettingsJson) {

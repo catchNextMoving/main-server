@@ -12,6 +12,7 @@ import org.mockito.Mockito;
 import org.springframework.test.util.ReflectionTestUtils;
 import wcwdfu.weasel.market.api.response.MarketCandleResponse;
 import wcwdfu.weasel.market.api.response.MarketCatalogResponse;
+import wcwdfu.weasel.market.api.response.MarketListingResponse;
 import wcwdfu.weasel.market.candle.domain.KlineCandle;
 import wcwdfu.weasel.market.candle.domain.KlineCandleId;
 import wcwdfu.weasel.market.candle.domain.KlineInterval;
@@ -43,7 +44,7 @@ class MarketDataQueryServiceTest {
         MarketSymbol symbol = marketSymbol(MarketType.SPOT, "BTCUSDT");
         when(intervalRepository.findByCodeInAndEnabledTrue(Mockito.anyCollection()))
             .thenReturn(intervals("5m", "1h", "6h", "1d"));
-        when(marketSymbolRepository.findByExchangeOrderByMarketTypeAscSymbolAsc(Exchange.BINANCE))
+        when(marketSymbolRepository.findAllByOrderByAssetClassAscExchangeAscMarketTypeAscSymbolAsc())
             .thenReturn(List.of(symbol));
 
         MarketCatalogResponse result = service.catalog();
@@ -53,6 +54,8 @@ class MarketDataQueryServiceTest {
         assertThat(result.symbols().get(0).displayName()).isEqualTo("BTC/USDT");
         assertThat(result.symbols().get(0).dataProvider()).isEqualTo("binance");
         assertThat(result.symbols().get(0).supportedTimeframes()).containsExactly("5m", "1h", "6h", "1d");
+        assertThat(result.instrumentTypes().get(0).productForm()).isEqualTo("cash");
+        assertThat(result.instrumentTypes().get(0).market()).isEqualTo("spot");
     }
 
     @Test
@@ -60,16 +63,56 @@ class MarketDataQueryServiceTest {
         MarketSymbol symbol = marketSymbol(MarketType.COIN_M_FUTURES, "BTCUSD");
         when(intervalRepository.findByCodeInAndEnabledTrue(Mockito.anyCollection()))
             .thenReturn(intervals("1h"));
-        when(marketSymbolRepository.findByExchangeOrderByMarketTypeAscSymbolAsc(Exchange.BINANCE))
+        when(marketSymbolRepository.findAllByOrderByAssetClassAscExchangeAscMarketTypeAscSymbolAsc())
             .thenReturn(List.of(symbol));
 
         MarketCatalogResponse result = service.catalog();
 
         assertThat(result.symbols()).hasSize(1);
         assertThat(result.symbols().get(0).id()).isEqualTo("binance-coinm-perp-btcusd");
-        assertThat(result.symbols().get(0).instrumentType()).isEqualTo("perpetual");
+        assertThat(result.symbols().get(0).instrumentType()).isEqualTo("futures_contract");
+        assertThat(result.symbols().get(0).productForm()).isEqualTo("derivative");
         assertThat(result.symbols().get(0).market()).isEqualTo("futures");
         assertThat(result.symbols().get(0).displayName()).isEqualTo("BTC/USD Perp");
+    }
+
+    @Test
+    void catalogCarriesIndependentAssetInstrumentAndProductFormClassifications() {
+        MarketSymbol commonStock = new MarketSymbol(
+            "krx-kosdaq-476060",
+            "476060",
+            "온코닉테라퓨틱스",
+            "equity",
+            "KRX",
+            "KOSDAQ",
+            "common_stock",
+            "cash",
+            null,
+            "KRW",
+            null,
+            null,
+            MarketSymbolStatus.TRADING
+        );
+        MarketSymbol cryptoSpot = marketSymbol(MarketType.SPOT, "BTCUSDT");
+        MarketSymbol cryptoFuture = marketSymbol(MarketType.USD_M_FUTURES, "BTCUSDT");
+        when(intervalRepository.findByCodeInAndEnabledTrue(Mockito.anyCollection()))
+            .thenReturn(intervals("1d"));
+        when(marketSymbolRepository.findAllByOrderByAssetClassAscExchangeAscMarketTypeAscSymbolAsc())
+            .thenReturn(List.of(commonStock, cryptoSpot, cryptoFuture));
+
+        List<MarketListingResponse> listings = service.catalog().symbols();
+
+        assertThat(listings.stream().filter(listing -> "cash".equals(listing.productForm())))
+            .extracting(MarketListingResponse::id)
+            .containsExactlyInAnyOrder("krx-kosdaq-476060", "binance-spot-btcusdt");
+        assertThat(listings.stream().filter(listing -> "equity".equals(listing.assetClass())))
+            .extracting(MarketListingResponse::id)
+            .containsExactly("krx-kosdaq-476060");
+        assertThat(listings.stream().filter(listing -> "common_stock".equals(listing.instrumentType())))
+            .extracting(MarketListingResponse::id)
+            .containsExactly("krx-kosdaq-476060");
+        assertThat(listings.stream().filter(listing -> "cash".equals(listing.productForm())))
+            .noneMatch(listing -> "derivative".equals(listing.productForm()));
     }
 
     @Test
@@ -78,11 +121,8 @@ class MarketDataQueryServiceTest {
         ReflectionTestUtils.setField(symbol, "id", 10L);
         when(intervalRepository.findByCodeInAndEnabledTrue(Mockito.anyCollection()))
             .thenReturn(intervals("1h"));
-        when(marketSymbolRepository.findByExchangeAndMarketTypeAndSymbol(
-            Exchange.BINANCE,
-            MarketType.SPOT,
-            "BTCUSDT"
-        )).thenReturn(java.util.Optional.of(symbol));
+        when(marketSymbolRepository.findByListingId("binance-spot-btcusdt"))
+            .thenReturn(java.util.Optional.of(symbol));
         when(candleRepository.findByIdMarketSymbolIdAndIdIntervalAndIdOpenTimeBetweenOrderByIdOpenTimeAsc(
             Mockito.eq(10L),
             Mockito.eq("1h"),
@@ -106,6 +146,48 @@ class MarketDataQueryServiceTest {
             .containsExactly(1767229200L, 1767232800L);
         assertThat(result.candles()).extracting("close")
             .containsExactly(new BigDecimal("101"), new BigDecimal("102"));
+    }
+
+    @Test
+    void candlesShouldResolveGeneralListingIdAndPreserveKoreanSymbolLeadingZero() {
+        MarketSymbol symbol = new MarketSymbol(
+            "krx-kospi-005930",
+            "005930",
+            "삼성전자",
+            "equity",
+            "KRX",
+            "KOSPI",
+            "common_stock",
+            "cash",
+            null,
+            "KRW",
+            null,
+            null,
+            MarketSymbolStatus.TRADING
+        );
+        ReflectionTestUtils.setField(symbol, "id", 11L);
+        when(intervalRepository.findByCodeInAndEnabledTrue(Mockito.anyCollection()))
+            .thenReturn(intervals("1d"));
+        when(marketSymbolRepository.findByListingId("krx-kospi-005930"))
+            .thenReturn(java.util.Optional.of(symbol));
+        when(candleRepository.findByIdMarketSymbolIdAndIdIntervalAndIdOpenTimeBetweenOrderByIdOpenTimeAsc(
+            Mockito.eq(11L),
+            Mockito.eq("1d"),
+            Mockito.any(Instant.class),
+            Mockito.any(Instant.class)
+        )).thenReturn(List.of());
+
+        MarketCandleResponse result = service.candles(
+            "krx-kospi-005930",
+            "1d",
+            1767225600L,
+            1767312000L
+        );
+
+        assertThat(result.listingId()).isEqualTo("krx-kospi-005930");
+        assertThat(result.symbol()).isEqualTo("005930");
+        assertThat(result.exchange()).isEqualTo("KRX");
+        assertThat(result.instrumentType()).isEqualTo("common_stock");
     }
 
     @Test

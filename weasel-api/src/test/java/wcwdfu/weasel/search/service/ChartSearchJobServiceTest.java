@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -33,8 +34,11 @@ import wcwdfu.weasel.search.domain.ChartSearchAssetScope;
 import wcwdfu.weasel.search.domain.ChartSearchInstrumentTypeScope;
 import wcwdfu.weasel.search.domain.ChartSearchInputPattern;
 import wcwdfu.weasel.search.domain.ChartSearchMode;
+import wcwdfu.weasel.search.domain.ChartSearchProductFormScope;
 import wcwdfu.weasel.search.domain.ChartSearchRequest;
 import wcwdfu.weasel.search.domain.ChartSearchRequestStatus;
+import wcwdfu.weasel.search.domain.ChartSearchSourceChart;
+import wcwdfu.weasel.search.domain.ChartSearchSourceDateRange;
 import wcwdfu.weasel.search.domain.ChartSearchSymbolMode;
 import wcwdfu.weasel.search.domain.ChartSearchTimeframeMode;
 import wcwdfu.weasel.search.api.response.ChartSearchStreamEvent;
@@ -172,6 +176,136 @@ class ChartSearchJobServiceTest {
                 ));
     }
 
+    @Test
+    void imageExtractedStockWithoutSourceSymbolContinuesToResultsAndPreservesSourceChart() {
+        ChartSearchRequest request = runningRequestWithAnalysisImage();
+        StoredChatAttachmentContent analysisContent = new StoredChatAttachmentContent(
+            new ByteArrayResource(new byte[] {1, 2, 3}),
+            "image/jpeg",
+            3L
+        );
+
+        when(searchRequestRepository.findById(100L)).thenReturn(Optional.of(request));
+        when(searchRequestRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(request));
+        when(attachmentStorage.load("LOCAL", "analysis-images/test/analysis.jpg", "image/jpeg", 3L))
+            .thenReturn(analysisContent);
+        when(searchEngineClient.inputPattern(any(), eq("analysis.jpg"), same(analysisContent)))
+            .thenReturn(stockInputPatternResponse());
+        when(searchEngineClient.results(any())).thenReturn(cashResultsResponse());
+        when(resultSetRepository.findBySearchRequestId(100L)).thenReturn(Optional.empty());
+
+        service.completeWithSearchEngine(100L);
+
+        assertThat(request.getStatus()).isEqualTo(ChartSearchRequestStatus.SUCCEEDED);
+        assertThat(request.getStatus()).isNotEqualTo(ChartSearchRequestStatus.NEEDS_INPUT);
+        assertThat(request.getInputPatternJson())
+            .extracting(ChartSearchInputPattern::symbol, ChartSearchInputPattern::timeframe)
+            .containsOnlyNulls();
+        assertThat(request.getInputPatternJson().sourceChart()).isEqualTo(sourceChart());
+        assertThat(request.getInputPatternJson())
+            .extracting(
+                ChartSearchInputPattern::assetClass,
+                ChartSearchInputPattern::instrumentType,
+                ChartSearchInputPattern::productForm
+            )
+            .containsExactly("equity", "common_stock", "cash");
+        assertThat(request.getAssistantMessage().getContentJson())
+            .extractingByKey("inputPattern")
+            .isInstanceOfSatisfying(
+                ChartSearchInputPattern.class,
+                pattern -> assertThat(pattern.sourceChart()).isEqualTo(sourceChart())
+            );
+
+        ArgumentCaptor<SearchEngineResultsRequest> resultsRequestCaptor =
+            ArgumentCaptor.forClass(SearchEngineResultsRequest.class);
+        verify(searchEngineClient).results(resultsRequestCaptor.capture());
+        SearchEngineResultsRequest resultsRequest = resultsRequestCaptor.getValue();
+        assertThat(resultsRequest.inputPattern().sourceChart()).isEqualTo(sourceChart());
+        assertThat(resultsRequest.inputPattern())
+            .extracting(ChartSearchInputPattern::symbol, ChartSearchInputPattern::timeframe)
+            .containsOnlyNulls();
+        assertThat(resultsRequest.searchContext())
+            .containsEntry("querySource", "image_extracted")
+            .containsEntry("sourceChart", sourceChartContext());
+        assertThat(request.getAssistantMessage().getContentJson())
+            .extractingByKey("resultSet")
+            .isInstanceOfSatisfying(Map.class, resultSet -> {
+                Map<?, ?> result = (Map<?, ?>) ((List<?>) resultSet.get("results")).get(0);
+                Map<?, ?> candidateListing = (Map<?, ?>) result.get("candidateListing");
+                assertThat(candidateListing.get("listingId")).isEqualTo("binance-spot-btcusdt");
+                assertThat(candidateListing.get("productForm")).isEqualTo("cash");
+                assertThat(result.containsKey("market")).isFalse();
+            });
+    }
+
+    @Test
+    void allAnyScopesAllowMissingSourceClassificationMetadata() {
+        ChartSearchRequest request = runningRequestWithAnalysisImage();
+        StoredChatAttachmentContent analysisContent = new StoredChatAttachmentContent(
+            new ByteArrayResource(new byte[] {1, 2, 3}),
+            "image/jpeg",
+            3L
+        );
+
+        when(searchRequestRepository.findById(100L)).thenReturn(Optional.of(request));
+        when(searchRequestRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(request));
+        when(attachmentStorage.load("LOCAL", "analysis-images/test/analysis.jpg", "image/jpeg", 3L))
+            .thenReturn(analysisContent);
+        when(searchEngineClient.inputPattern(any(), eq("analysis.jpg"), same(analysisContent)))
+            .thenReturn(missingClassificationInputPatternResponse());
+        when(searchEngineClient.results(any())).thenReturn(resultsResponse());
+        when(resultSetRepository.findBySearchRequestId(100L)).thenReturn(Optional.empty());
+
+        service.completeWithSearchEngine(100L);
+
+        assertThat(request.getStatus()).isEqualTo(ChartSearchRequestStatus.SUCCEEDED);
+        assertThat(request.getInputPatternJson())
+            .extracting(
+                ChartSearchInputPattern::assetClass,
+                ChartSearchInputPattern::instrumentType,
+                ChartSearchInputPattern::productForm,
+                ChartSearchInputPattern::symbol,
+                ChartSearchInputPattern::timeframe
+            )
+            .containsOnlyNulls();
+        verify(searchEngineClient).results(any(SearchEngineResultsRequest.class));
+    }
+
+    @Test
+    void sameClassificationScopesRequireTheirSourceMetadata() {
+        ChartSearchRequest request = runningRequestWithAnalysisImage();
+        ReflectionTestUtils.setField(request, "assetScope", ChartSearchAssetScope.SAME_ASSET_CLASS);
+        ReflectionTestUtils.setField(
+            request,
+            "instrumentTypeScope",
+            ChartSearchInstrumentTypeScope.SAME_INSTRUMENT_TYPE
+        );
+        ReflectionTestUtils.setField(
+            request,
+            "productFormScope",
+            ChartSearchProductFormScope.SAME_PRODUCT_FORM
+        );
+        StoredChatAttachmentContent analysisContent = new StoredChatAttachmentContent(
+            new ByteArrayResource(new byte[] {1, 2, 3}),
+            "image/jpeg",
+            3L
+        );
+
+        when(searchRequestRepository.findById(100L)).thenReturn(Optional.of(request));
+        when(searchRequestRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(request));
+        when(attachmentStorage.load("LOCAL", "analysis-images/test/analysis.jpg", "image/jpeg", 3L))
+            .thenReturn(analysisContent);
+        when(searchEngineClient.inputPattern(any(), eq("analysis.jpg"), same(analysisContent)))
+            .thenReturn(missingClassificationInputPatternResponse());
+
+        service.completeWithSearchEngine(100L);
+
+        assertThat(request.getStatus()).isEqualTo(ChartSearchRequestStatus.NEEDS_INPUT);
+        assertThat(request.getErrorCode()).isEqualTo("SEARCH_NEEDS_INPUT");
+        assertThat(request.getErrorMessage()).contains("assetClass", "instrumentType", "productForm");
+        verify(searchEngineClient, never()).results(any());
+    }
+
     private ChartSearchRequest runningRequestWithAnalysisImage() {
         ChartSearchRequest request = pendingRequestWithAnalysisImage();
         Instant startedAt = Instant.parse("2026-01-01T00:03:00Z");
@@ -288,6 +422,98 @@ class ChartSearchJobServiceTest {
         );
     }
 
+    private SearchEngineSearchResponse stockInputPatternResponse() {
+        return new SearchEngineSearchResponse(
+            "ok",
+            "100",
+            "fixed_window",
+            "image_extracted",
+            new ChartSearchInputPattern(
+                "equity",
+                null,
+                null,
+                "KRX",
+                null,
+                "common_stock",
+                "cash",
+                null,
+                48,
+                0.9,
+                "image_fallback",
+                List.of(Map.of("x", 0, "y", 0.22)),
+                sourceChart()
+            ),
+            null,
+            Map.of(
+                "querySource", "image_extracted",
+                "sourceChart", sourceChartContext()
+            ),
+            new SearchEngineSearchResponse.Query(
+                null,
+                null,
+                null,
+                null,
+                48,
+                "fixed_window",
+                48,
+                null,
+                null,
+                "l2",
+                "chart-window-v1"
+            ),
+            null,
+            List.of(),
+            List.of(),
+            List.of()
+        );
+    }
+
+    private SearchEngineSearchResponse missingClassificationInputPatternResponse() {
+        return new SearchEngineSearchResponse(
+            "ok",
+            "100",
+            "fixed_window",
+            "image_extracted",
+            new ChartSearchInputPattern(
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                48,
+                0.8,
+                "image_fallback",
+                List.of(Map.of("x", 0, "y", 0.22)),
+                null
+            ),
+            null,
+            Map.of(
+                "querySource", "image_extracted",
+                "featureVersion", "chart-window-v1"
+            ),
+            new SearchEngineSearchResponse.Query(
+                null,
+                null,
+                null,
+                null,
+                48,
+                "fixed_window",
+                48,
+                null,
+                null,
+                "l2",
+                "chart-window-v1"
+            ),
+            null,
+            List.of(),
+            List.of(),
+            List.of()
+        );
+    }
+
     private SearchEngineSearchResponse resultsResponse() {
         return new SearchEngineSearchResponse(
             "ok",
@@ -312,13 +538,103 @@ class ChartSearchJobServiceTest {
             "BTCUSDT",
             "BINANCE",
             "1h",
-            "perpetual",
+            "perpetual_future",
+            "derivative",
             "binance",
             1,
             1.0,
             "database_with_image_tail",
-            List.of(Map.of("x", 0, "y", 0.22))
+            List.of(Map.of("x", 0, "y", 0.22)),
+            null
         );
+    }
+
+    private SearchEngineSearchResponse cashResultsResponse() {
+        Map<String, Object> candidateListing = Map.of(
+            "listingId", "binance-spot-btcusdt",
+            "symbol", "BTCUSDT",
+            "displayName", "BTC/USDT",
+            "assetClass", "crypto",
+            "exchange", "BINANCE",
+            "marketType", "SPOT",
+            "instrumentType", "spot_pair",
+            "productForm", "cash",
+            "dataProvider", "binance",
+            "currency", "USDT"
+        );
+        Map<String, Object> chartTarget = Map.of(
+            "listingId", "binance-spot-btcusdt",
+            "timeframe", "1d",
+            "startTime", 1735689600L,
+            "endTime", 1739836800L,
+            "highlightStartTime", 1735689600L,
+            "highlightEndTime", 1739836800L
+        );
+        return new SearchEngineSearchResponse(
+            "ok",
+            "100",
+            "fixed_window",
+            "image_extracted",
+            null,
+            Map.of(
+                "status", "succeeded",
+                "resultCount", 1,
+                "results", List.of(Map.of(
+                    "rank", 1,
+                    "similarityScore", 0.93,
+                    "candidateListing", candidateListing,
+                    "chartTarget", chartTarget
+                ))
+            ),
+            null,
+            null,
+            null,
+            List.of(),
+            List.of(),
+            List.of()
+        );
+    }
+
+    private ChartSearchSourceChart sourceChart() {
+        return new ChartSearchSourceChart(
+            "image",
+            "stock",
+            "온코닉테라퓨틱스",
+            null,
+            "KRX",
+            "1d",
+            new ChartSearchSourceDateRange(
+                Instant.parse("2025-08-06T15:00:00Z"),
+                Instant.parse("2026-08-05T15:00:00Z")
+            ),
+            "common_stock",
+            "cash",
+            "candlestick",
+            0.9,
+            List.of("25/08/07", "10/01", "08/06"),
+            true
+        );
+    }
+
+    private Map<String, Object> sourceChartContext() {
+        Map<String, Object> sourceChart = new LinkedHashMap<>();
+        sourceChart.put("sourceType", "image");
+        sourceChart.put("assetClass", "equity");
+        sourceChart.put("instrumentName", "온코닉테라퓨틱스");
+        sourceChart.put("symbol", null);
+        sourceChart.put("exchange", "KRX");
+        sourceChart.put("interval", "1d");
+        sourceChart.put("dateRange", Map.of(
+            "start_time", "2025-08-07T00:00:00+09:00",
+            "end_time", "2026-08-06T00:00:00+09:00"
+        ));
+        sourceChart.put("instrumentType", "common_stock");
+        sourceChart.put("productForm", "cash");
+        sourceChart.put("chartType", "candlestick");
+        sourceChart.put("confidence", 0.9);
+        sourceChart.put("visibleTimeTicks", List.of("25/08/07", "10/01", "08/06"));
+        sourceChart.put("dateRangeIsInferred", true);
+        return sourceChart;
     }
 
     private static final class TestTransactionManager implements PlatformTransactionManager {

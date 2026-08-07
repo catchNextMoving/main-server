@@ -1,7 +1,7 @@
 # 마켓 데이터 API
 
 ## 목적
-프론트 차트 화면(`/charts`)이 백엔드에 적재된 Binance kline/candle 데이터를 조회할 수 있도록 제공하는 REST API 계약을 정의한다.
+프론트 차트 화면(`/charts`)이 카탈로그 listing과 백엔드에 적재된 kline/candle 데이터를 조회하는 REST API 계약을 정의한다. 현재 데이터셋은 Binance 중심이지만 listing 식별 구조는 Binance 전용이 아니다.
 
 현재 구현은 `weasel-api`의 public read API이며, 실제 캔들 데이터는 `weasel-core`의 `market_symbol`, `kline_interval`, `kline_candle` 테이블을 조회한다.
 
@@ -57,17 +57,19 @@ GET /api/v1/market/catalog
   ],
   "instrumentTypes": [
     {
-      "id": "spot",
-      "label": "Spot",
+      "id": "spot_pair",
+      "label": "spot_pair",
       "assetClass": "crypto",
       "exchange": "BINANCE",
+      "productForm": "cash",
       "market": "spot"
     },
     {
-      "id": "perpetual",
-      "label": "Perpetual Futures",
+      "id": "perpetual_future",
+      "label": "perpetual_future",
       "assetClass": "crypto",
       "exchange": "BINANCE",
+      "productForm": "derivative",
       "market": "futures"
     }
   ],
@@ -76,13 +78,16 @@ GET /api/v1/market/catalog
       "id": "binance-spot-btcusdt",
       "assetClass": "crypto",
       "exchange": "BINANCE",
-      "instrumentType": "spot",
+      "instrumentType": "spot_pair",
+      "productForm": "cash",
+      "marketType": "SPOT",
       "market": "spot",
       "symbol": "BTCUSDT",
       "displayName": "BTC/USDT",
       "baseSymbol": "BTC",
       "quoteSymbol": "USDT",
       "dataProvider": "binance",
+      "currency": "USDT",
       "supportedTimeframes": ["5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w"]
     }
   ]
@@ -90,8 +95,9 @@ GET /api/v1/market/catalog
 ```
 
 ### Catalog 생성 규칙
-- `assetClasses`, `exchanges`, `instrumentTypes`는 현재 Binance crypto 중심으로 생성한다.
-- `symbols`는 `market_symbol.exchange = BINANCE`인 DB row를 기준으로 생성한다.
+- `assetClasses`, `exchanges`, `instrumentTypes`, `symbols`는 모든 `market_symbol` catalog row에서 생성한다.
+- `assetClass`, 정확한 `instrumentType`, `productForm`은 서로 독립된 분류다.
+- `market`은 기존 프론트 호환 필드로 유지하며, 신규 필터는 `productForm`과 정확한 `instrumentType`을 사용한다.
 - `supportedTimeframes`는 `kline_interval.enabled = true`인 값 중 백엔드가 지원하는 순서 목록에 포함된 값만 반환한다.
 - 현재 지원 timeframe은 아래 12개다.
 
@@ -111,7 +117,7 @@ GET /api/v1/market/catalog
 ```
 
 ### Listing ID 규칙
-캔들 조회는 symbol 문자열만 받지 않고 catalog의 `symbols[].id`를 받는다.
+캔들 조회는 symbol 문자열을 파싱하지 않고 catalog에 저장된 `symbols[].id`를 받는다. listing ID는 카탈로그가 제공하는 전 세계적으로 안정적인 문자열이다.
 
 ```text
 SPOT          -> binance-spot-{symbol}
@@ -125,6 +131,7 @@ COIN_M_FUTURES -> binance-coinm-perp-{symbol}
 binance-spot-btcusdt
 binance-perp-btcusdt
 binance-coinm-perp-btcusd
+krx-kospi-005930
 ```
 
 ## API 2. 캔들 구간 조회
@@ -164,7 +171,7 @@ GET /api/v1/market/candles?listingId=binance-spot-btcusdt&timeframe=1h&startTime
   "listingId": "binance-spot-btcusdt",
   "assetClass": "crypto",
   "exchange": "BINANCE",
-  "instrumentType": "spot",
+  "instrumentType": "spot_pair",
   "market": "spot",
   "symbol": "BTCUSDT",
   "dataProvider": "binance",
@@ -208,7 +215,8 @@ MARKET_CANDLE_RANGE_TOO_LARGE
 ```
 
 ## 현재 제한과 다음 보강
-- Catalog는 `market_symbol` row를 기준으로 symbol을 반환한다. 해당 symbol/timeframe에 실제 candle이 있는지까지는 아직 필터링하지 않는다.
+- Catalog 구조는 다중 자산을 지원하지만 현재 구현된 적재 job은 Binance 데이터만 공급한다.
+- Catalog는 해당 symbol/timeframe에 실제 candle이 있는지까지는 아직 필터링하지 않는다.
 - Candle range query는 추정 candle 수가 5,000개를 초과하면 거부한다.
 - 유사도 검색 결과 구간을 차트에 overlay하는 API는 아직 별도 설계가 필요하다.
 

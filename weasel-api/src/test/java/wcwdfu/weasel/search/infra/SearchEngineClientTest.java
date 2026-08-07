@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -11,6 +12,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
@@ -30,6 +32,8 @@ import wcwdfu.weasel.search.domain.ChartSearchMarketScope;
 import wcwdfu.weasel.search.domain.ChartSearchMode;
 import wcwdfu.weasel.search.domain.ChartSearchRequest;
 import wcwdfu.weasel.search.domain.ChartSearchInputPattern;
+import wcwdfu.weasel.search.domain.ChartSearchSourceChart;
+import wcwdfu.weasel.search.domain.ChartSearchSourceDateRange;
 import wcwdfu.weasel.search.domain.ChartSearchSymbolMode;
 import wcwdfu.weasel.search.domain.ChartSearchTimeframeMode;
 import wcwdfu.weasel.user.account.domain.UserAccount;
@@ -79,8 +83,32 @@ class SearchEngineClientTest {
                 {
                   "status": "ok",
                   "request_id": "100",
-                  "input_pattern": {"symbol": "BTCUSDT"},
-                  "search_context": {"featureVersion": "chart-window-v1"},
+                  "input_pattern": {
+                    "symbol": null,
+                    "timeframe": null,
+                    "sourceChart": {
+                      "sourceType": "image",
+                      "assetClass": "stock",
+                      "instrumentName": "온코닉테라퓨틱스",
+                      "symbol": null,
+                      "exchange": "KRX",
+                      "interval": "1d",
+                      "dateRange": {
+                        "start_time": "2025-08-07T00:00:00+09:00",
+                        "end_time": "2026-08-06T00:00:00+09:00"
+                      },
+                      "instrumentType": "common_stock",
+                      "productForm": "cash",
+                      "chartType": "candlestick",
+                      "confidence": 0.9,
+                      "visibleTimeTicks": ["25/08/07", "08/06"],
+                      "dateRangeIsInferred": true
+                    }
+                  },
+                  "search_context": {
+                    "featureVersion": "chart-window-v1",
+                    "sourceChart": {"sourceType": "image", "symbol": null, "exchange": "KRX"}
+                  },
                   "warnings": [],
                   "missing_fields": []
                 }
@@ -94,7 +122,10 @@ class SearchEngineClientTest {
                 imageContent()
             );
 
-            assertThat(response.inputPattern().symbol()).isEqualTo("BTCUSDT");
+            assertThat(response.inputPattern().symbol()).isNull();
+            assertThat(response.inputPattern().timeframe()).isNull();
+            assertThat(response.inputPattern().sourceChart()).isEqualTo(sourceChart());
+            assertThat(response.inputPattern().sourceChart().productForm()).isEqualTo("cash");
             assertThat(response.searchContext()).containsEntry("featureVersion", "chart-window-v1");
             assertThat(captured.get().path()).isEqualTo("/api/v1/searches/input-pattern");
             assertThat(captured.get().contentType()).startsWith("multipart/form-data");
@@ -131,7 +162,14 @@ class SearchEngineClientTest {
             assertThat(captured.get().contentType()).startsWith("application/json");
             assertThat(captured.get().body()).contains("\"request_id\":\"100\"");
             assertThat(captured.get().body()).contains("\"symbol\":\"BTCUSDT\"");
-            assertThat(captured.get().body()).contains("\"search_context\":{\"featureVersion\":\"chart-window-v1\"}");
+            assertThat(captured.get().body()).contains("\"input_pattern\"");
+            assertThat(captured.get().body()).contains("\"sourceChart\"");
+            assertThat(captured.get().body()).contains("\"exchange\":\"KRX\"");
+            assertThat(captured.get().body()).contains("\"search_context\":{\"featureVersion\":\"chart-window-v1\",\"sourceChart\"");
+            assertThat(captured.get().body()).contains("\"symbol\":null");
+            assertThat(captured.get().body()).contains("\"start_time\":\"2025-08-06T15:00:00Z\"");
+            assertThat(captured.get().body()).contains("\"start_time\":\"2025-08-07T00:00:00+09:00\"");
+            assertThat(captured.get().body()).contains("\"visibleTimeTicks\":[\"25/08/07\",\"08/06\"]");
             assertThat(captured.get().body()).contains("\"search_options\"");
         }
     }
@@ -154,7 +192,9 @@ class SearchEngineClientTest {
     private SearchEngineClient client(TestSearchEngineServer server) {
         return new SearchEngineClient(
             new SearchEngineProperties(server.baseUrl(), 5),
-            new ObjectMapper().registerModule(new JavaTimeModule())
+            new ObjectMapper()
+                .registerModule(new JavaTimeModule())
+                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
         );
     }
 
@@ -168,13 +208,15 @@ class SearchEngineClientTest {
                 null,
                 null,
                 null,
+                "cash",
                 null,
                 null,
                 null,
                 null,
-                null
+                null,
+                sourceChart()
             ),
-            Map.of("featureVersion", "chart-window-v1"),
+            searchContext(),
             new SearchEngineSearchRequest.SearchOptions(
                 "fixed_window",
                 48,
@@ -197,6 +239,52 @@ class SearchEngineClientTest {
                 new SearchEngineSearchRequest.RerankWeights(0.3, 0.3, 0.2, 0.15, 0.05)
             )
         );
+    }
+
+    private ChartSearchSourceChart sourceChart() {
+        return new ChartSearchSourceChart(
+            "image",
+            "stock",
+            "온코닉테라퓨틱스",
+            null,
+            "KRX",
+            "1d",
+            new ChartSearchSourceDateRange(
+                Instant.parse("2025-08-06T15:00:00Z"),
+                Instant.parse("2026-08-05T15:00:00Z")
+            ),
+            "common_stock",
+            "cash",
+            "candlestick",
+            0.9,
+            List.of("25/08/07", "08/06"),
+            true
+        );
+    }
+
+    private Map<String, Object> searchContext() {
+        Map<String, Object> sourceChart = new LinkedHashMap<>();
+        sourceChart.put("sourceType", "image");
+        sourceChart.put("assetClass", "stock");
+        sourceChart.put("instrumentName", "온코닉테라퓨틱스");
+        sourceChart.put("symbol", null);
+        sourceChart.put("exchange", "KRX");
+        sourceChart.put("interval", "1d");
+        sourceChart.put("dateRange", Map.of(
+            "start_time", "2025-08-07T00:00:00+09:00",
+            "end_time", "2026-08-06T00:00:00+09:00"
+        ));
+        sourceChart.put("instrumentType", "common_stock");
+        sourceChart.put("productForm", "cash");
+        sourceChart.put("chartType", "candlestick");
+        sourceChart.put("confidence", 0.9);
+        sourceChart.put("visibleTimeTicks", List.of("25/08/07", "08/06"));
+        sourceChart.put("dateRangeIsInferred", true);
+
+        Map<String, Object> searchContext = new LinkedHashMap<>();
+        searchContext.put("featureVersion", "chart-window-v1");
+        searchContext.put("sourceChart", sourceChart);
+        return searchContext;
     }
 
     private ChartSearchRequest request() {

@@ -77,6 +77,10 @@ public class ChartSearchRequest {
     private ChartSearchInstrumentTypeScope instrumentTypeScope;
 
     @Enumerated(EnumType.STRING)
+    @Column(name = "product_form_scope", nullable = false, length = 30)
+    private ChartSearchProductFormScope productFormScope;
+
+    @Enumerated(EnumType.STRING)
     @Column(name = "timeframe_mode", nullable = false, length = 30)
     private ChartSearchTimeframeMode timeframeMode;
 
@@ -173,6 +177,46 @@ public class ChartSearchRequest {
         int resultOffset,
         Map<String, Object> searchSettingsJson
     ) {
+        this(
+            userAccount,
+            thread,
+            userMessage,
+            imageAttachment,
+            searchMode,
+            marketScope,
+            assetScope,
+            instrumentTypeScope,
+            ChartSearchProductFormScope.ANY,
+            timeframeMode,
+            timeframe,
+            symbolMode,
+            symbolText,
+            promptText,
+            resultLimit,
+            resultOffset,
+            searchSettingsJson
+        );
+    }
+
+    public ChartSearchRequest(
+        UserAccount userAccount,
+        ChatThread thread,
+        ChatMessage userMessage,
+        ChatAttachment imageAttachment,
+        ChartSearchMode searchMode,
+        ChartSearchMarketScope marketScope,
+        ChartSearchAssetScope assetScope,
+        ChartSearchInstrumentTypeScope instrumentTypeScope,
+        ChartSearchProductFormScope productFormScope,
+        ChartSearchTimeframeMode timeframeMode,
+        KlineInterval timeframe,
+        ChartSearchSymbolMode symbolMode,
+        String symbolText,
+        String promptText,
+        int resultLimit,
+        int resultOffset,
+        Map<String, Object> searchSettingsJson
+    ) {
         this.userAccount = userAccount;
         this.thread = thread;
         this.userMessage = userMessage;
@@ -183,6 +227,7 @@ public class ChartSearchRequest {
         this.marketScope = marketScope;
         this.assetScope = assetScope;
         this.instrumentTypeScope = instrumentTypeScope;
+        this.productFormScope = productFormScope;
         this.timeframeMode = timeframeMode;
         this.timeframe = timeframe;
         this.symbolMode = symbolMode;
@@ -239,6 +284,10 @@ public class ChartSearchRequest {
 
     public ChartSearchInstrumentTypeScope getInstrumentTypeScope() {
         return instrumentTypeScope;
+    }
+
+    public ChartSearchProductFormScope getProductFormScope() {
+        return productFormScope;
     }
 
     public ChartSearchTimeframeMode getTimeframeMode() {

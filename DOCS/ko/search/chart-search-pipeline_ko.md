@@ -92,9 +92,12 @@ timeframe_mode: EXACT_TIMEFRAME | SAME_TIME_UNIT | ANY_TIMEFRAME
 symbol_mode: SAME_SYMBOL_ONLY | ANY_SYMBOL
 asset_scope: SAME_ASSET_CLASS | ANY_ASSET_CLASS
 instrument_type_scope: SAME_INSTRUMENT_TYPE | ANY
+product_form_scope: SAME_PRODUCT_FORM | ANY
 ```
 
-검색엔진 서버는 위 값을 후보군 제한 조건으로 사용해야 한다. 예를 들어 `symbol_mode = SAME_SYMBOL_ONLY`면 query 차트에서 식별한 symbol과 같은 symbol만 검색해야 하며, 식별에 실패했을 때 전체 symbol 검색으로 넓히지 않는다.
+검색엔진 서버는 위 값을 후보군 제한 조건으로 사용해야 한다. `assetClass`, 정확한 `instrumentType`, 현물·파생 상위 형태인 `productForm(cash | derivative | unknown)`은 서로 독립적인 축이다. 일반 사용자의 현물/선물 동일 설정은 `product_form_scope`에 연결하고, 정확한 상품 유형 동일 검색만 `instrument_type_scope`를 사용한다. 예를 들어 `symbol_mode = SAME_SYMBOL_ONLY`면 query 차트에서 식별한 symbol과 같은 symbol만 검색해야 하며, 식별에 실패했을 때 전체 symbol 검색으로 넓히지 않는다. 각 범위가 `ANY`이면 대응 metadata 누락만으로 검색을 막지 않는다.
+
+원본 이미지 정보는 `sourceChart`, 검색 후보 카탈로그 정보는 `candidateListing`으로 분리한다. 원본 종목명이나 symbol을 후보에 복사하지 않으며 `candidateListing.listingId`와 `chartTarget.listingId`는 반드시 같아야 한다. 기존 `market_symbol` 테이블은 FK 호환성을 유지하면서 `listing_id`, `display_name`, `asset_class`, `exchange`, `market_type`, `instrument_type`, `product_form`, `data_provider`, `currency`를 갖는 일반 listing 카탈로그로 확장한다. 한국 종목 코드는 앞자리 0을 보존하도록 문자열로 저장한다.
 
 ## Feature 생성 대상
 원본 캔들 테이블에 직접 vector index를 걸지 않는다.
@@ -110,7 +113,7 @@ kline_candle
 
 kline_candle
 -> interval별 정렬
--> multi_scale: raw_window_size 48/72/96/120/144 구간 생성
+-> multi_scale: 기본 raw_window_size 72/96/120/144 구간 생성(V12의 48 파티션은 호환용)
 -> 각 구간을 embedding_resolution 96으로 정규화
 -> 384차원 embedding 생성
 -> chart_window_feature_multi_scale 저장
@@ -276,7 +279,7 @@ chart_window_feature_fixed_144  # embedding vector(576)
 
 각 interval partition에는 `embedding vector_l2_ops` HNSW index를 둔다. Batch feature generation과 검색엔진 서버는 `chart_window_feature_fixed_*` 테이블을 기준으로 연동한다. 기존 V4 `chart_window_feature`는 legacy 초안 테이블로만 남긴다.
 
-`V12__create_multi_scale_chart_window_feature_table.sql`은 `chart_window_feature_multi_scale`을 추가한다. 이 table은 `interval_code` 다음 `raw_window_size`로 이중 list partition하고, 25개 leaf partition 각각에 `embedding vector_l2_ops` HNSW index를 둔다. V12는 저장 스키마만 추가하며 multi-scale batch generation과 실제 hybrid 검색은 후속 구현 대상이다.
+`V12__create_multi_scale_chart_window_feature_table.sql`은 `chart_window_feature_multi_scale`을 추가한다. 이 table은 `interval_code` 다음 `raw_window_size`로 이중 list partition하고, 25개 leaf partition 각각에 `embedding vector_l2_ops` HNSW index를 둔다. 별도 `generateMultiScaleChartWindowFeaturesJob`이 raw window를 공통 96포인트로 정규화해 이 table을 채운다. 축소되는 120/144 구간은 주요 고저점·급반전·큰 몸통과 꼬리를 구조 앵커로 보존하며, metadata는 원본 raw window에서 계산한다. 실제 hybrid 검색은 후속 구현 대상이다.
 
 확정된 hybrid 검색 정책은 query에서 감지된 캔들 수가 48 미만이면 fixed-window만 검색하고, 48 이상이면 fixed-window와 multi-scale 후보를 함께 검색하는 것이다. 두 검색의 원본 vector distance는 직접 비교하지 않고 후보 중복 제거와 공통 reranking을 거쳐 최종 top-K를 만든다. 현재 Spring 요청 검증은 아직 `fixed_window`만 허용하므로 `auto`/hybrid routing 계약과 구현은 별도 변경이 필요하다.
 
@@ -403,6 +406,7 @@ pgvector 기반 fixed_window chart window feature 테이블
 fixed_window table rename V8 migration
 multi_scale chart window feature 저장 스키마 V12 migration
 chart window feature generation batch 초기 구현
+multi_scale chart window feature generation 별도 batch Job
 검색엔진 서버 request/response DTO와 HTTP client 구현
 검색엔진 서버 request application/json multipart part 통합 검증
 검색엔진 입력용 고품질 analysis 임시 이미지 artifact
@@ -425,7 +429,6 @@ frontend resultSet DTO 초안
 
 ```text
 feature generation 운영 검증
-multi_scale feature batch generation
 48개 이상 query의 fixed-window + multi-scale hybrid 검색과 공통 reranking
 ```
 
@@ -434,6 +437,6 @@ multi_scale feature batch generation
 1. 실제 검색 기능이 chat/SSE/polling까지 end-to-end로 동작하는 회귀 테스트 유지
 2. 실패 응답과 timeout 매핑을 보강
 3. chart_window_feature_fixed_* batch generation 운영 검증
-4. chart_window_feature_multi_scale batch generation 구현
+4. chart_window_feature_multi_scale batch generation 운영 데이터 검증
 5. 48개 이상 query의 fixed-window + multi-scale hybrid 검색과 공통 reranking 구현
 ```

@@ -3,8 +3,8 @@ package wcwdfu.weasel.search.service;
 import java.util.List;
 import java.util.Map;
 import java.util.LinkedHashMap;
-import java.util.Locale;
 import wcwdfu.weasel.search.domain.ChartSearchInputPattern;
+import wcwdfu.weasel.search.infra.CandidateListingDto;
 import wcwdfu.weasel.search.infra.SearchEngineSearchResponse;
 
 final class ChartSearchResultPayloadMapper {
@@ -31,6 +31,7 @@ final class ChartSearchResultPayloadMapper {
         Map<String, Object> summary
     ) {
         if (response.resultSet() != null && !response.resultSet().isEmpty()) {
+            validateCandidateListingInvariant(response.resultSet());
             Map<String, Object> resultSet = new LinkedHashMap<>(response.resultSet());
             resultSet.putIfAbsent("resultCount", resultCount);
             resultSet.putIfAbsent("chartPreviewLimit", CHART_PREVIEW_LIMIT);
@@ -122,6 +123,7 @@ final class ChartSearchResultPayloadMapper {
         value.put("symbolMode", filters.symbolMode());
         value.put("assetScope", filters.assetScope());
         value.put("instrumentTypeScope", filters.instrumentTypeScope());
+        value.put("productFormScope", filters.productFormScope());
         value.put("startTimeFrom", filters.startTimeFrom());
         value.put("endTimeTo", filters.endTimeTo());
         value.put("excludeSymbols", listOrEmpty(filters.excludeSymbols()));
@@ -157,16 +159,13 @@ final class ChartSearchResultPayloadMapper {
     private static Map<String, Object> result(SearchEngineSearchResponse.Result result) {
         Map<String, Object> value = new LinkedHashMap<>();
         value.put("rank", result.rank());
-        value.put("symbol", result.symbol());
         value.put("interval", result.interval());
         value.put("startTime", result.startTime());
         value.put("endTime", result.endTime());
         value.put("distance", result.distance());
         value.put("score", result.score());
-        value.put("similarityScore", result.score());
-        value.put("marketType", result.metadata() == null ? null : result.metadata().marketType());
-        value.put("listingId", listingId(result));
-        value.put("market", market(result));
+        value.put("similarityScore", similarityScore(result));
+        value.put("candidateListing", candidateListing(result.candidateListing()));
         value.put("chartDataRef", result.chartDataRef());
         value.put("chartTarget", chartTarget(result));
         value.put("window", window(result));
@@ -176,41 +175,47 @@ final class ChartSearchResultPayloadMapper {
         return value;
     }
 
-    private static Map<String, Object> market(SearchEngineSearchResponse.Result result) {
+    private static Map<String, Object> candidateListing(CandidateListingDto candidateListing) {
+        if (candidateListing == null) {
+            return Map.of();
+        }
         Map<String, Object> value = new LinkedHashMap<>();
-        value.put("listingId", listingId(result));
-        value.put("symbol", result.symbol());
-        value.put("displayName", result.symbol());
-        value.put("timeframe", result.interval());
-        value.put("marketType", result.metadata() == null ? null : result.metadata().marketType());
+        value.put("listingId", candidateListing.listingId());
+        value.put("symbol", candidateListing.symbol());
+        value.put("displayName", candidateListing.displayName());
+        value.put("assetClass", candidateListing.assetClass());
+        value.put("exchange", candidateListing.exchange());
+        value.put("marketType", candidateListing.marketType());
+        value.put("instrumentType", candidateListing.instrumentType());
+        value.put("productForm", candidateListing.productForm());
+        value.put("dataProvider", candidateListing.dataProvider());
+        value.put("currency", candidateListing.currency());
         return value;
     }
 
     private static Map<String, Object> chartTarget(SearchEngineSearchResponse.Result result) {
+        if (result.chartTarget() != null) {
+            Map<String, Object> value = new LinkedHashMap<>();
+            value.put("listingId", result.chartTarget().listingId());
+            value.put("timeframe", result.chartTarget().timeframe());
+            value.put("startTime", result.chartTarget().startTime());
+            value.put("endTime", result.chartTarget().endTime());
+            value.put("highlightStartTime", result.chartTarget().highlightStartTime());
+            value.put("highlightEndTime", result.chartTarget().highlightEndTime());
+            return value;
+        }
         Map<String, Object> value = new LinkedHashMap<>();
-        value.put("listingId", listingId(result));
-        value.put("symbol", result.symbol());
+        value.put(
+            "listingId",
+            result.candidateListing() == null ? null : result.candidateListing().listingId()
+        );
         value.put("timeframe", result.interval());
         value.put("startTime", epochSecond(result.startTime()));
         value.put("endTime", epochSecond(result.endTime()));
         value.put("highlightStartTime", epochSecond(result.startTime()));
         value.put("highlightEndTime", epochSecond(result.endTime()));
-        value.put("marketType", result.metadata() == null ? null : result.metadata().marketType());
         value.put("chartDataRef", result.chartDataRef());
         return value;
-    }
-
-    private static String listingId(SearchEngineSearchResponse.Result result) {
-        if (result.symbol() == null || result.metadata() == null || result.metadata().marketType() == null) {
-            return null;
-        }
-        String symbol = result.symbol().toLowerCase(Locale.ROOT);
-        return switch (result.metadata().marketType()) {
-            case "SPOT" -> "binance-spot-" + symbol;
-            case "USD_M_FUTURES" -> "binance-perp-" + symbol;
-            case "COIN_M_FUTURES" -> "binance-coinm-perp-" + symbol;
-            default -> null;
-        };
     }
 
     private static Long epochSecond(java.time.Instant instant) {
@@ -263,7 +268,42 @@ final class ChartSearchResultPayloadMapper {
         if (response.results() == null || response.results().isEmpty()) {
             return null;
         }
-        return response.results().get(0).score();
+        return similarityScore(response.results().get(0));
+    }
+
+    private static Double similarityScore(SearchEngineSearchResponse.Result result) {
+        return result.similarityScore() == null ? result.score() : result.similarityScore();
+    }
+
+    private static void validateCandidateListingInvariant(Map<String, Object> resultSet) {
+        Object resultsValue = resultSet.get("results");
+        if (!(resultsValue instanceof List<?> results)) {
+            return;
+        }
+        for (Object resultValue : results) {
+            if (!(resultValue instanceof Map<?, ?> result)) {
+                continue;
+            }
+            String candidateListingId = nestedString(result.get("candidateListing"), "listingId");
+            String chartTargetListingId = nestedString(result.get("chartTarget"), "listingId");
+            if (
+                candidateListingId != null
+                    && chartTargetListingId != null
+                    && !candidateListingId.equals(chartTargetListingId)
+            ) {
+                throw new IllegalArgumentException(
+                    "candidateListing.listingId must match chartTarget.listingId."
+                );
+            }
+        }
+    }
+
+    private static String nestedString(Object value, String key) {
+        if (!(value instanceof Map<?, ?> map)) {
+            return null;
+        }
+        Object nestedValue = map.get(key);
+        return nestedValue instanceof String stringValue ? stringValue : null;
     }
 
     private static List<String> warningCodes(List<SearchEngineSearchResponse.Warning> warnings) {

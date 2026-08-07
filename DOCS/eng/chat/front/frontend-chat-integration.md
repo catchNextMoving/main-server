@@ -50,10 +50,11 @@ The response is a `ChatMessageResponse`. For `USER` messages it includes `userTu
   "resultOffset": 0,
   "searchPreferences": {
     "searchProfile": "fixed_window",
-    "timeframeMode": "EXACT_TIMEFRAME",
+    "timeframeMode": "ANY_TIMEFRAME",
     "symbolMode": "ANY_SYMBOL",
     "assetScope": "ANY_ASSET_CLASS",
-    "instrumentTypeScope": "ANY"
+    "instrumentTypeScope": "ANY",
+    "productFormScope": "ANY"
   }
 }
 ```
@@ -68,6 +69,7 @@ timeframeMode: ANY_TIMEFRAME | EXACT_TIMEFRAME | SAME_TIME_UNIT
 symbolMode: ANY_SYMBOL | SAME_SYMBOL_ONLY
 assetScope: SAME_ASSET_CLASS | ANY_ASSET_CLASS
 instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
+productFormScope: SAME_PRODUCT_FORM | ANY
 ```
 
 Do not send `resultLimit: null`. Use `20` as the default.
@@ -80,7 +82,10 @@ timeframeMode -> timeframe_mode
 symbolMode -> symbol_mode
 assetScope -> asset_scope
 instrumentTypeScope -> instrument_type_scope
+productFormScope -> product_form_scope
 ```
+
+The ordinary spot/derivative preference maps to `productFormScope`. Use `instrumentTypeScope` only for exact instrument-type matching.
 
 The search engine must treat these fields as candidate restrictions. For example, `symbolMode: SAME_SYMBOL_ONLY` means the engine should search only the query symbol after it has identified the query chart symbol.
 
@@ -267,7 +272,8 @@ Succeeded:
         "timeframeMode": "EXACT_TIMEFRAME",
         "symbolMode": "SAME_SYMBOL_ONLY",
         "assetScope": "SAME_ASSET_CLASS",
-        "instrumentTypeScope": "SAME_INSTRUMENT_TYPE"
+        "instrumentTypeScope": "SAME_INSTRUMENT_TYPE",
+        "productFormScope": "SAME_PRODUCT_FORM"
       }
     },
     "results": [],
