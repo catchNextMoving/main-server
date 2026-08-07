@@ -74,6 +74,7 @@ public class ChartSearchChatService {
             null,
             settings.assetScope(),
             settings.instrumentTypeScope(),
+            settings.productFormScope(),
             settings.timeframeMode(),
             null,
             settings.symbolMode(),

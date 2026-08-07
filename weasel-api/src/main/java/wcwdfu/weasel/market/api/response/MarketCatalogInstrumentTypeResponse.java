@@ -5,6 +5,7 @@ public record MarketCatalogInstrumentTypeResponse(
     String label,
     String assetClass,
     String exchange,
+    String productForm,
     String market
 ) {
 }

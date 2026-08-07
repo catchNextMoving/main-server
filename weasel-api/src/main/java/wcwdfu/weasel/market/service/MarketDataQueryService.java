@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.LinkedHashMap;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -21,7 +22,6 @@ import wcwdfu.weasel.market.candle.domain.KlineCandle;
 import wcwdfu.weasel.market.candle.domain.KlineInterval;
 import wcwdfu.weasel.market.candle.infra.KlineCandleRepository;
 import wcwdfu.weasel.market.candle.infra.KlineIntervalRepository;
-import wcwdfu.weasel.market.symbol.domain.Exchange;
 import wcwdfu.weasel.market.symbol.domain.MarketSymbol;
 import wcwdfu.weasel.market.symbol.infra.MarketSymbolRepository;
 
@@ -29,8 +29,6 @@ import wcwdfu.weasel.market.symbol.infra.MarketSymbolRepository;
 @Transactional(readOnly = true)
 public class MarketDataQueryService {
 
-    private static final String ASSET_CLASS_CRYPTO = "crypto";
-    private static final String DATA_PROVIDER_BINANCE = "binance";
     private static final int MAX_CANDLE_COUNT = 5_000;
     private static final List<String> TIMEFRAME_ORDER = List.of(
         "5m",
@@ -62,31 +60,20 @@ public class MarketDataQueryService {
 
     public MarketCatalogResponse catalog() {
         List<String> supportedTimeframes = supportedTimeframes();
-        List<MarketListingResponse> listings = marketSymbolRepository
-            .findByExchangeOrderByMarketTypeAscSymbolAsc(Exchange.BINANCE)
-            .stream()
+        List<MarketSymbol> symbols = marketSymbolRepository
+            .findAllByOrderByAssetClassAscExchangeAscMarketTypeAscSymbolAsc();
+        List<MarketListingResponse> listings = symbols.stream()
             .map(symbol -> toListing(symbol, supportedTimeframes))
             .toList();
 
         return new MarketCatalogResponse(
-            List.of(new MarketCatalogAssetClassResponse(ASSET_CLASS_CRYPTO, "Crypto")),
-            List.of(new MarketCatalogExchangeResponse(Exchange.BINANCE.name(), "Binance", List.of(ASSET_CLASS_CRYPTO))),
-            List.of(
-                new MarketCatalogInstrumentTypeResponse(
-                    "spot",
-                    "Spot",
-                    ASSET_CLASS_CRYPTO,
-                    Exchange.BINANCE.name(),
-                    "spot"
-                ),
-                new MarketCatalogInstrumentTypeResponse(
-                    "perpetual",
-                    "Perpetual Futures",
-                    ASSET_CLASS_CRYPTO,
-                    Exchange.BINANCE.name(),
-                    "futures"
-                )
-            ),
+            symbols.stream()
+                .map(MarketSymbol::getAssetClass)
+                .distinct()
+                .map(assetClass -> new MarketCatalogAssetClassResponse(assetClass, assetClass))
+                .toList(),
+            exchanges(symbols),
+            instrumentTypes(symbols),
             listings
         );
     }
@@ -108,13 +95,8 @@ public class MarketDataQueryService {
         }
         assertCandleRangeWithinLimit(timeRange, interval);
 
-        MarketListings.ListingKey listingKey = parseListingId(normalizedListingId);
         MarketSymbol marketSymbol = marketSymbolRepository
-            .findByExchangeAndMarketTypeAndSymbol(
-                listingKey.exchange(),
-                listingKey.marketType(),
-                listingKey.symbol()
-            )
+            .findByListingId(normalizedListingId)
             .orElseThrow(() -> new MarketApiException(
                 HttpStatus.NOT_FOUND,
                 "MARKET_SYMBOL_NOT_FOUND",
@@ -132,12 +114,12 @@ public class MarketDataQueryService {
 
         return new MarketCandleResponse(
             MarketListings.listingId(marketSymbol),
-            ASSET_CLASS_CRYPTO,
-            marketSymbol.getExchange().name(),
-            MarketListings.instrumentType(marketSymbol.getMarketType()),
-            MarketListings.market(marketSymbol.getMarketType()),
+            marketSymbol.getAssetClass(),
+            marketSymbol.getExchangeCode(),
+            marketSymbol.getInstrumentType(),
+            legacyMarket(marketSymbol),
             marketSymbol.getSymbol(),
-            DATA_PROVIDER_BINANCE,
+            marketSymbol.getDataProvider(),
             normalizedTimeframe,
             candles.stream()
                 .map(this::toCandle)
@@ -189,17 +171,60 @@ public class MarketDataQueryService {
         MarketListings.SymbolParts symbolParts = MarketListings.symbolParts(symbol);
         return new MarketListingResponse(
             MarketListings.listingId(symbol),
-            ASSET_CLASS_CRYPTO,
-            symbol.getExchange().name(),
-            MarketListings.instrumentType(symbol.getMarketType()),
-            MarketListings.market(symbol.getMarketType()),
+            symbol.getAssetClass(),
+            symbol.getExchangeCode(),
+            symbol.getInstrumentType(),
+            symbol.getProductForm(),
+            symbol.getMarketTypeCode(),
+            legacyMarket(symbol),
             symbol.getSymbol(),
             MarketListings.displayName(symbol),
             symbolParts.baseSymbol(),
             symbolParts.quoteSymbol(),
-            DATA_PROVIDER_BINANCE,
+            symbol.getDataProvider(),
+            symbol.getCurrency(),
             supportedTimeframes
         );
+    }
+
+    private List<MarketCatalogExchangeResponse> exchanges(List<MarketSymbol> symbols) {
+        Map<String, Set<String>> assetClassesByExchange = new LinkedHashMap<>();
+        symbols.forEach(symbol -> assetClassesByExchange
+            .computeIfAbsent(symbol.getExchangeCode(), ignored -> new java.util.LinkedHashSet<>())
+            .add(symbol.getAssetClass()));
+        return assetClassesByExchange.entrySet().stream()
+            .map(entry -> new MarketCatalogExchangeResponse(
+                entry.getKey(),
+                entry.getKey(),
+                List.copyOf(entry.getValue())
+            ))
+            .toList();
+    }
+
+    private String legacyMarket(MarketSymbol symbol) {
+        return "BINANCE".equals(symbol.getExchangeCode())
+            ? MarketListings.market(symbol.getMarketType())
+            : symbol.getProductForm();
+    }
+
+    private List<MarketCatalogInstrumentTypeResponse> instrumentTypes(List<MarketSymbol> symbols) {
+        return symbols.stream()
+            .collect(Collectors.toMap(
+                symbol -> symbol.getAssetClass() + "|" + symbol.getExchangeCode() + "|" + symbol.getInstrumentType(),
+                symbol -> new MarketCatalogInstrumentTypeResponse(
+                    symbol.getInstrumentType(),
+                    symbol.getInstrumentType(),
+                    symbol.getAssetClass(),
+                    symbol.getExchangeCode(),
+                    symbol.getProductForm(),
+                    legacyMarket(symbol)
+                ),
+                (left, right) -> left,
+                LinkedHashMap::new
+            ))
+            .values()
+            .stream()
+            .toList();
     }
 
     private MarketCandleDataResponse toCandle(KlineCandle candle) {
@@ -248,16 +273,6 @@ public class MarketDataQueryService {
         }
 
         return new TimeRange(Instant.ofEpochSecond(startTime), Instant.ofEpochSecond(endTime));
-    }
-
-    private MarketListings.ListingKey parseListingId(String listingId) {
-        return MarketListings.parseListingId(listingId)
-            .orElseThrow(() -> new MarketApiException(
-                HttpStatus.NOT_FOUND,
-                "MARKET_SYMBOL_NOT_FOUND",
-                "Market listing was not found.",
-                Map.of("listingId", listingId)
-            ));
     }
 
     private record TimeRange(

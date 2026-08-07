@@ -111,7 +111,8 @@ POST /api/v1/identity-verifications/kr/portone/complete
 
 ## Verification State
 - `.\gradlew.bat assemble -x test` passes.
-- Full tests depend on local PostgreSQL connection information and DB state.
+- `.\gradlew.bat test` passes against the configured local PostgreSQL database.
+- Explicit `TEST_DB_*` environment variables take precedence; local Gradle runs otherwise load `DB_LOCAL_*` from the root `.env` file.
 
 ## Remaining Work
 - Add failed-file retry flow for Binance ingestion.

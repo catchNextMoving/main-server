@@ -14,10 +14,11 @@ messages[].contentJson
   "resultOffset": 0,
   "searchPreferences": {
     "searchProfile": "fixed_window",
-    "timeframeMode": "EXACT_TIMEFRAME",
+    "timeframeMode": "ANY_TIMEFRAME",
     "symbolMode": "ANY_SYMBOL",
     "assetScope": "ANY_ASSET_CLASS",
-    "instrumentTypeScope": "ANY"
+    "instrumentTypeScope": "ANY",
+    "productFormScope": "ANY"
   }
 }
 ```
@@ -32,7 +33,10 @@ timeframeMode: ANY_TIMEFRAME | EXACT_TIMEFRAME | SAME_TIME_UNIT
 symbolMode: ANY_SYMBOL | SAME_SYMBOL_ONLY
 assetScope: SAME_ASSET_CLASS | ANY_ASSET_CLASS
 instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
+productFormScope: SAME_PRODUCT_FORM | ANY
 ```
+
+The ordinary spot/derivative preference must set `productFormScope`; `instrumentTypeScope` is reserved for exact types such as `common_stock` or `spot_pair`.
 
 If `searchProfile` is omitted, Spring defaults it to `fixed_window`. Unsupported profiles are rejected with `CHAT_SEARCH_INVALID_PREFERENCE` before a search job is created.
 
@@ -90,7 +94,8 @@ Input pattern ready:
     "symbol": "BTCUSDT",
     "exchange": "BINANCE",
     "timeframe": "1h",
-    "instrumentType": "perpetual",
+    "instrumentType": "perpetual_future",
+    "productForm": "derivative",
     "dataProvider": "binance",
     "pointCount": 48,
     "extractionConfidence": 1.0,
@@ -128,7 +133,8 @@ Succeeded:
     "assetClass": "crypto",
     "symbol": "BTCUSDT",
     "timeframe": "1h",
-    "instrumentType": "perpetual",
+    "instrumentType": "perpetual_future",
+    "productForm": "derivative",
     "pointCount": 48,
     "extractionConfidence": 1.0,
     "extractionMethod": "database_with_image_tail",
@@ -168,6 +174,7 @@ Succeeded:
         "symbolMode": "SAME_SYMBOL_ONLY",
         "assetScope": "SAME_ASSET_CLASS",
         "instrumentTypeScope": "SAME_INSTRUMENT_TYPE",
+        "productFormScope": "SAME_PRODUCT_FORM",
         "startTimeFrom": null,
         "endTimeTo": null,
         "excludeSymbols": [],
@@ -181,33 +188,27 @@ Succeeded:
     "results": [
       {
         "rank": 1,
-        "symbol": "BTCUSDT",
-        "interval": "1h",
-        "startTime": "2025-01-01T00:00:00Z",
-        "endTime": "2025-01-03T00:00:00Z",
-        "distance": 0.184,
-        "score": 0.87,
-        "marketType": "USD_M_FUTURES",
-        "listingId": "binance-perp-btcusdt",
-        "chartDataRef": "ohlcv:BTCUSDT:1h:2025-01-01T00:00:00Z:2025-01-03T00:00:00Z",
-        "chartTarget": {
+        "similarityScore": 0.87,
+        "candidateListing": {
           "listingId": "binance-perp-btcusdt",
           "symbol": "BTCUSDT",
+          "displayName": "BTC/USDT Perp",
+          "assetClass": "crypto",
+          "exchange": "BINANCE",
+          "marketType": "USD_M_FUTURES",
+          "instrumentType": "perpetual_future",
+          "productForm": "derivative",
+          "dataProvider": "binance",
+          "currency": "USDT"
+        },
+        "chartTarget": {
+          "listingId": "binance-perp-btcusdt",
           "timeframe": "1h",
           "startTime": 1735689600,
           "endTime": 1735862400,
           "highlightStartTime": 1735689600,
-          "highlightEndTime": 1735862400,
-          "marketType": "USD_M_FUTURES",
-          "chartDataRef": "ohlcv:BTCUSDT:1h:2025-01-01T00:00:00Z:2025-01-03T00:00:00Z"
-        },
-        "window": {
-          "searchProfile": "fixed_window",
-          "windowSize": 48
-        },
-        "scores": {},
-        "metadata": {},
-        "explanation": "Similar fixed window."
+          "highlightEndTime": 1735862400
+        }
       }
     ],
     "summary": {
@@ -249,23 +250,18 @@ chartPreviewLimit       -> default 4
 
 Unknown `stage` values must be ignored. Render from `status`, `inputPattern`, and `resultSet`.
 
-`resultSet.results[]` must be sorted by score descending.
+`resultSet.results[]` must be sorted by `similarityScore` descending.
 `resultSet.warnings` is a list of warning code strings normalized by Spring from search-engine warning objects.
 
 ## Required Result Fields
 ```text
-symbol
-interval
-startTime
-endTime
-score
 similarityScore
-distance
-listingId
-market.listingId
-market.symbol
-market.displayName
-market.timeframe
+candidateListing.listingId
+candidateListing.symbol
+candidateListing.displayName
+candidateListing.assetClass
+candidateListing.instrumentType
+candidateListing.productForm
 chartTarget.listingId
 chartTarget.timeframe
 chartTarget.startTime
@@ -275,6 +271,8 @@ chartTarget.highlightEndTime
 window.startTime
 window.endTime
 ```
+
+`candidateListing.listingId` and `chartTarget.listingId` must be identical. Candidate metadata always comes from the result catalog and must never be copied from `inputPattern.sourceChart`.
 
 Chart page URL:
 

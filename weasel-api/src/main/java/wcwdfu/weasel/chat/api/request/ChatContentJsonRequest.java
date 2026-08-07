@@ -28,8 +28,19 @@ public record ChatContentJsonRequest(
         String timeframeMode,
         String symbolMode,
         String assetScope,
-        String instrumentTypeScope
+        String instrumentTypeScope,
+        String productFormScope
     ) {
+
+        public SearchPreferences(
+            String searchProfile,
+            String timeframeMode,
+            String symbolMode,
+            String assetScope,
+            String instrumentTypeScope
+        ) {
+            this(searchProfile, timeframeMode, symbolMode, assetScope, instrumentTypeScope, null);
+        }
 
         private Map<String, Object> toMap() {
             Map<String, Object> json = new LinkedHashMap<>();
@@ -47,6 +58,9 @@ public record ChatContentJsonRequest(
             }
             if (instrumentTypeScope != null) {
                 json.put("instrumentTypeScope", instrumentTypeScope);
+            }
+            if (productFormScope != null) {
+                json.put("productFormScope", productFormScope);
             }
             return json;
         }

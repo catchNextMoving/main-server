@@ -27,4 +27,31 @@ class ChatContentJsonRequestTest {
             .extractingByKey("searchPreferences")
             .isEqualTo(Map.of("searchProfile", "fixed_window"));
     }
+
+    @Test
+    void toMapShouldKeepProductFormScopeIndependentFromInstrumentTypeScope() {
+        ChatContentJsonRequest request = new ChatContentJsonRequest(
+            20,
+            0,
+            new ChatContentJsonRequest.SearchPreferences(
+                "fixed_window",
+                "ANY_TIMEFRAME",
+                "ANY_SYMBOL",
+                "ANY_ASSET_CLASS",
+                "ANY",
+                "SAME_PRODUCT_FORM"
+            )
+        );
+
+        assertThat(request.toMap())
+            .extractingByKey("searchPreferences")
+            .isEqualTo(Map.of(
+                "searchProfile", "fixed_window",
+                "timeframeMode", "ANY_TIMEFRAME",
+                "symbolMode", "ANY_SYMBOL",
+                "assetScope", "ANY_ASSET_CLASS",
+                "instrumentTypeScope", "ANY",
+                "productFormScope", "SAME_PRODUCT_FORM"
+            ));
+    }
 }

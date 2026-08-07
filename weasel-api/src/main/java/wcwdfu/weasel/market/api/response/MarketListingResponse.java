@@ -7,12 +7,15 @@ public record MarketListingResponse(
     String assetClass,
     String exchange,
     String instrumentType,
+    String productForm,
+    String marketType,
     String market,
     String symbol,
     String displayName,
     String baseSymbol,
     String quoteSymbol,
     String dataProvider,
+    String currency,
     List<String> supportedTimeframes
 ) {
 }

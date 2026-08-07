@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -77,6 +78,7 @@ class ChartSearchChatServiceTest {
         assertThat(request.getAssetScope()).isEqualTo(ChartSearchAssetScope.ANY_ASSET_CLASS);
         assertThat(request.getSearchSettingsJson()).containsEntry("assetScope", "ANY_ASSET_CLASS");
         assertThat(request.getSearchSettingsJson()).containsEntry("searchProfile", "fixed_window");
+        assertThat(request.getSearchSettingsJson()).containsEntry("productFormScope", "ANY");
         assertThat(request.getAnalysisImageJson()).containsEntry("storageKey", "analysis-images/test/analysis.jpg");
         assertThat(request.getStatus()).isEqualTo(ChartSearchRequestStatus.PENDING);
         assertThat(request.getExecutionOwner()).isEqualTo(executionIdentity.ownerId());
@@ -114,7 +116,10 @@ class ChartSearchChatServiceTest {
             thread,
             userMessage,
             "",
-            Map.of("searchPreferences", Map.of("searchProfile", "fixed_window")),
+            Map.of("searchPreferences", Map.of(
+                "searchProfile", "fixed_window",
+                "productFormScope", "SAME_PRODUCT_FORM"
+            )),
             List.of(attachment),
             List.of(storedAttachment())
         );
@@ -122,7 +127,45 @@ class ChartSearchChatServiceTest {
         ArgumentCaptor<ChartSearchRequest> captor = ArgumentCaptor.forClass(ChartSearchRequest.class);
         verify(searchRequestRepository).saveAndFlush(captor.capture());
         assertThat(captor.getValue().getSearchSettingsJson()).containsEntry("searchProfile", "fixed_window");
+        assertThat(captor.getValue().getSearchSettingsJson())
+            .containsEntry("instrumentTypeScope", "ANY")
+            .containsEntry("productFormScope", "SAME_PRODUCT_FORM");
         verify(jobLauncher).launch(101L);
+    }
+
+    @Test
+    void searchSettingsPreserveKnownSourceChartForInitialEngineRequest() {
+        ChartSearchChatService service = new ChartSearchChatService(
+            searchRequestRepository,
+            messageRepository,
+            jobLauncher,
+            streamService,
+            admissionPolicy,
+            executionIdentity,
+            executionProperties
+        );
+        UserAccount user = user();
+        ChatThread thread = thread(user);
+        ChatMessage userMessage = message(thread, user);
+        ChatAttachment attachment = attachment(userMessage);
+        stubSearchPersistence(103L, 203L);
+        Map<String, Object> sourceChart = sourceChart();
+
+        service.createAssistantMessageIfSearch(
+            user,
+            thread,
+            userMessage,
+            "",
+            Map.of("sourceChart", sourceChart),
+            List.of(attachment),
+            List.of(storedAttachment())
+        );
+
+        ArgumentCaptor<ChartSearchRequest> captor = ArgumentCaptor.forClass(ChartSearchRequest.class);
+        verify(searchRequestRepository).saveAndFlush(captor.capture());
+        assertThat(captor.getValue().getSearchSettingsJson())
+            .containsEntry("sourceChart", sourceChart);
+        verify(jobLauncher).launch(103L);
     }
 
     @Test
@@ -173,6 +216,21 @@ class ChartSearchChatServiceTest {
             ReflectionTestUtils.setField(assistantMessage, "createdAt", Instant.parse("2026-06-13T00:00:00Z"));
             return assistantMessage;
         });
+    }
+
+    private Map<String, Object> sourceChart() {
+        Map<String, Object> sourceChart = new LinkedHashMap<>();
+        sourceChart.put("sourceType", "image");
+        sourceChart.put("assetClass", "stock");
+        sourceChart.put("instrumentName", "온코닉테라퓨틱스");
+        sourceChart.put("symbol", null);
+        sourceChart.put("exchange", "KRX");
+        sourceChart.put("interval", "1d");
+        sourceChart.put("dateRange", Map.of(
+            "start_time", "2025-08-07T00:00:00+09:00",
+            "end_time", "2026-08-06T00:00:00+09:00"
+        ));
+        return sourceChart;
     }
 
     private UserAccount user() {

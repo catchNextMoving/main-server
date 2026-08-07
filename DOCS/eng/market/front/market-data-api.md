@@ -1,7 +1,7 @@
 # Market Data API
 
 ## Purpose
-Define the REST API contract used by the frontend chart page (`/charts`) to query Binance kline/candle data stored by the backend.
+Define the REST API contract used by the frontend chart page (`/charts`) to query catalog listings and stored kline/candle data. The current dataset is Binance-focused, but listing identity is not Binance-specific.
 
 The current implementation is a public read API in `weasel-api`. Candle data is read from the shared `weasel-core` market tables.
 
@@ -57,17 +57,19 @@ The frontend uses this API to build asset class, exchange, instrument type, symb
   ],
   "instrumentTypes": [
     {
-      "id": "spot",
-      "label": "Spot",
+      "id": "spot_pair",
+      "label": "spot_pair",
       "assetClass": "crypto",
       "exchange": "BINANCE",
+      "productForm": "cash",
       "market": "spot"
     },
     {
-      "id": "perpetual",
-      "label": "Perpetual Futures",
+      "id": "perpetual_future",
+      "label": "perpetual_future",
       "assetClass": "crypto",
       "exchange": "BINANCE",
+      "productForm": "derivative",
       "market": "futures"
     }
   ],
@@ -76,13 +78,16 @@ The frontend uses this API to build asset class, exchange, instrument type, symb
       "id": "binance-spot-btcusdt",
       "assetClass": "crypto",
       "exchange": "BINANCE",
-      "instrumentType": "spot",
+      "instrumentType": "spot_pair",
+      "productForm": "cash",
+      "marketType": "SPOT",
       "market": "spot",
       "symbol": "BTCUSDT",
       "displayName": "BTC/USDT",
       "baseSymbol": "BTC",
       "quoteSymbol": "USDT",
       "dataProvider": "binance",
+      "currency": "USDT",
       "supportedTimeframes": ["5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w"]
     }
   ]
@@ -90,8 +95,9 @@ The frontend uses this API to build asset class, exchange, instrument type, symb
 ```
 
 ### Catalog Rules
-- `assetClasses`, `exchanges`, and `instrumentTypes` are currently generated for Binance crypto.
-- `symbols` is generated from `market_symbol` rows where `exchange = BINANCE`.
+- `assetClasses`, `exchanges`, `instrumentTypes`, and `symbols` are generated from all `market_symbol` catalog rows.
+- `assetClass`, exact `instrumentType`, and `productForm` are independent classifications.
+- `market` is retained as a frontend compatibility field; new filtering should use `productForm` and exact `instrumentType`.
 - `supportedTimeframes` is generated from enabled `kline_interval` rows that are included in the backend-supported order.
 - Current supported timeframes:
 
@@ -111,7 +117,7 @@ The frontend uses this API to build asset class, exchange, instrument type, symb
 ```
 
 ### Listing ID Rules
-Candle queries use `symbols[].id` from the catalog instead of raw symbol strings.
+Candle queries use the persisted `symbols[].id` from the catalog instead of parsing raw symbol strings. Listing IDs are globally stable strings supplied by the catalog.
 
 ```text
 SPOT           -> binance-spot-{symbol}
@@ -125,6 +131,7 @@ Examples:
 binance-spot-btcusdt
 binance-perp-btcusdt
 binance-coinm-perp-btcusd
+krx-kospi-005930
 ```
 
 ## API 2. Candle Range Query
@@ -164,7 +171,7 @@ GET /api/v1/market/candles?listingId=binance-spot-btcusdt&timeframe=1h&startTime
   "listingId": "binance-spot-btcusdt",
   "assetClass": "crypto",
   "exchange": "BINANCE",
-  "instrumentType": "spot",
+  "instrumentType": "spot_pair",
   "market": "spot",
   "symbol": "BTCUSDT",
   "dataProvider": "binance",
@@ -208,7 +215,8 @@ MARKET_CANDLE_RANGE_TOO_LARGE
 ```
 
 ## Current Limits And Next Improvements
-- Catalog returns symbols from `market_symbol`; it does not yet filter by whether candles actually exist for each symbol/timeframe.
+- Catalog is multi-asset capable, while the currently implemented ingestion job still supplies Binance data only.
+- Catalog does not yet filter by whether candles actually exist for each symbol/timeframe.
 - Candle range queries reject ranges estimated to exceed 5,000 candles.
 - Similarity-search result overlay APIs still need separate design.
 

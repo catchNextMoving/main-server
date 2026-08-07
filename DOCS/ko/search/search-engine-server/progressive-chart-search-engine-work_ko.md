@@ -62,7 +62,8 @@ image   image/jpeg | image/png
     "symbol": "BTCUSDT",
     "exchange": "BINANCE",
     "timeframe": "1w",
-    "instrumentType": "perpetual",
+    "instrumentType": "perpetual_future",
+    "productForm": "derivative",
     "dataProvider": "binance",
     "pointCount": 64,
     "extractionConfidence": 0.92,
@@ -78,6 +79,9 @@ image   image/jpeg | image/png
     "symbol": "BTCUSDT",
     "timeframe": "1w",
     "market_type": "USD_M_FUTURES",
+    "assetClass": "crypto",
+    "instrumentType": "perpetual_future",
+    "productForm": "derivative",
     "querySource": "db_ohlcv",
     "searchProfile": "fixed_window",
     "windowSize": 48,
@@ -136,11 +140,17 @@ Content-Type: application/json
       {
         "rank": 1,
         "similarityScore": 0.38,
-        "market": {
+        "candidateListing": {
           "listingId": "binance-perp-btcusdt",
           "symbol": "BTCUSDT",
           "displayName": "BTCUSDT",
-          "timeframe": "1w"
+          "assetClass": "crypto",
+          "exchange": "BINANCE",
+          "marketType": "USD_M_FUTURES",
+          "instrumentType": "perpetual_future",
+          "productForm": "derivative",
+          "dataProvider": "binance",
+          "currency": "USDT"
         },
         "chartTarget": {
           "listingId": "binance-perp-btcusdt",
@@ -211,18 +221,21 @@ Content-Type: multipart/form-data
 검색엔진 서버는 가능한 한 시장 중립 필드를 사용한다.
 
 ```text
-assetClass          crypto | stock | etf | index | forex 등
-market              거래소/시장/상품군을 나타내는 내부 표준 문자열
+assetClass          equity | crypto | forex | commodity | index 등
+market              기존 입력 호환 문자열
 symbol              BTCUSDT, AAPL 등
 exchange            BINANCE, NASDAQ 등
 timeframe           1h, 4h, 1d, 1w 등
-instrumentType      spot, perpetual, futures, equity, etf 등
+instrumentType      common_stock, etf, spot_pair, perpetual_future 등 정확한 상품 유형
+productForm         cash | derivative | unknown
 dataProvider        binance 등
 pointCount          points 개수 또는 추출 기준 point 수
 extractionConfidence 0.0 ~ 1.0
 extractionMethod     database | database_with_image_tail | image_fallback
 points              normalized pattern points
 ```
+
+`assetClass`, 정확한 `instrumentType`, `productForm`은 서로 독립된 분류 축이다. 기존 `stock` 값은 `equity`로 정규화한다. 원본 이미지 정보는 nullable `sourceChart`에 보존하고, 검색 결과 listing 정보는 `candidateListing`에서만 가져온다. `candidateListing.listingId`와 `chartTarget.listingId`는 반드시 같아야 하며 레거시 `result.market` 객체는 사용하지 않는다.
 
 `extractionMethod`는 입력 패턴 생성에 사용한 데이터 출처를 나타낸다. `database`는 DB OHLCV만 사용한 경우, `database_with_image_tail`은 DB OHLCV에 이미지에서 추출한 최근 누락 구간을 보강한 경우, `image_fallback`은 DB 범위가 충분하지 않아 이미지 인식 fallback으로 생성한 경우다.
 

@@ -28,10 +28,11 @@ Current backend request shape:
   "resultOffset": 0,
   "searchPreferences": {
     "searchProfile": "fixed_window",
-    "timeframeMode": "EXACT_TIMEFRAME",
+    "timeframeMode": "ANY_TIMEFRAME",
     "symbolMode": "ANY_SYMBOL",
     "assetScope": "ANY_ASSET_CLASS",
-    "instrumentTypeScope": "ANY"
+    "instrumentTypeScope": "ANY",
+    "productFormScope": "ANY"
   }
 }
 ```
@@ -44,15 +45,16 @@ searchProfile: fixed_window
 symbolMode: ANY_SYMBOL | SAME_SYMBOL_ONLY
 assetScope: SAME_ASSET_CLASS | ANY_ASSET_CLASS
 instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
+productFormScope: SAME_PRODUCT_FORM | ANY
 ```
 
 If `searchProfile` is omitted, Spring defaults it to `fixed_window`. Unsupported profiles are rejected with `CHAT_SEARCH_INVALID_PREFERENCE`.
-Spring forwards the effective scope preferences to the search engine under `search_options.filters`: `timeframe_mode`, `symbol_mode`, `asset_scope`, and `instrument_type_scope`.
+Spring forwards the effective scope preferences to the search engine under `search_options.filters`: `timeframe_mode`, `symbol_mode`, `asset_scope`, `instrument_type_scope`, and `product_form_scope`. The ordinary spot/derivative option maps to `productFormScope`; exact instrument matching remains separate.
 
 ## Metadata Rules
 ```text
-For the MVP, symbol/interval/date_range must be available from the image or user-provided metadata.
-When required metadata is missing, the search engine returns needs_clarification with missingFields.
+External source charts may continue with `querySource=image_extracted` when shape extraction succeeds. Source symbol, interval, and date range may be null under corresponding `ANY` scopes.
+When a selected `SAME_*` or exact scope requires missing metadata, the search engine or Spring returns needs_clarification/NEEDS_INPUT with missingFields.
 Spring does not fill search_options.window_size with an arbitrary default. If the frontend/user did not explicitly provide window_size, Spring omits it so the search engine metadata validation is not bypassed.
 Use image_extracted fallback only when DB-source OHLCV lookup fails.
 ```
@@ -63,6 +65,9 @@ Ask for clarification only when selected settings require missing metadata:
 EXACT_TIMEFRAME and timeframe unknown -> ask timeframe
 SAME_TIME_UNIT and time unit unknown -> ask minute/hour/day unit
 SAME_SYMBOL_ONLY and symbol unknown -> ask symbol
+SAME_ASSET_CLASS and assetClass unknown -> ask asset class
+SAME_INSTRUMENT_TYPE and instrumentType unknown -> ask exact instrument type
+SAME_PRODUCT_FORM and productForm unknown -> ask cash/derivative form
 chart region not detected -> ask for another image
 ```
 
@@ -121,7 +126,7 @@ Spring sends the temporary analysis image referenced by `chart_search_request.an
 
 `SearchEngineClient` uses `SimpleClientHttpRequestFactory` for multipart compatibility with the FastAPI/uvicorn search engine server. Do not switch it back to `JdkClientHttpRequestFactory` without passing a live search-engine multipart smoke test.
 
-V12 adds `chart_window_feature_multi_scale` with raw sizes `48,72,96,120,144`, normalization resolution 96, `vector(384)`, and 25 L2 HNSW leaf indexes partitioned by interval and raw size. The initial feature version is `chart-multi-scale-v1`. Multi-scale batch generation is not implemented yet.
+V12 adds `chart_window_feature_multi_scale` with raw sizes `48,72,96,120,144`, normalization resolution 96, `vector(384)`, and 25 L2 HNSW leaf indexes partitioned by interval and raw size. The separate `generateMultiScaleChartWindowFeaturesJob` now populates it with feature version `chart-multi-scale-v1`; its default raw sizes are `72,96,120,144`, while the V12 raw-size-48 partitions remain for compatibility. Reduction from 120/144 protects salient highs, lows, reversals, bodies, and wicks; metadata remains raw-window based and windows with missing candle intervals are rejected.
 
 The settled retrieval policy uses fixed-window only below 48 detected candles and fixed-window plus multi-scale candidates at 48 or more candles. The latter path must deduplicate and apply a common reranker instead of comparing raw distances across embedding spaces. Spring's automatic/hybrid profile contract and search-engine routing are not implemented yet.
 
@@ -140,7 +145,7 @@ chart region extraction
 image feature extraction
 prompt intent extraction
 feature generation operational verification
-multi_scale feature batch generation
+operational verification of multi_scale feature batch generation
 fixed-window + multi-scale hybrid retrieval and common reranking for queries with at least 48 candles
 live smoke test against progressive search engine endpoints
 outcome calculation policy

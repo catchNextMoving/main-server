@@ -1,6 +1,7 @@
 package wcwdfu.weasel.search.service;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -129,6 +130,14 @@ public class ChartSearchJobService {
                 "search_context",
                 ChartSearchResultPayloadMapper.searchContext(inputPatternResponse)
             );
+            List<String> missingScopedMetadata = ChartSearchScopeMetadataValidator.missingRequiredMetadata(
+                input.request(),
+                ChartSearchResultPayloadMapper.inputPattern(inputPatternResponse)
+            );
+            if (!missingScopedMetadata.isEmpty()) {
+                completeWithNeedsInput(searchRequestId, inputPatternResponse, missingScopedMetadata);
+                return;
+            }
 
             SearchEngineResultsRequest resultsRequest = saveInputPattern(searchRequestId, inputPatternResponse);
             if (resultsRequest == null) {
@@ -349,6 +358,14 @@ public class ChartSearchJobService {
     }
 
     private void completeWithNeedsInput(Long searchRequestId, SearchEngineSearchResponse response) {
+        completeWithNeedsInput(searchRequestId, response, response.missingFields());
+    }
+
+    private void completeWithNeedsInput(
+        Long searchRequestId,
+        SearchEngineSearchResponse response,
+        List<String> missingFields
+    ) {
         transactionTemplate.executeWithoutResult(status -> {
             ChartSearchRequest request = searchRequestRepository.findByIdForUpdate(searchRequestId)
                 .orElseThrow(() -> new IllegalArgumentException("Search request was not found."));
@@ -360,12 +377,13 @@ public class ChartSearchJobService {
 
             String errorCode = "SEARCH_NEEDS_INPUT";
             String errorMessage = "Search needs additional chart metadata.";
-            request.markNeedsInput(errorCode, missingFieldsMessage(response));
+            String missingFieldsMessage = missingFieldsMessage(missingFields);
+            request.markNeedsInput(errorCode, missingFieldsMessage);
             Map<String, Object> assistantContentJson = ChartSearchAssistantContent.needsInput(
                 request,
                 errorMessage,
                 errorCode,
-                missingFieldsMessage(response)
+                missingFieldsMessage
             );
             ChatMessage assistantMessage = request.getAssistantMessage();
             assistantMessage.replaceContent(errorMessage, assistantContentJson);
@@ -374,11 +392,11 @@ public class ChartSearchJobService {
         });
     }
 
-    private String missingFieldsMessage(SearchEngineSearchResponse response) {
-        if (response.missingFields() == null || response.missingFields().isEmpty()) {
+    private String missingFieldsMessage(List<String> missingFields) {
+        if (missingFields == null || missingFields.isEmpty()) {
             return "Missing chart metadata.";
         }
-        return "Missing chart metadata: " + String.join(", ", response.missingFields());
+        return "Missing chart metadata: " + String.join(", ", missingFields);
     }
 
     public boolean failIfActive(Long searchRequestId, String errorCode, String errorMessage) {

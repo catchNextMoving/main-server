@@ -7,6 +7,7 @@ import org.springframework.http.HttpStatus;
 import wcwdfu.weasel.chat.service.ChatApiException;
 import wcwdfu.weasel.search.domain.ChartSearchAssetScope;
 import wcwdfu.weasel.search.domain.ChartSearchInstrumentTypeScope;
+import wcwdfu.weasel.search.domain.ChartSearchProductFormScope;
 import wcwdfu.weasel.search.domain.ChartSearchSymbolMode;
 import wcwdfu.weasel.search.domain.ChartSearchTimeframeMode;
 
@@ -17,14 +18,20 @@ record ChartSearchSettings(
     ChartSearchTimeframeMode timeframeMode,
     ChartSearchSymbolMode symbolMode,
     ChartSearchAssetScope assetScope,
-    ChartSearchInstrumentTypeScope instrumentTypeScope
+    ChartSearchInstrumentTypeScope instrumentTypeScope,
+    ChartSearchProductFormScope productFormScope,
+    Map<String, Object> sourceChart
 ) {
 
     private static final int DEFAULT_RESULT_LIMIT = 20;
     private static final int DEFAULT_RESULT_OFFSET = 0;
 
     static ChartSearchSettings from(Map<String, Object> contentJson) {
-        Map<String, Object> preferences = mapValue(value(contentJson, "searchPreferences"));
+        Map<String, Object> preferences = mapValue(
+            value(contentJson, "searchPreferences"),
+            "searchPreferences"
+        );
+        Map<String, Object> sourceChart = mapValue(value(contentJson, "sourceChart"), "sourceChart");
         int resultLimit = resultLimit(contentJson);
         int resultOffset = intValue(value(contentJson, "resultOffset"), DEFAULT_RESULT_OFFSET, "resultOffset");
         return new ChartSearchSettings(
@@ -34,7 +41,9 @@ record ChartSearchSettings(
             timeframeMode(stringValue(preferences.get("timeframeMode"), "ANY_TIMEFRAME")),
             symbolMode(stringValue(preferences.get("symbolMode"), "ANY_SYMBOL")),
             assetScope(stringValue(preferences.get("assetScope"), "ANY_ASSET_CLASS")),
-            instrumentTypeScope(stringValue(preferences.get("instrumentTypeScope"), "ANY"))
+            instrumentTypeScope(stringValue(preferences.get("instrumentTypeScope"), "ANY")),
+            productFormScope(stringValue(preferences.get("productFormScope"), "ANY")),
+            sourceChart
         );
     }
 
@@ -47,6 +56,10 @@ record ChartSearchSettings(
         json.put("symbolMode", symbolMode.name());
         json.put("assetScope", assetScope.name());
         json.put("instrumentTypeScope", instrumentTypeScope.name());
+        json.put("productFormScope", productFormScope.name());
+        if (!sourceChart.isEmpty()) {
+            json.put("sourceChart", sourceChart);
+        }
         return json;
     }
 
@@ -115,7 +128,7 @@ record ChartSearchSettings(
         return contentJson == null ? null : contentJson.get(key);
     }
 
-    private static Map<String, Object> mapValue(Object value) {
+    private static Map<String, Object> mapValue(Object value, String field) {
         if (value == null) {
             return Map.of();
         }
@@ -128,7 +141,19 @@ record ChartSearchSettings(
             }
             return result;
         }
-        throw invalidSearchPreference("searchPreferences must be a JSON object.", "searchPreferences", value);
+        throw invalidSearchPreference(field + " must be a JSON object.", field, value);
+    }
+
+    private static ChartSearchProductFormScope productFormScope(String value) {
+        return switch (normalize(value)) {
+            case "SAME_PRODUCT_FORM" -> ChartSearchProductFormScope.SAME_PRODUCT_FORM;
+            case "ANY" -> ChartSearchProductFormScope.ANY;
+            default -> throw invalidSearchPreference(
+                "Unsupported productFormScope.",
+                "productFormScope",
+                value
+            );
+        };
     }
 
     private static String stringValue(Object value, String defaultValue) {

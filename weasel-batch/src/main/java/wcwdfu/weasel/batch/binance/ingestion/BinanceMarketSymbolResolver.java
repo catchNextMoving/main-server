@@ -20,7 +20,11 @@ public class BinanceMarketSymbolResolver {
     public MarketSymbol findOrCreate(MarketType marketType, String symbol) {
         String normalizedSymbol = symbol.toUpperCase();
         return marketSymbolRepository
-            .findByExchangeAndMarketTypeAndSymbol(Exchange.BINANCE, marketType, normalizedSymbol)
+            .findByExchangeAndMarketTypeAndSymbol(
+                Exchange.BINANCE.name(),
+                marketType.name(),
+                normalizedSymbol
+            )
             .orElseGet(() -> marketSymbolRepository.saveAndFlush(new MarketSymbol(
                 Exchange.BINANCE,
                 marketType,
@@ -34,8 +38,8 @@ public class BinanceMarketSymbolResolver {
     public MarketSymbol findOrCreate(BinanceSymbolInfo symbolInfo) {
         return marketSymbolRepository
             .findByExchangeAndMarketTypeAndSymbol(
-                Exchange.BINANCE,
-                symbolInfo.marketType(),
+                Exchange.BINANCE.name(),
+                symbolInfo.marketType().name(),
                 symbolInfo.symbol()
             )
             .map(existing -> {

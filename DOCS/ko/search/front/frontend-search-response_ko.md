@@ -41,7 +41,8 @@ images       required file[] for search
     "timeframeMode": "ANY_TIMEFRAME",
     "symbolMode": "ANY_SYMBOL",
     "assetScope": "ANY_ASSET_CLASS",
-    "instrumentTypeScope": "ANY"
+    "instrumentTypeScope": "ANY",
+    "productFormScope": "ANY"
   }
 }
 ```
@@ -56,7 +57,10 @@ timeframeMode: ANY_TIMEFRAME | EXACT_TIMEFRAME | SAME_TIME_UNIT
 symbolMode: ANY_SYMBOL | SAME_SYMBOL_ONLY
 assetScope: SAME_ASSET_CLASS | ANY_ASSET_CLASS
 instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
+productFormScope: SAME_PRODUCT_FORM | ANY
 ```
+
+일반 사용자의 현물/선물 동일 설정은 `productFormScope`에 연결한다. `instrumentTypeScope`는 `common_stock`, `spot_pair` 같은 정확한 상품 유형 동일 조건에만 사용한다.
 
 MVP 검색 프로필은 `fixed_window`만 지원한다. 프론트가 `searchProfile`을 보내는 경우 `fixed_window`만 허용된다.
 `searchProfile`을 생략하면 Spring API가 `fixed_window`를 기본값으로 저장한다. 지원하지 않는 값은 검색 job 생성 전에 `CHAT_SEARCH_INVALID_PREFERENCE`로 거절된다.
@@ -132,7 +136,8 @@ GET /api/v1/chart-search/requests/{requestId}
     "symbol": "BTCUSDT",
     "exchange": "BINANCE",
     "timeframe": "1h",
-    "instrumentType": "perpetual",
+    "instrumentType": "perpetual_future",
+    "productForm": "derivative",
     "dataProvider": "binance",
     "pointCount": 48,
     "extractionConfidence": 1.0,
@@ -170,7 +175,8 @@ GET /api/v1/chart-search/requests/{requestId}
     "assetClass": "crypto",
     "symbol": "BTCUSDT",
     "timeframe": "1h",
-    "instrumentType": "perpetual",
+    "instrumentType": "perpetual_future",
+    "productForm": "derivative",
     "pointCount": 48,
     "extractionConfidence": 1.0,
     "extractionMethod": "database_with_image_tail",
@@ -210,6 +216,7 @@ GET /api/v1/chart-search/requests/{requestId}
         "symbolMode": "SAME_SYMBOL_ONLY",
         "assetScope": "SAME_ASSET_CLASS",
         "instrumentTypeScope": "SAME_INSTRUMENT_TYPE",
+        "productFormScope": "SAME_PRODUCT_FORM",
         "startTimeFrom": null,
         "endTimeTo": null,
         "excludeSymbols": [],
@@ -229,50 +236,27 @@ GET /api/v1/chart-search/requests/{requestId}
     "results": [
       {
         "rank": 1,
-        "symbol": "BTCUSDT",
-        "interval": "1d",
-        "startTime": "2025-01-01T00:00:00Z",
-        "endTime": "2025-02-18T00:00:00Z",
-        "distance": 0.184,
-        "score": 0.87,
-        "marketType": "USD_M_FUTURES",
-        "listingId": "binance-perp-btcusdt",
-        "chartDataRef": "ohlcv:BTCUSDT:1d:2025-01-01T00:00:00Z:2025-02-18T00:00:00Z",
-        "chartTarget": {
+        "similarityScore": 0.87,
+        "candidateListing": {
           "listingId": "binance-perp-btcusdt",
           "symbol": "BTCUSDT",
+          "displayName": "BTC/USDT Perp",
+          "assetClass": "crypto",
+          "exchange": "BINANCE",
+          "marketType": "USD_M_FUTURES",
+          "instrumentType": "perpetual_future",
+          "productForm": "derivative",
+          "dataProvider": "binance",
+          "currency": "USDT"
+        },
+        "chartTarget": {
+          "listingId": "binance-perp-btcusdt",
           "timeframe": "1d",
           "startTime": 1735689600,
           "endTime": 1739836800,
           "highlightStartTime": 1735689600,
-          "highlightEndTime": 1739836800,
-          "marketType": "USD_M_FUTURES",
-          "chartDataRef": "ohlcv:BTCUSDT:1d:2025-01-01T00:00:00Z:2025-02-18T00:00:00Z"
-        },
-        "window": {
-          "searchProfile": "fixed_window",
-          "windowSize": 48
-        },
-        "scores": {
-          "total": 0.87,
-          "priceShape": 0.91,
-          "candleShape": 0.84,
-          "wick": 0.78,
-          "volumePattern": 0.52,
-          "volatility": 0.66
-        },
-        "metadata": {
-          "marketType": "USD_M_FUTURES",
-          "priceChangePct": 12.4,
-          "volatility": 0.038,
-          "avgQuoteVolume": 18000000000,
-          "maxQuoteVolume": 44000000000,
-          "totalQuoteVolume": 3450000000000,
-          "volumeSpikeRatio": 2.7,
-          "volumeTrendSlope": 0.18,
-          "featureVersion": "chart-window-v1"
-        },
-        "explanation": "Similar fixed window."
+          "highlightEndTime": 1739836800
+        }
       }
     ],
     "summary": {
@@ -373,21 +357,25 @@ resultSet.results[4..n] -> 접히는 목록 또는 텍스트 목록
 chartPreviewLimit       -> 기본 4
 ```
 
-결과는 `score` 내림차순으로 온다고 가정한다.
+결과는 `similarityScore` 내림차순으로 온다고 가정한다.
 
 차트 상세 이동은 `result.chartTarget`을 사용한다.
 
-결과 항목은 기존 호환 필드(`score`, `distance`, `listingId`)와 함께 progressive 표시용 필드를 포함할 수 있다.
-
 ```text
 similarityScore
-market.listingId
-market.symbol
-market.displayName
-market.timeframe
-window.startTime
-window.endTime
+candidateListing.listingId
+candidateListing.symbol
+candidateListing.displayName
+candidateListing.assetClass
+candidateListing.instrumentType
+candidateListing.productForm
+chartTarget.listingId
+chartTarget.timeframe
+chartTarget.startTime
+chartTarget.endTime
 ```
+
+`candidateListing.listingId`와 `chartTarget.listingId`는 반드시 같아야 한다. 후보 정보는 결과 카탈로그에서 가져오며 `inputPattern.sourceChart`의 원본 종목 정보를 복사하지 않는다.
 
 ```text
 /charts?listingId={listingId}&timeframe={timeframe}&startTime={startTime}&endTime={endTime}&highlightStartTime={highlightStartTime}&highlightEndTime={highlightEndTime}
@@ -395,13 +383,7 @@ window.endTime
 
 `chartTarget.startTime`, `endTime`, `highlightStartTime`, `highlightEndTime`은 UTC epoch seconds다. 이는 마켓 캔들 API의 `GET /api/v1/market/candles` query parameter와 같은 단위다.
 
-`listingId`는 마켓 catalog와 같은 규칙으로 백엔드가 생성한다.
-
-```text
-SPOT           -> binance-spot-{symbol}
-USD_M_FUTURES  -> binance-perp-{symbol}
-COIN_M_FUTURES -> binance-coinm-perp-{symbol}
-```
+`listingId`는 마켓 catalog가 제공하는 전 세계적으로 안정적인 문자열 식별자다. 예: `binance-spot-btcusdt`, `krx-kosdaq-476060`.
 
 ## Warning Code
 

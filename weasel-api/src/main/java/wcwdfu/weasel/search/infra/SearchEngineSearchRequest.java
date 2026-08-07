@@ -8,7 +8,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import wcwdfu.weasel.search.domain.ChartSearchMarketScope;
+import wcwdfu.weasel.search.domain.ChartSearchProductFormScope;
 import wcwdfu.weasel.search.domain.ChartSearchRequest;
+import wcwdfu.weasel.search.domain.ChartSearchSourceChart;
+import wcwdfu.weasel.search.domain.ChartSearchSourceDateRange;
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record SearchEngineSearchRequest(
@@ -26,6 +29,7 @@ public record SearchEngineSearchRequest(
     String interval,
     @JsonProperty("date_range")
     DateRange dateRange,
+    ChartSearchSourceChart sourceChart,
     @JsonProperty("search_options")
     SearchOptions searchOptions
 ) {
@@ -44,8 +48,44 @@ public record SearchEngineSearchRequest(
             uppercaseBlankToNull(request.getSymbolText()),
             request.getTimeframe() == null ? null : request.getTimeframe().getCode(),
             dateRange(settings),
+            sourceChart(settings),
             searchOptions(request, settings)
         );
+    }
+
+    private static ChartSearchSourceChart sourceChart(Map<String, Object> settings) {
+        Map<String, Object> sourceChart = mapValue(value(settings, "sourceChart", "source_chart"));
+        if (sourceChart.isEmpty()) {
+            return null;
+        }
+        return new ChartSearchSourceChart(
+            nullableStringValue(sourceChart, "sourceType", "source_type"),
+            nullableStringValue(sourceChart, "assetClass", "asset_class"),
+            nullableStringValue(sourceChart, "instrumentName", "instrument_name"),
+            nullableStringValue(sourceChart, "symbol"),
+            nullableStringValue(sourceChart, "exchange"),
+            nullableStringValue(sourceChart, "interval"),
+            sourceDateRange(sourceChart),
+            nullableStringValue(sourceChart, "instrumentType", "instrument_type"),
+            nullableStringValue(sourceChart, "productForm", "product_form"),
+            nullableStringValue(sourceChart, "chartType", "chart_type"),
+            nullableDoubleValue(sourceChart, "confidence"),
+            rawStringListValue(sourceChart, "visibleTimeTicks", "visible_time_ticks"),
+            booleanValue(sourceChart, "dateRangeIsInferred", "date_range_is_inferred")
+        );
+    }
+
+    private static ChartSearchSourceDateRange sourceDateRange(Map<String, Object> sourceChart) {
+        Map<String, Object> dateRange = mapValue(value(sourceChart, "dateRange", "date_range"));
+        if (dateRange.isEmpty()) {
+            return null;
+        }
+        Instant startTime = instantValue(dateRange, "startTime", "start_time");
+        Instant endTime = instantValue(dateRange, "endTime", "end_time");
+        if (startTime == null && endTime == null) {
+            return null;
+        }
+        return new ChartSearchSourceDateRange(startTime, endTime);
     }
 
     private static SearchOptions searchOptions(ChartSearchRequest request, Map<String, Object> settings) {
@@ -67,6 +107,7 @@ public record SearchEngineSearchRequest(
             request.getSymbolMode().name(),
             request.getAssetScope().name(),
             request.getInstrumentTypeScope().name(),
+            request.getProductFormScope().name(),
             instantValue(filters, "startTimeFrom", "start_time_from"),
             instantValue(filters, "endTimeTo", "end_time_to"),
             stringListValue(filters, "excludeSymbols", "exclude_symbols"),
@@ -135,16 +176,13 @@ public record SearchEngineSearchRequest(
 
     private static Map<String, Object> mapValue(Object value) {
         if (value instanceof Map<?, ?> map) {
-            return map.entrySet().stream()
-                .filter(entry -> entry.getKey() instanceof String)
-                .collect(
-                    java.util.stream.Collectors.toMap(
-                        entry -> (String) entry.getKey(),
-                        Map.Entry::getValue,
-                        (left, right) -> right,
-                        java.util.LinkedHashMap::new
-                    )
-                );
+            Map<String, Object> values = new java.util.LinkedHashMap<>();
+            map.forEach((key, mapValue) -> {
+                if (key instanceof String stringKey) {
+                    values.put(stringKey, mapValue);
+                }
+            });
+            return values;
         }
         return Map.of();
     }
@@ -163,6 +201,14 @@ public record SearchEngineSearchRequest(
             return number.intValue();
         }
         return defaultValue;
+    }
+
+    private static String nullableStringValue(Map<String, Object> values, String... keys) {
+        Object value = value(values, keys);
+        if (value instanceof String stringValue && !stringValue.isBlank()) {
+            return stringValue;
+        }
+        return null;
     }
 
     private static Integer optionalIntValue(Map<String, Object> values, String... keys) {
@@ -220,6 +266,16 @@ public record SearchEngineSearchRequest(
         return defaultValue;
     }
 
+    private static Double nullableDoubleValue(Map<String, Object> values, String... keys) {
+        Object value = value(values, keys);
+        return value instanceof Number number ? number.doubleValue() : null;
+    }
+
+    private static Boolean booleanValue(Map<String, Object> values, String... keys) {
+        Object value = value(values, keys);
+        return value instanceof Boolean booleanValue ? booleanValue : null;
+    }
+
     private static List<String> stringListValue(Map<String, Object> values, String... keys) {
         Object value = value(values, keys);
         if (value instanceof List<?> list) {
@@ -231,6 +287,17 @@ public record SearchEngineSearchRequest(
                 .toList();
         }
         return List.of();
+    }
+
+    private static List<String> rawStringListValue(Map<String, Object> values, String... keys) {
+        Object value = value(values, keys);
+        if (value instanceof List<?> list) {
+            return list.stream()
+                .filter(String.class::isInstance)
+                .map(String.class::cast)
+                .toList();
+        }
+        return null;
     }
 
     private static String uppercaseBlankToNull(String value) {
@@ -279,6 +346,8 @@ public record SearchEngineSearchRequest(
         String assetScope,
         @JsonProperty("instrument_type_scope")
         String instrumentTypeScope,
+        @JsonProperty("product_form_scope")
+        String productFormScope,
         @JsonProperty("start_time_from")
         Instant startTimeFrom,
         @JsonProperty("end_time_to")
@@ -294,6 +363,37 @@ public record SearchEngineSearchRequest(
         @JsonProperty("min_volume_spike_ratio")
         BigDecimal minVolumeSpikeRatio
     ) {
+
+        public Filters(
+            List<String> marketTypes,
+            String timeframeMode,
+            String symbolMode,
+            String assetScope,
+            String instrumentTypeScope,
+            Instant startTimeFrom,
+            Instant endTimeTo,
+            List<String> excludeSymbols,
+            BigDecimal minAvgQuoteVolume,
+            BigDecimal minMaxQuoteVolume,
+            BigDecimal minTotalQuoteVolume,
+            BigDecimal minVolumeSpikeRatio
+        ) {
+            this(
+                marketTypes,
+                timeframeMode,
+                symbolMode,
+                assetScope,
+                instrumentTypeScope,
+                ChartSearchProductFormScope.ANY.name(),
+                startTimeFrom,
+                endTimeTo,
+                excludeSymbols,
+                minAvgQuoteVolume,
+                minMaxQuoteVolume,
+                minTotalQuoteVolume,
+                minVolumeSpikeRatio
+            );
+        }
     }
 
     public record RerankWeights(

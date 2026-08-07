@@ -61,7 +61,7 @@ Frontend는 React + TypeScript + Vite로 구성되어 있으며, 차트 업로�
 Blocked / Pending:
 
 - 실제 PortOne 인증은 사업자 등록 및 channel 계약 대기 중
-- 전체 테스트 실행은 local PostgreSQL 접속 정보와 DB 상태에 의존
+- 전체 테스트는 명시된 `TEST_DB_*` 환경변수를 우선 사용하고, 로컬 Gradle 실행에서는 루트 `.env`의 `DB_LOCAL_*`를 자동으로 사용한다. 해당 PostgreSQL 인스턴스는 실행 중이어야 한다.
 - 전체 검색 품질은 Python search-engine의 이미지 분석, feature extraction, ranking, live smoke test 구현에 의존
 
 ## 4) 개발 규칙

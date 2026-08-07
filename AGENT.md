@@ -51,7 +51,7 @@ Service identity: "Historical Crypto Chart Similarity Search"
   - Search-engine live integration verification and fixed-window feature generation hardening.
 - Blocked / Pending:
   - Real PortOne verification is pending business registration and channel contracting.
-  - Full test execution depends on local PostgreSQL connection information and DB state.
+  - Full tests use explicit `TEST_DB_*` environment variables when provided; local Gradle runs otherwise load `DB_LOCAL_*` from the root `.env` file and require that PostgreSQL instance to be running.
   - Full search quality depends on the Python search-engine implementation for image analysis, feature extraction, ranking, and live smoke tests.
 
 ## 4) Development Rules

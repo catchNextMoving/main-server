@@ -10,7 +10,7 @@ A candle is identified by:
 market_symbol_id + interval_code + open_time
 ```
 
-`market_symbol_id` points to `market_symbol`, which contains exchange, market type, and symbol.
+`market_symbol_id` points to the generalized `market_symbol` listing catalog, which owns `listing_id`, symbol/display name, classification, exchange, and provider metadata.
 
 `kline_candle` does not use a separate bigint surrogate id.
 

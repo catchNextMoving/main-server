@@ -16,10 +16,11 @@ Prompt-only search is excluded from MVP.
   "resultOffset": 0,
   "searchPreferences": {
     "searchProfile": "fixed_window",
-    "timeframeMode": "EXACT_TIMEFRAME",
+    "timeframeMode": "ANY_TIMEFRAME",
     "symbolMode": "ANY_SYMBOL",
     "assetScope": "ANY_ASSET_CLASS",
-    "instrumentTypeScope": "ANY"
+    "instrumentTypeScope": "ANY",
+    "productFormScope": "ANY"
   }
 }
 ```
@@ -34,11 +35,12 @@ timeframeMode: ANY_TIMEFRAME | EXACT_TIMEFRAME | SAME_TIME_UNIT
 symbolMode: ANY_SYMBOL | SAME_SYMBOL_ONLY
 assetScope: SAME_ASSET_CLASS | ANY_ASSET_CLASS
 instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
+productFormScope: SAME_PRODUCT_FORM | ANY
 ```
 
 The frontend sends `contentJson` as an `application/json` multipart part. The Spring API stores normalized search settings on `chart_search_request.search_settings_json`.
 If `searchProfile` is omitted, Spring stores `fixed_window`. Unsupported profiles are rejected before the search job is created.
-Spring also forwards the effective search scope preferences to the search engine under `search_options.filters` as `timeframe_mode`, `symbol_mode`, `asset_scope`, and `instrument_type_scope`. The search engine must use these fields as candidate restrictions, not just UI metadata.
+Spring also forwards the effective search scope preferences to the search engine under `search_options.filters` as `timeframe_mode`, `symbol_mode`, `asset_scope`, `instrument_type_scope`, and `product_form_scope`. The search engine must use these fields as candidate restrictions, not just UI metadata. `assetClass`, exact `instrumentType`, and `productForm` (`cash`, `derivative`, or `unknown`) are independent axes. The ordinary spot/derivative UI preference maps to `productFormScope`; exact instrument matching remains a separate advanced restriction.
 
 ## Search Cases
 ```text
@@ -58,9 +60,14 @@ Ask again only when selected settings require missing metadata.
 EXACT_TIMEFRAME && timeframe unknown -> ask timeframe
 SAME_TIME_UNIT && time unit unknown  -> ask time unit
 SAME_SYMBOL_ONLY && symbol unknown   -> ask symbol
+SAME_ASSET_CLASS && asset class unknown -> ask asset class
+SAME_INSTRUMENT_TYPE && instrument type unknown -> ask instrument type
+SAME_PRODUCT_FORM && product form unknown -> ask product form
 chart region not detected            -> ask for another image
 metadata conflict                    -> ask for confirmation
 ```
+
+`sourceChart` describes the uploaded chart. Search results describe catalog candidates through `candidateListing`; source metadata must never overwrite candidate listing identifiers. `candidateListing.listingId` and `chartTarget.listingId` must match. The `market_symbol` table remains in place for FK compatibility but is generalized as a listing catalog with `listing_id`, `display_name`, `asset_class`, `exchange`, `market_type`, `instrument_type`, `product_form`, `data_provider`, and `currency`.
 
 ## Async Flow
 ```text
@@ -209,7 +216,6 @@ Not implemented:
 
 ```text
 feature generation operational verification
-multi_scale feature batch generation
 fixed-window + multi-scale hybrid retrieval and common reranking for queries with at least 48 candles
 result-reference follow-ups
 ```
@@ -219,6 +225,6 @@ result-reference follow-ups
 1. Keep an end-to-end regression path for chat/SSE/polling image search.
 2. Harden failure and timeout mapping.
 3. Operationally verify chart_window_feature_fixed_* batch generation.
-4. Implement chart_window_feature_multi_scale batch generation.
+4. Operationally verify chart_window_feature_multi_scale batch generation.
 5. Implement automatic hybrid retrieval and common reranking for queries with at least 48 candles.
 ```

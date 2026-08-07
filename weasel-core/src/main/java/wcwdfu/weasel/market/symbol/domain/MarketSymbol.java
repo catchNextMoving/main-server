@@ -2,8 +2,8 @@ package wcwdfu.weasel.market.symbol.domain;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.EnumType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -17,6 +17,7 @@ import java.time.Instant;
 @Table(
     name = "market_symbol",
     uniqueConstraints = {
+        @UniqueConstraint(name = "uk_market_symbol_listing_id", columnNames = {"listing_id"}),
         @UniqueConstraint(
             name = "uk_market_symbol_exchange_market_type_symbol",
             columnNames = {"exchange", "market_type", "symbol"}
@@ -29,16 +30,35 @@ public class MarketSymbol {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
-    private Exchange exchange;
+    private String exchange;
 
-    @Enumerated(EnumType.STRING)
     @Column(name = "market_type", nullable = false, length = 30)
-    private MarketType marketType;
+    private String marketType;
+
+    @Column(name = "listing_id", nullable = false, length = 160)
+    private String listingId;
 
     @Column(nullable = false, length = 40)
     private String symbol;
+
+    @Column(name = "display_name", nullable = false, length = 160)
+    private String displayName;
+
+    @Column(name = "asset_class", nullable = false, length = 40)
+    private String assetClass;
+
+    @Column(name = "instrument_type", nullable = false, length = 60)
+    private String instrumentType;
+
+    @Column(name = "product_form", nullable = false, length = 30)
+    private String productForm;
+
+    @Column(name = "data_provider", length = 60)
+    private String dataProvider;
+
+    @Column(length = 20)
+    private String currency;
 
     @Column(name = "base_asset", length = 30)
     private String baseAsset;
@@ -67,9 +87,48 @@ public class MarketSymbol {
         String quoteAsset,
         MarketSymbolStatus status
     ) {
+        this(
+            binanceListingId(marketType, symbol),
+            symbol,
+            binanceDisplayName(marketType, symbol, baseAsset, quoteAsset),
+            "crypto",
+            exchange.name(),
+            marketType.name(),
+            instrumentType(marketType),
+            productForm(marketType),
+            "binance",
+            quoteAsset,
+            baseAsset,
+            quoteAsset,
+            status
+        );
+    }
+
+    public MarketSymbol(
+        String listingId,
+        String symbol,
+        String displayName,
+        String assetClass,
+        String exchange,
+        String marketType,
+        String instrumentType,
+        String productForm,
+        String dataProvider,
+        String currency,
+        String baseAsset,
+        String quoteAsset,
+        MarketSymbolStatus status
+    ) {
+        this.listingId = listingId;
+        this.symbol = symbol;
+        this.displayName = displayName;
+        this.assetClass = normalizeAssetClass(assetClass);
         this.exchange = exchange;
         this.marketType = marketType;
-        this.symbol = symbol;
+        this.instrumentType = instrumentType;
+        this.productForm = productForm;
+        this.dataProvider = dataProvider;
+        this.currency = currency;
         this.baseAsset = baseAsset;
         this.quoteAsset = quoteAsset;
         this.status = status;
@@ -79,16 +138,48 @@ public class MarketSymbol {
         return id;
     }
 
-    public Exchange getExchange() {
+    public MarketType getMarketType() {
+        return MarketType.valueOf(marketType);
+    }
+
+    public String getExchangeCode() {
         return exchange;
     }
 
-    public MarketType getMarketType() {
+    public String getMarketTypeCode() {
         return marketType;
+    }
+
+    public String getListingId() {
+        return listingId;
     }
 
     public String getSymbol() {
         return symbol;
+    }
+
+    public String getDisplayName() {
+        return displayName;
+    }
+
+    public String getAssetClass() {
+        return assetClass;
+    }
+
+    public String getInstrumentType() {
+        return instrumentType;
+    }
+
+    public String getProductForm() {
+        return productForm;
+    }
+
+    public String getDataProvider() {
+        return dataProvider;
+    }
+
+    public String getCurrency() {
+        return currency;
     }
 
     public String getBaseAsset() {
@@ -106,7 +197,51 @@ public class MarketSymbol {
     public void updateMetadata(String baseAsset, String quoteAsset, MarketSymbolStatus status) {
         this.baseAsset = baseAsset;
         this.quoteAsset = quoteAsset;
+        this.currency = quoteAsset;
         this.status = status;
+    }
+
+    private static String normalizeAssetClass(String assetClass) {
+        return assetClass != null && "stock".equalsIgnoreCase(assetClass.trim())
+            ? "equity"
+            : assetClass;
+    }
+
+    private static String binanceListingId(MarketType marketType, String symbol) {
+        String normalized = symbol.toLowerCase(java.util.Locale.ROOT);
+        return switch (marketType) {
+            case SPOT -> "binance-spot-" + normalized;
+            case USD_M_FUTURES -> "binance-perp-" + normalized;
+            case COIN_M_FUTURES -> "binance-coinm-perp-" + normalized;
+        };
+    }
+
+    private static String instrumentType(MarketType marketType) {
+        return switch (marketType) {
+            case SPOT -> "spot_pair";
+            case USD_M_FUTURES -> "perpetual_future";
+            case COIN_M_FUTURES -> "futures_contract";
+        };
+    }
+
+    private static String binanceDisplayName(
+        MarketType marketType,
+        String symbol,
+        String baseAsset,
+        String quoteAsset
+    ) {
+        if (baseAsset == null || quoteAsset == null) {
+            return symbol;
+        }
+        String displayName = baseAsset + "/" + quoteAsset;
+        return marketType == MarketType.SPOT ? displayName : displayName + " Perp";
+    }
+
+    private static String productForm(MarketType marketType) {
+        return switch (marketType) {
+            case SPOT -> "cash";
+            case USD_M_FUTURES, COIN_M_FUTURES -> "derivative";
+        };
     }
 
     @PrePersist

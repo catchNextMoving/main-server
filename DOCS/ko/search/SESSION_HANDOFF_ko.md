@@ -28,10 +28,11 @@ progressive 표시: inputPattern 먼저 표시, resultSet 나중에 추가
   "resultOffset": 0,
   "searchPreferences": {
     "searchProfile": "fixed_window",
-    "timeframeMode": "EXACT_TIMEFRAME",
+    "timeframeMode": "ANY_TIMEFRAME",
     "symbolMode": "ANY_SYMBOL",
     "assetScope": "ANY_ASSET_CLASS",
-    "instrumentTypeScope": "ANY"
+    "instrumentTypeScope": "ANY",
+    "productFormScope": "ANY"
   }
 }
 ```
@@ -44,14 +45,15 @@ timeframeMode: ANY_TIMEFRAME | EXACT_TIMEFRAME | SAME_TIME_UNIT
 symbolMode: ANY_SYMBOL | SAME_SYMBOL_ONLY
 assetScope: SAME_ASSET_CLASS | ANY_ASSET_CLASS
 instrumentTypeScope: SAME_INSTRUMENT_TYPE | ANY
+productFormScope: SAME_PRODUCT_FORM | ANY
 ```
 
-메인서버는 확정된 검색 범위 설정을 검색엔진 요청의 `search_options.filters`에 `timeframe_mode`, `symbol_mode`, `asset_scope`, `instrument_type_scope`로 전달한다. 검색엔진 서버는 이 값을 후보군 제한 조건으로 사용해야 한다.
+메인서버는 확정된 검색 범위 설정을 검색엔진 요청의 `search_options.filters`에 `timeframe_mode`, `symbol_mode`, `asset_scope`, `instrument_type_scope`, `product_form_scope`로 전달한다. 일반 현물/선물 동일 옵션은 `productFormScope`에 연결하고 정확한 상품 유형 동일 조건은 별도로 유지한다.
 
 ## 메타데이터 규칙
 ```text
-MVP에서는 이미지 또는 사용자 설정에서 symbol/interval/date_range를 확보해야 한다.
-누락 시 검색엔진 서버는 needs_clarification과 missingFields를 반환한다.
+외부 원본 차트는 이미지 형상 추출에 성공하면 `querySource=image_extracted`로 진행할 수 있다. 대응 검색 범위가 `ANY`이면 원본 symbol, interval, date range가 null이어도 허용한다.
+선택한 `SAME_*` 또는 정확 범위가 요구하는 metadata가 누락되면 검색엔진 또는 Spring이 needs_clarification/NEEDS_INPUT과 missingFields를 반환한다.
 메인서버는 `search_options.window_size`를 임의 기본값으로 채워 보내지 않는다. 프론트/사용자가 명시하지 않은 window_size는 검색엔진 서버의 메타데이터 검증을 우회하지 않도록 생략한다.
 DB 원본 OHLCV 조회가 실패할 때만 image_extracted fallback을 사용할 수 있다.
 ```
@@ -62,6 +64,9 @@ DB 원본 OHLCV 조회가 실패할 때만 image_extracted fallback을 사용할
 EXACT_TIMEFRAME인데 timeframe을 모름 -> timeframe 확인 요청
 SAME_TIME_UNIT인데 시간 단위를 모름 -> 분/시간/일 단위 확인 요청
 SAME_SYMBOL_ONLY인데 symbol을 모름 -> symbol 확인 요청
+SAME_ASSET_CLASS인데 assetClass를 모름 -> 자산군 확인 요청
+SAME_INSTRUMENT_TYPE인데 instrumentType을 모름 -> 정확한 상품 유형 확인 요청
+SAME_PRODUCT_FORM인데 productForm을 모름 -> 현물/파생 형태 확인 요청
 차트 영역 인식 실패 -> 이미지 재요청
 ```
 
@@ -119,7 +124,7 @@ fixed_window 기준은 window_size 12/24/48/72/96/120/144, 캔들당 feature 4�
 신규 batch job `generate-chart-window-features`는 `chart_window_feature_fixed_*` table에 embedding과 metadata summary를 upsert한다.
 `searchProfile`은 생략 시 `fixed_window`가 기본값이며, 현재 메인서버는 `fixed_window`만 허용한다.
 V12는 `chart_window_feature_multi_scale`을 추가한다. raw window 48/72/96/120/144를 resolution 96, vector(384)로 저장하고 interval + raw window size의 25개 leaf partition마다 L2 HNSW index를 둔다. feature version은 `chart-multi-scale-v1`이다.
-multi_scale batch generation은 아직 구현하지 않는다.
+별도 `generateMultiScaleChartWindowFeaturesJob`이 multi_scale embedding을 생성한다. 기본 raw window는 72/96/120/144이고 V12의 48 파티션은 호환용으로 남긴다. 72는 96포인트로 업샘플링하고, 96은 유지하며, 120/144는 주요 고저점·급반전·큰 몸통과 꼬리를 구조 앵커로 보존하면서 96포인트로 축소한다. metadata는 원본 raw window 기준이고 누락 캔들이 있는 구간은 생성하지 않는다.
 검색 정책은 감지 캔들 수 48 미만이면 fixed-window만, 48 이상이면 fixed-window + multi-scale 후보를 공통 reranking하는 hybrid 방식으로 확정했다. 현재 Spring의 `auto`/hybrid profile 계약과 검색엔진 routing은 아직 구현하지 않았다.
 로컬 PostgreSQL 18.3에는 pgvector 0.8.3이 설치되어 있고, V7 migration과 작은 범위 feature generation 검증이 완료됐다.
 검증 범위: BTCUSDT, SPOT/USD_M_FUTURES, 1h, window_size 12, 2024-01, 368 rows.
@@ -148,7 +153,7 @@ DOCS/ko/search/front/frontend-search-response_ko.md
 이미지 feature 추출
 prompt intent 추출
 feature generation 운영 검증
-multi_scale feature batch generation
+multi_scale feature batch 운영 데이터 검증
 48개 이상 query의 fixed-window + multi-scale hybrid 검색과 공통 reranking
 실제 유사도 검색
 검색엔진 서버 progressive endpoint live smoke test
