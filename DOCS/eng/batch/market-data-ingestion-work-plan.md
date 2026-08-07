@@ -133,7 +133,7 @@ Pending selection can now be scoped by `market-types`, `symbols`, `quote-assets`
 `ingest-pending` uses `FOR UPDATE SKIP LOCKED` claiming, so multiple processes running the same command claim different `market_data_file` rows. For large ingestion, the default operation shape is to create the queue with `discover-monthly` first, then run multiple `ingest-pending` workers. `limit` is the process-wide processing cap, while `claim-size` is the per-claim batch size.
 
 ## Current Batch Job Structure
-The Binance kline batch is no longer a single tasklet switch. It is split into six real Spring Batch Jobs.
+The Binance kline batch is no longer a single tasklet switch. It is split into eight real Spring Batch Jobs.
 
 ```text
 discoverMonthlyKlineJob
@@ -142,6 +142,8 @@ ingestSingleKlineFileJob
 discoverAndIngestKlineJob
 ensureCandlePartitionsJob
 aggregateKlineCandlesJob
+generateChartWindowFeaturesJob
+generateMultiScaleChartWindowFeaturesJob
 ```
 
 Each Job is recorded in Spring Batch metadata under its own Job name. Key CLI inputs are also recorded as JobParameters.

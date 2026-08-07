@@ -25,7 +25,9 @@ import wcwdfu.weasel.batch.binance.ingestion.BinancePendingIngestionService;
 import wcwdfu.weasel.batch.binance.ingestion.KlineCandlePartitionManager;
 import wcwdfu.weasel.batch.search.dto.ChartWindowFeatureGenerationRequest;
 import wcwdfu.weasel.batch.search.dto.ChartWindowFeatureGenerationResult;
+import wcwdfu.weasel.batch.search.dto.MultiScaleChartWindowFeatureGenerationRequest;
 import wcwdfu.weasel.batch.search.feature.ChartWindowFeatureGenerationService;
+import wcwdfu.weasel.batch.search.feature.MultiScaleChartWindowFeatureGenerationService;
 
 @Configuration
 public class BinanceKlineIngestionStepConfig {
@@ -173,6 +175,31 @@ public class BinanceKlineIngestionStepConfig {
                     .putLong("affectedRowCount", result.affectedRowCount());
                 contribution.getStepExecution()
                     .getExecutionContext()
+                    .putLong("skippedWindowCount", result.skippedWindowCount());
+                return RepeatStatus.FINISHED;
+            }, transactionManager)
+            .build();
+    }
+
+    @Bean
+    Step generateMultiScaleChartWindowFeaturesStep(
+        JobRepository jobRepository,
+        PlatformTransactionManager transactionManager,
+        Environment environment,
+        MultiScaleChartWindowFeatureGenerationService featureGenerationService
+    ) {
+        return new StepBuilder("generateMultiScaleChartWindowFeaturesStep", jobRepository)
+            .tasklet((contribution, chunkContext) -> {
+                MultiScaleChartWindowFeatureGenerationRequest request =
+                    MultiScaleChartWindowFeatureGenerationRequest.from(environment);
+                ChartWindowFeatureGenerationResult result = featureGenerationService.generate(request);
+                contribution.getStepExecution().getExecutionContext()
+                    .putInt("selectedSymbolCount", result.selectedSymbolCount());
+                contribution.getStepExecution().getExecutionContext()
+                    .putLong("generatedWindowCount", result.generatedWindowCount());
+                contribution.getStepExecution().getExecutionContext()
+                    .putLong("affectedRowCount", result.affectedRowCount());
+                contribution.getStepExecution().getExecutionContext()
                     .putLong("skippedWindowCount", result.skippedWindowCount());
                 return RepeatStatus.FINISHED;
             }, transactionManager)

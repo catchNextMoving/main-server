@@ -40,7 +40,7 @@ SKIPPED    : reserved skip state; not normally used by monthly candle ingestion.
 `market_data_file` acts as both the discovery result and the ingestion queue. Duplicate file work items are prevented by the unique key on `market_symbol_id + data_type + interval_code + period_type + period_start`.
 
 ## Current Job Structure
-Binance kline ingestion and feature generation are split into seven Spring Batch Jobs.
+Binance kline ingestion and feature generation are split into eight Spring Batch Jobs.
 
 ```text
 discoverMonthlyKlineJob
@@ -50,6 +50,7 @@ discoverAndIngestKlineJob
 ensureCandlePartitionsJob
 aggregateKlineCandlesJob
 generateChartWindowFeaturesJob
+generateMultiScaleChartWindowFeaturesJob
 ```
 
 The existing CLI aliases are kept.
@@ -62,6 +63,7 @@ The existing CLI aliases are kept.
 --job=ensure-candle-partitions -> ensureCandlePartitionsJob
 --job=aggregate-candles -> aggregateKlineCandlesJob
 --job=generate-chart-window-features -> generateChartWindowFeaturesJob
+--job=generate-multi-scale-chart-window-features -> generateMultiScaleChartWindowFeaturesJob
 ```
 
 Each run is recorded in Spring Batch metadata under the actual Job name. Important inputs such as `requestedJob`, `marketType`, `symbol(s)`, `interval(s)`, and `limit` are also stored as JobParameters.
@@ -225,7 +227,7 @@ Daily aggregation uses explicit bucket policies. `3d` buckets are anchored from 
 ### generateChartWindowFeaturesJob
 This job precomputes fixed-window chart embeddings from stored `kline_candle` rows into the `chart_window_feature_fixed_*` table family.
 
-V12 adds the `chart_window_feature_multi_scale` storage schema for raw window sizes `48,72,96,120,144`, normalized to resolution 96 and stored as `vector(384)`. It uses interval and raw-window leaf partitions with an L2 HNSW index on each leaf. Multi-scale generation is not implemented yet, so this job remains fixed-window only.
+The V12 `chart_window_feature_multi_scale` schema is populated by the separate `generateMultiScaleChartWindowFeaturesJob`; this Job remains fixed-window only.
 
 The default window sizes are `12,24,48,72,96,120,144`. The stride is 4 for window size 12, 8 for window size 24, and 12 for every window size from 48 onward. A single size can be selected with `--window-size`, and multiple sizes can be selected with `--window-sizes`.
 
@@ -238,6 +240,38 @@ Single-month example:
 ```
 
 Incremental generation expands the candle read range backward by the largest selected window size for each interval. It still only upserts windows that overlap the requested target period, and window starts are filtered by the fixed stride grid for that symbol and interval. This prevents boundary windows from being missed when new candles are appended month-by-month or day-by-day.
+
+### generateMultiScaleChartWindowFeaturesJob
+This separate Job creates historical embeddings for multi-scale retrieval from `kline_candle` into the V12 `chart_window_feature_multi_scale` table.
+
+Defaults:
+
+```text
+intervals: 1h,4h,1d,3d,1w
+raw-window-sizes: 72,96,120,144
+embedding-resolution: 96
+feature-version: chart-multi-scale-v1
+worker-count: half the CPUs, minimum 1 and maximum 4
+stride: 12 for every raw window size
+```
+
+Each raw window produces `price_level`, `signed_body_ratio`, `upper_wick_ratio`, and `lower_wick_ratio` per candle, then normalizes them to 96 points and `vector(384)`. Raw size 72 is linearly upsampled, 96 is unchanged, and 120/144 use a uniform time-grid resample with protected structural anchors. Protected anchors include the endpoints, global high and low, the largest return/body/wicks, sufficiently prominent local turns, and points with large perceptual reconstruction error. Anchors are injected near their normalized time positions so salient chart structure survives reduction without abandoning phase alignment. The V12 raw-size-48 partitions remain available for compatibility but are excluded from the default generation set.
+
+For `chart-multi-scale-v1`, the structural-anchor budget is one third of the resolution, or 32 anchors, and the local-turn prominence threshold is 1.5% of the window high-low range. Endpoints and global extrema have highest priority; remaining slots are filled by importance and perceptual reconstruction error. Changing these constants or selection rules requires a new feature version.
+
+Volatility and volume metadata are computed from the original raw window. Windows containing a missing candle interval are rejected. Existing rows with the same natural key and feature version are kept immutable through `ON CONFLICT DO NOTHING`.
+
+Example:
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=generate-multi-scale-chart-window-features --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --start-month=2017-01 --end-month=2026-05"
+```
+
+Small verification run:
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=generate-multi-scale-chart-window-features --market-types=SPOT --symbols=BTCUSDT --intervals=1h --raw-window-sizes=72,144 --target-month=2024-01"
+```
 
 ### ingestSingleKlineFileJob
 This job imports one specific ZIP file. It is intended for debugging, verification, and manual recovery.

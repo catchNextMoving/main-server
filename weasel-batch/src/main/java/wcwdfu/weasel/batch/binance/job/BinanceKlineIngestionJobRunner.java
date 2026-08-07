@@ -20,6 +20,7 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner {
     private final Job ensureCandlePartitionsJob;
     private final Job aggregateKlineCandlesJob;
     private final Job generateChartWindowFeaturesJob;
+    private final Job generateMultiScaleChartWindowFeaturesJob;
     private final Environment environment;
     private final BinanceJobParameterFactory parameterFactory;
 
@@ -32,6 +33,7 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner {
         @Qualifier("ensureCandlePartitionsJob") Job ensureCandlePartitionsJob,
         @Qualifier("aggregateKlineCandlesJob") Job aggregateKlineCandlesJob,
         @Qualifier("generateChartWindowFeaturesJob") Job generateChartWindowFeaturesJob,
+        @Qualifier("generateMultiScaleChartWindowFeaturesJob") Job generateMultiScaleChartWindowFeaturesJob,
         Environment environment,
         BinanceJobParameterFactory parameterFactory
     ) {
@@ -43,6 +45,7 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner {
         this.ensureCandlePartitionsJob = ensureCandlePartitionsJob;
         this.aggregateKlineCandlesJob = aggregateKlineCandlesJob;
         this.generateChartWindowFeaturesJob = generateChartWindowFeaturesJob;
+        this.generateMultiScaleChartWindowFeaturesJob = generateMultiScaleChartWindowFeaturesJob;
         this.environment = environment;
         this.parameterFactory = parameterFactory;
     }
@@ -83,6 +86,9 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner {
                 aggregateKlineCandlesJob;
             case "generate-chart-window-features", BinanceKlineIngestionJobConfig.GENERATE_CHART_WINDOW_FEATURES_JOB_NAME ->
                 generateChartWindowFeaturesJob;
+            case "generate-multi-scale-chart-window-features",
+                BinanceKlineIngestionJobConfig.GENERATE_MULTI_SCALE_CHART_WINDOW_FEATURES_JOB_NAME ->
+                generateMultiScaleChartWindowFeaturesJob;
             default -> throw new IllegalArgumentException("Unsupported Binance ingestion job: " + requestedJob);
         };
     }

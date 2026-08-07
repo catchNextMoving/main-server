@@ -21,31 +21,7 @@ class ChartWindowFeatureCalculator {
             throw new IllegalArgumentException("candle count must match window size.");
         }
 
-        List<Double> logCloses = candles.stream()
-            .map(candle -> Math.log(toPositiveDouble(candle.closePrice())))
-            .toList();
-        double minLogClose = logCloses.stream().mapToDouble(Double::doubleValue).min().orElse(0.0);
-        double maxLogClose = logCloses.stream().mapToDouble(Double::doubleValue).max().orElse(0.0);
-        double logCloseRange = maxLogClose - minLogClose;
-
-        List<Double> embedding = new ArrayList<>(windowSize * 4);
-        for (int i = 0; i < candles.size(); i++) {
-            ChartWindowFeatureCandle candle = candles.get(i);
-            double priceLevel = logCloseRange == 0.0 ? 0.5 : (logCloses.get(i) - minLogClose) / logCloseRange;
-            CandleShape shape = candleShape(candle);
-            embedding.add(finite(priceLevel));
-            embedding.add(finite(shape.signedBodyRatio()));
-            embedding.add(finite(shape.upperWickRatio()));
-            embedding.add(finite(shape.lowerWickRatio()));
-        }
-
-        ChartWindowFeatureCandle first = candles.get(0);
-        ChartWindowFeatureCandle last = candles.get(candles.size() - 1);
-        BigDecimal firstClose = positive(first.closePrice());
-        BigDecimal lastClose = positive(last.closePrice());
-        double priceChangePct = lastClose.subtract(firstClose)
-            .divide(firstClose, MathContext.DECIMAL64)
-            .doubleValue();
+        ChartWindowFeatureData data = calculateData(candles);
 
         return new ChartWindowFeatureRow(
             symbol.id(),
@@ -54,10 +30,37 @@ class ChartWindowFeatureCalculator {
             symbol.symbol(),
             interval,
             windowSize,
+            data.windowStartTime(),
+            data.windowEndTime(),
+            featureVersion,
+            vectorLiteral(data.points()),
+            data.priceChangePct(),
+            data.volatility(),
+            data.avgQuoteVolume(),
+            data.maxQuoteVolume(),
+            data.totalQuoteVolume(),
+            data.volumeSpikeRatio(),
+            data.volumeTrendSlope()
+        );
+    }
+
+    ChartWindowFeatureData calculateData(List<ChartWindowFeatureCandle> candles) {
+        if (candles.isEmpty()) {
+            throw new IllegalArgumentException("candles must not be empty.");
+        }
+        List<Double> logCloses = logCloses(candles);
+        List<ChartWindowFeaturePoint> points = featurePoints(candles, logCloses);
+        ChartWindowFeatureCandle first = candles.get(0);
+        ChartWindowFeatureCandle last = candles.get(candles.size() - 1);
+        BigDecimal firstClose = positive(first.closePrice());
+        BigDecimal lastClose = positive(last.closePrice());
+        double priceChangePct = lastClose.subtract(firstClose)
+            .divide(firstClose, MathContext.DECIMAL64)
+            .doubleValue();
+        return new ChartWindowFeatureData(
+            points,
             first.openTime(),
             last.closeTime(),
-            featureVersion,
-            vectorLiteral(embedding),
             finite(priceChangePct),
             volatility(logCloses),
             avgQuoteVolume(candles),
@@ -66,6 +69,49 @@ class ChartWindowFeatureCalculator {
             volumeSpikeRatio(candles),
             volumeTrendSlope(candles)
         );
+    }
+
+    List<ChartWindowFeaturePoint> featurePoints(List<ChartWindowFeatureCandle> candles) {
+        return calculateData(candles).points();
+    }
+
+    private List<ChartWindowFeaturePoint> featurePoints(
+        List<ChartWindowFeatureCandle> candles,
+        List<Double> logCloses
+    ) {
+        double minLogClose = logCloses.stream().mapToDouble(Double::doubleValue).min().orElse(0.0);
+        double maxLogClose = logCloses.stream().mapToDouble(Double::doubleValue).max().orElse(0.0);
+        double logCloseRange = maxLogClose - minLogClose;
+
+        List<ChartWindowFeaturePoint> points = new ArrayList<>(candles.size());
+        for (int i = 0; i < candles.size(); i++) {
+            double priceLevel = logCloseRange == 0.0 ? 0.5 : (logCloses.get(i) - minLogClose) / logCloseRange;
+            CandleShape shape = candleShape(candles.get(i));
+            points.add(new ChartWindowFeaturePoint(
+                finite(priceLevel),
+                finite(shape.signedBodyRatio()),
+                finite(shape.upperWickRatio()),
+                finite(shape.lowerWickRatio())
+            ));
+        }
+        return List.copyOf(points);
+    }
+
+    String vectorLiteral(List<ChartWindowFeaturePoint> points) {
+        List<Double> values = new ArrayList<>(points.size() * 4);
+        for (ChartWindowFeaturePoint point : points) {
+            values.add(point.priceLevel());
+            values.add(point.signedBodyRatio());
+            values.add(point.upperWickRatio());
+            values.add(point.lowerWickRatio());
+        }
+        return vectorLiteralValues(values);
+    }
+
+    private List<Double> logCloses(List<ChartWindowFeatureCandle> candles) {
+        return candles.stream()
+            .map(candle -> Math.log(toPositiveDouble(candle.closePrice())))
+            .toList();
     }
 
     private CandleShape candleShape(ChartWindowFeatureCandle candle) {
@@ -164,7 +210,7 @@ class ChartWindowFeatureCalculator {
         return candle.quoteAssetVolume() == null ? BigDecimal.ZERO : candle.quoteAssetVolume();
     }
 
-    private String vectorLiteral(List<Double> values) {
+    private String vectorLiteralValues(List<Double> values) {
         StringJoiner joiner = new StringJoiner(",", "[", "]");
         for (double value : values) {
             joiner.add(Double.toString(finite(value)));
