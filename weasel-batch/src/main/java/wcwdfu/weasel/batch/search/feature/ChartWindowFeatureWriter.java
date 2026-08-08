@@ -19,8 +19,63 @@ class ChartWindowFeatureWriter {
         this.jdbcTemplate = jdbcTemplate;
     }
 
+    boolean containsExactly(
+        int windowSize,
+        long marketSymbolId,
+        String interval,
+        String featureVersion,
+        ChartWindowFeatureTargetRange targetRange,
+        List<ChartWindowFeatureRow> expectedRows
+    ) {
+        List<WindowKey> existingKeys = jdbcTemplate.query(
+            selectWindowKeysSql(windowSize, targetRange.includeLeadingOverlap()),
+            (rs, rowNum) -> new WindowKey(
+                rs.getTimestamp("window_start_time").toInstant(),
+                rs.getTimestamp("window_end_time").toInstant()
+            ),
+            marketSymbolId,
+            interval,
+            featureVersion,
+            Timestamp.from(targetRange.startTime()),
+            Timestamp.from(targetRange.endTime()),
+            Timestamp.from(targetRange.requestEndTime())
+        );
+        if (existingKeys.size() != expectedRows.size()) {
+            return false;
+        }
+        for (int index = 0; index < existingKeys.size(); index++) {
+            WindowKey existingKey = existingKeys.get(index);
+            ChartWindowFeatureRow expectedRow = expectedRows.get(index);
+            if (!existingKey.startTime().equals(expectedRow.windowStartTime())
+                || !existingKey.endTime().equals(expectedRow.windowEndTime())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     @Transactional
-    int upsertAll(int windowSize, List<ChartWindowFeatureRow> rows) {
+    int replaceAll(
+        int windowSize,
+        long marketSymbolId,
+        String interval,
+        String featureVersion,
+        ChartWindowFeatureTargetRange targetRange,
+        List<ChartWindowFeatureRow> rows
+    ) {
+        int deletedRows = jdbcTemplate.update(
+            deleteRangeSql(windowSize, targetRange.includeLeadingOverlap()),
+            marketSymbolId,
+            interval,
+            featureVersion,
+            Timestamp.from(targetRange.startTime()),
+            Timestamp.from(targetRange.endTime()),
+            Timestamp.from(targetRange.requestEndTime())
+        );
+        return deletedRows + writeAll(windowSize, rows);
+    }
+
+    private int writeAll(int windowSize, List<ChartWindowFeatureRow> rows) {
         if (rows.isEmpty()) {
             return 0;
         }
@@ -104,31 +159,41 @@ class ChartWindowFeatureWriter {
         return affectedRows;
     }
 
-    int countExisting(
-        int windowSize,
-        long marketSymbolId,
-        String interval,
-        String featureVersion,
-        Instant startTime,
-        Instant endTime
-    ) {
-        Integer count = jdbcTemplate.queryForObject("""
-            select count(*)
+    private String selectWindowKeysSql(int windowSize, boolean includeLeadingOverlap) {
+        return """
+            select window_start_time, window_end_time
             from %s
             where market_symbol_id = ?
               and interval_code = ?
               and feature_version = ?
-              and window_end_time > ?
-              and window_start_time < ?
-            """.formatted(ChartWindowFeaturePolicy.tableName(windowSize)),
-            Integer.class,
-            marketSymbolId,
-            interval,
-            featureVersion,
-            Timestamp.from(startTime),
-            Timestamp.from(endTime)
+              and %s
+            order by window_start_time
+            """.formatted(
+            ChartWindowFeaturePolicy.tableName(windowSize),
+            rangePredicate(includeLeadingOverlap)
         );
-        return count == null ? 0 : count;
     }
 
+    private String deleteRangeSql(int windowSize, boolean includeLeadingOverlap) {
+        return """
+            delete from %s
+            where market_symbol_id = ?
+              and interval_code = ?
+              and feature_version = ?
+              and %s
+            """.formatted(
+            ChartWindowFeaturePolicy.tableName(windowSize),
+            rangePredicate(includeLeadingOverlap)
+        );
+    }
+
+    private String rangePredicate(boolean includeLeadingOverlap) {
+        if (includeLeadingOverlap) {
+            return "window_end_time > ? and window_start_time < ? and window_end_time <= ?";
+        }
+        return "window_start_time >= ? and window_start_time < ? and window_end_time <= ?";
+    }
+
+    private record WindowKey(Instant startTime, Instant endTime) {
+    }
 }

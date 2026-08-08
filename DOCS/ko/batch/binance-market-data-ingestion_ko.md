@@ -196,12 +196,12 @@ BTCUSDT / SPOT,USD_M_FUTURES / 1h / window_size 12 / 2024-01
 
 ```text
 intervals: 5m,15m,30m,1h,4h,1d,3d,1w
-window-sizes: 12,24,48,72,96,120,144,168,192,216,240
+window-sizes: 12,24,48,72,96,120,144
 feature-version: chart-window-v1
 worker-count: CPU 절반, 최대 4, 최소 1
 ```
 
-`5m`, `15m`, `30m` embedding은 `BTCUSDT`, `ETHUSDT`의 `SPOT`, `USD_M_FUTURES`만 생성하며 window size는 144 이하로 제한한다. `168`, `192`, `216`, `240`은 `1d`, `3d`, `1w`에서만 생성한다. 인접 open time이 interval duration과 다른 누락 candle window는 저장하지 않는다.
+`5m`, `15m`, `30m` embedding은 `BTCUSDT`, `ETHUSDT`의 `SPOT`, `USD_M_FUTURES`만 생성하며 window size는 144 이하로 제한한다. 인접 open time이 interval duration과 다른 누락 candle window는 저장하지 않는다. `168`, `192`, `216`, `240`은 기본 실행에 포함하지 않고 `1d`, `3d`, `1w`와 window size를 명시한 경우에만 생성한다.
 
 stride는 window size 12에서 4, 24에서 8을 사용하고, 48 이상에서는 모두 12를 사용한다.
 
@@ -219,13 +219,19 @@ stride는 window size 12에서 4, 24에서 8을 사용하고, 48 이상에서는
 .\gradlew.bat :weasel-batch:bootRun --args="--job=generate-chart-window-features --market-types=SPOT --symbols=BTCUSDT --intervals=1h --window-sizes=48 --start-month=2024-01 --end-month=2024-01"
 ```
 
+일봉 이상 확장 window 별도 실행:
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=generate-chart-window-features --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --intervals=1d,3d,1w --window-sizes=168,192,216,240 --start-month=2017-01 --end-month=2026-05"
+```
+
 같은 `market_symbol_id + interval_code + window_start_time + feature_version`은 upsert되므로 재실행해도 멱등적으로 동작한다.
 
-이 job은 기본적으로 symbol 단위 병렬 처리를 수행한다. 전체 대상 symbol을 먼저 조회한 뒤 bounded worker thread들이 symbol 목록에서 다음 작업을 하나씩 가져간다. worker 하나는 선택한 symbol의 모든 interval/window_size 조합을 처리하고 `chart_window_feature_fixed_*` 테이블에 upsert한다. 별도 queue/status 테이블은 사용하지 않으므로, 같은 범위의 job을 여러 프로세스로 동시에 실행하는 방식은 기본 운영 방식으로 보지 않는다.
+이 job은 기본적으로 symbol 단위 병렬 처리를 수행한다. 전체 대상 symbol을 먼저 조회한 뒤 bounded worker thread들이 symbol 목록에서 다음 작업을 하나씩 가져간다. worker 하나는 선택한 symbol의 모든 interval/window_size를 순차 처리하며, 요청 기간이 길어도 캔들과 계산 결과는 내부적으로 UTC 월 단위로 제한한다. 별도 queue/status 테이블은 사용하지 않으므로, 같은 범위의 job을 여러 프로세스로 동시에 실행하는 방식은 기본 운영 방식으로 보지 않는다.
 
-`worker-count`는 동시에 처리할 symbol task 수다. 값을 명시하지 않으면 DB connection pool과 HNSW index upsert 부하를 고려해 `CPU 절반, 최대 4, 최소 1`로 결정한다. worker thread의 upsert는 task별 transaction으로 commit되므로 실패 후 재실행은 upsert 멱등성에 기대어 복구한다.
+`worker-count`는 동시에 처리할 symbol task 수다. 값을 명시하지 않으면 DB connection pool과 HNSW index upsert 부하를 고려해 `CPU 절반, 최대 4, 최소 1`로 결정한다. feature 교체는 월 범위별 transaction으로 commit되므로 실패한 작업은 같은 범위를 재실행해 복구한다.
 
-재실행 시에는 symbol/interval/window_size별로 candle 수에서 생성될 window 개수를 계산하고, 같은 기간과 `feature_version`의 feature row 수가 이미 충분하면 해당 묶음을 건너뛴다. 건너뛴 window 수는 Batch execution context의 `skippedWindowCount`에 기록한다.
+재실행 시에는 symbol/interval/window_size/월별로 계산한 `(window_start_time, window_end_time)` 목록과 DB 목록이 정확히 같을 때만 해당 묶음을 건너뛴다. 누락되거나 더 남은 row가 하나라도 있으면 해당 범위를 계산 결과로 교체한다. 건너뛴 window 수는 Batch execution context의 `skippedWindowCount`에 기록한다.
 
 ### ingestSingleKlineFileJob
 특정 ZIP 하나를 수동으로 import한다. 디버깅, 검증, 수동 복구용이다.

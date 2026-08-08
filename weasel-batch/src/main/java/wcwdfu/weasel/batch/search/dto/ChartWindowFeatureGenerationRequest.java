@@ -105,7 +105,7 @@ public record ChartWindowFeatureGenerationRequest(
                 "window-sizes",
                 "window-size",
                 false,
-                ChartWindowFeaturePolicy.SUPPORTED_WINDOW_SIZES.stream().map(String::valueOf).toList()
+                ChartWindowFeaturePolicy.DEFAULT_WINDOW_SIZES.stream().map(String::valueOf).toList()
             ).stream()
             .map(Integer::parseInt)
             .toList();

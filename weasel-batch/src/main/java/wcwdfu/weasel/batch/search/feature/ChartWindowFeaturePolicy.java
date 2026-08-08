@@ -12,6 +12,9 @@ public final class ChartWindowFeaturePolicy {
     public static final List<Integer> SUPPORTED_WINDOW_SIZES = List.of(
         12, 24, 48, 72, 96, 120, 144, 168, 192, 216, 240
     );
+    public static final List<Integer> DEFAULT_WINDOW_SIZES = List.of(
+        12, 24, 48, 72, 96, 120, 144
+    );
 
     private static final Set<String> SHORT_CRYPTO_INTERVALS = Set.of("5m", "15m", "30m");
     private static final Set<String> DAILY_OR_HIGHER_INTERVALS = Set.of("1d", "3d", "1w");

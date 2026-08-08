@@ -227,7 +227,7 @@ This job precomputes fixed-window chart embeddings from stored `kline_candle` ro
 
 V12 adds the `chart_window_feature_multi_scale` storage schema for raw window sizes `48,72,96,120,144`, normalized to resolution 96 and stored as `vector(384)`. It uses interval and raw-window leaf partitions with an L2 HNSW index on each leaf. Multi-scale generation is not implemented yet, so this job remains fixed-window only.
 
-The default intervals are `5m,15m,30m,1h,4h,1d,3d,1w`, and the default window sizes are `12,24,48,72,96,120,144,168,192,216,240`. Short intervals `5m,15m,30m` are limited to Binance BTCUSDT and ETHUSDT spot and USD-M perpetual listings and to window sizes through 144. Extended sizes `168,192,216,240` are limited to `1d,3d,1w`. The stride is 4 for window size 12, 8 for window size 24, and 12 for every window size from 48 onward. A single size can be selected with `--window-size`, and multiple sizes can be selected with `--window-sizes`.
+The default intervals are `5m,15m,30m,1h,4h,1d,3d,1w`, and the default window sizes are `12,24,48,72,96,120,144`. Short intervals `5m,15m,30m` are limited to Binance BTCUSDT and ETHUSDT spot and USD-M perpetual listings and to window sizes through 144. Extended sizes `168,192,216,240` are limited to `1d,3d,1w` and run only when explicitly selected. The stride is 4 for window size 12, 8 for window size 24, and 12 for every window size from 48 onward. A single size can be selected with `--window-size`, and multiple sizes can be selected with `--window-sizes`.
 
 The target period can be provided with `target-month`, `start-month`/`end-month`, `target-day`, or `start-day`/`end-day`.
 
@@ -237,7 +237,15 @@ Single-month example:
 .\gradlew.bat :weasel-batch:bootRun --args="--job=generate-chart-window-features --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --target-month=2026-05"
 ```
 
-Incremental generation expands the candle read range backward by the largest selected window size for each interval. It still only upserts windows that overlap the requested target period, and window starts are filtered by the fixed stride grid for that symbol and interval. This prevents boundary windows from being missed when new candles are appended month-by-month or day-by-day.
+Incremental generation expands each internal candle read range on both sides by the largest selected window size for that interval, while never reading past the overall request end. It still only writes windows owned by the requested target period, and window starts are filtered by the fixed stride grid for that symbol and interval. This prevents boundary windows from being missed when new candles are appended month-by-month or day-by-day.
+
+Long requests are processed as UTC-month ranges so candle and feature lists stay bounded. On rerun, a symbol/interval/window-size/month group is skipped only when its ordered `(window_start_time, window_end_time)` keys exactly match the newly calculated keys; otherwise that range is replaced transactionally.
+
+Explicit extended-window example:
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=generate-chart-window-features --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --intervals=1d,3d,1w --window-sizes=168,192,216,240 --start-month=2017-01 --end-month=2026-05"
+```
 
 Binance windows must have contiguous candle open times at the selected interval. A window containing a missing candle is not embedded.
 
