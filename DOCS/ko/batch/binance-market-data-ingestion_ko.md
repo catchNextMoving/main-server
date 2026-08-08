@@ -40,7 +40,7 @@ SKIPPED    : 스킵 처리용 상태
 `market_data_file`은 수집 계획이자 작업 큐 역할을 한다. 동일 파일은 `market_symbol_id + data_type + interval_code + period_type + period_start` unique key로 중복 생성하지 않는다.
 
 ## 현재 Job 구조
-Binance kline 수집과 검색 feature 생성은 Spring Batch Job 일곱 개로 분리되어 있다.
+Binance kline 수집과 검색 feature 생성은 Spring Batch Job 여덟 개로 분리되어 있다.
 
 ```text
 discoverMonthlyKlineJob
@@ -50,6 +50,7 @@ discoverAndIngestKlineJob
 ensureCandlePartitionsJob
 aggregateKlineCandlesJob
 generateChartWindowFeaturesJob
+generateMultiScaleChartWindowFeaturesJob
 ```
 
 기존 CLI 인자는 유지한다.
@@ -62,6 +63,7 @@ generateChartWindowFeaturesJob
 --job=ensure-candle-partitions -> ensureCandlePartitionsJob
 --job=aggregate-candles -> aggregateKlineCandlesJob
 --job=generate-chart-window-features -> generateChartWindowFeaturesJob
+--job=generate-multi-scale-chart-window-features -> generateMultiScaleChartWindowFeaturesJob
 ```
 
 각 실행은 Batch metadata에 실제 Job 이름으로 남고, `requestedJob`, `marketType`, `symbol(s)`, `interval(s)`, `limit` 같은 주요 입력은 JobParameters에 기록한다.
@@ -182,7 +184,7 @@ generateChartWindowFeaturesJob
 
 이 job은 V7 pgvector feature table과 V8 fixed table rename migration이 적용된 뒤 실행할 수 있다. PostgreSQL 서버에 pgvector가 설치되어 있지 않으면 V7 migration의 `create extension vector` 단계에서 실패한다.
 
-V12는 `chart_window_feature_multi_scale` 저장 스키마를 추가한다. raw window 48/72/96/120/144를 embedding resolution 96의 vector(384)로 저장하고, interval + raw window size leaf partition별 L2 HNSW index를 사용한다. multi-scale batch generation은 아직 구현하지 않았으므로 현재 job은 계속 `fixed_window` 전용이다.
+V12의 `chart_window_feature_multi_scale`은 별도 `generateMultiScaleChartWindowFeaturesJob`이 채우며, 이 Job은 계속 `fixed_window` 전용이다.
 
 로컬 검증:
 
@@ -224,6 +226,38 @@ stride는 window size 12에서 4, 24에서 8을 사용하고, 48 이상에서는
 `worker-count`는 동시에 처리할 symbol task 수다. 값을 명시하지 않으면 DB connection pool과 HNSW index upsert 부하를 고려해 `CPU 절반, 최대 4, 최소 1`로 결정한다. worker thread의 upsert는 task별 transaction으로 commit되므로 실패 후 재실행은 upsert 멱등성에 기대어 복구한다.
 
 재실행 시에는 symbol/interval/window_size별로 candle 수에서 생성될 window 개수를 계산하고, 같은 기간과 `feature_version`의 feature row 수가 이미 충분하면 해당 묶음을 건너뛴다. 건너뛴 window 수는 Batch execution context의 `skippedWindowCount`에 기록한다.
+
+### generateMultiScaleChartWindowFeaturesJob
+멀티스케일 검색용 과거 chart window embedding을 별도로 생성한다. 입력은 `kline_candle`, 출력은 V12의 `chart_window_feature_multi_scale`이다. fixed-window Job과 실행 경로 및 저장 대상을 공유하지 않는다.
+
+기본값:
+
+```text
+intervals: 1h,4h,1d,3d,1w
+raw-window-sizes: 72,96,120,144
+embedding-resolution: 96
+feature-version: chart-multi-scale-v1
+worker-count: CPU 절반, 최대 4, 최소 1
+stride: 모든 raw window size에서 12
+```
+
+각 raw window는 캔들당 `price_level`, `signed_body_ratio`, `upper_wick_ratio`, `lower_wick_ratio`를 계산한 뒤 공통 96포인트, `vector(384)`로 만든다. 72는 선형 업샘플링하고, 96은 그대로 사용한다. 120/144는 공통 시간축 선형 리샘플링을 기본으로 하되 시작/끝, 전체 고점/저점, 가장 큰 수익률 변화·몸통·위아래 꼬리, prominence가 충분한 국소 반전점과 perceptual-error가 큰 구조점을 앵커로 다시 주입한다. 이 앵커 보정은 핵심 개형이 단순 축소 과정에서 사라지는 것을 막으면서 96포인트의 시간 위치 정렬을 유지한다. V12의 raw 48 파티션은 호환용으로 남지만 기본 생성 대상에서는 제외한다.
+
+`chart-multi-scale-v1`의 구조 앵커 수는 resolution의 1/3인 32개이고, 국소 반전 prominence 기준은 전체 window 고저 범위의 1.5%다. 시작/끝과 전체 고점/저점은 최우선으로 보존하고, 나머지는 중요도와 perceptual reconstruction error 순서로 채운다. 이 상수나 선택 규칙이 바뀌면 기존 feature version을 재사용하지 않는다.
+
+거래량·변동성 metadata는 리샘플링 결과가 아니라 원본 raw window로 계산한다. 캔들 open time이 interval 간격으로 연속되지 않는 window는 생성하지 않는다. 같은 자연키와 `feature_version`이 이미 있으면 `ON CONFLICT DO NOTHING`으로 기존 embedding을 변경하지 않는다.
+
+예시:
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=generate-multi-scale-chart-window-features --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --start-month=2017-01 --end-month=2026-05"
+```
+
+작은 검증 실행:
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=generate-multi-scale-chart-window-features --market-types=SPOT --symbols=BTCUSDT --intervals=1h --raw-window-sizes=72,144 --target-month=2024-01"
+```
 
 ### ingestSingleKlineFileJob
 특정 ZIP 하나를 수동으로 import한다. 디버깅, 검증, 수동 복구용이다.

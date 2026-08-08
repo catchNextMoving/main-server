@@ -192,7 +192,7 @@ FAILED 재시도:
 ```text
 검색엔진 서버가 사용할 fixed-window chart embedding을 생성한다.
 출력 대상은 window size별 chart_window_feature_fixed_* 테이블이다.
-V12의 chart_window_feature_multi_scale 저장 스키마는 별도로 존재하지만 multi-scale batch generation은 아직 이 Job에 연결하지 않는다.
+multi-scale embedding은 아래의 별도 Job으로 생성한다.
 ```
 
 기본 대상:
@@ -204,6 +204,22 @@ feature-version: chart-window-v1
 ```
 
 stride는 window size 12에서 4, 24에서 8, 48 이상에서 12다.
+
+멀티스케일 검색용 embedding 생성:
+
+```powershell
+.\gradlew.bat :weasel-batch:bootRun --args="--job=generate-multi-scale-chart-window-features --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --target-month=$TARGET_MONTH"
+```
+
+```text
+출력: chart_window_feature_multi_scale
+raw-window-sizes: 72,96,120,144
+embedding-resolution: 96
+feature-version: chart-multi-scale-v1
+stride: 12
+```
+
+72는 업샘플링하고 96은 그대로 사용한다. 120/144는 주요 고저점·급반전·큰 몸통과 꼬리를 앵커로 보존하며 96포인트로 축소한다. 누락 캔들이 있는 구간은 생성하지 않고, 거래량·변동성 metadata는 원본 raw window로 계산한다.
 
 증분 생성 보정:
 

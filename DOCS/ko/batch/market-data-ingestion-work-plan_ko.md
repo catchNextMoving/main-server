@@ -133,7 +133,7 @@ market_symbol_id + interval_code + open_time
 `ingest-pending`은 `FOR UPDATE SKIP LOCKED` 기반 claim을 사용하므로, 같은 명령어를 여러 프로세스에서 동시에 실행해도 서로 다른 `market_data_file` row를 처리한다. 대량 수집은 `discover-monthly`로 큐를 먼저 만든 뒤 `ingest-pending` worker를 여러 개 실행하는 방식을 기본 운영 형태로 본다. `limit`은 프로세스 전체 처리 상한이고, `claim-size`는 한 번에 선점하는 묶음 크기다.
 
 ## 현재 Batch Job 구조
-현재 batch는 하나의 tasklet switch가 아니라 실제 Spring Batch Job 일곱 개로 분리되어 있다.
+현재 batch는 하나의 tasklet switch가 아니라 실제 Spring Batch Job 여덟 개로 분리되어 있다.
 
 ```text
 discoverMonthlyKlineJob
@@ -143,6 +143,7 @@ discoverAndIngestKlineJob
 ensureCandlePartitionsJob
 aggregateKlineCandlesJob
 generateChartWindowFeaturesJob
+generateMultiScaleChartWindowFeaturesJob
 ```
 
 각 Job은 Batch metadata에 별도 Job 이름으로 기록된다. 실행 인자는 JobParameters에 함께 기록한다.

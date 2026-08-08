@@ -36,6 +36,10 @@ public class BinanceJobParameterFactory {
         new Option("targetIntervals", "target-intervals"),
         new Option("windowSize", "window-size"),
         new Option("windowSizes", "window-sizes"),
+        new Option("rawWindowSize", "raw-window-size"),
+        new Option("rawWindowSizes", "raw-window-sizes"),
+        new Option("embeddingResolution", "embedding-resolution"),
+        new Option("workerCount", "worker-count"),
         new Option("featureVersion", "feature-version")
     );
 
