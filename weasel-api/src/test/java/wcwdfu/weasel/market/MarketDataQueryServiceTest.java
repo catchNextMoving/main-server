@@ -2,13 +2,19 @@ package wcwdfu.weasel.market;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
+import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
 import wcwdfu.weasel.market.api.response.MarketCandleResponse;
 import wcwdfu.weasel.market.api.response.MarketCatalogResponse;
@@ -226,6 +232,187 @@ class MarketDataQueryServiceTest {
             .isInstanceOf(MarketApiException.class)
             .extracting("code")
             .isEqualTo("MARKET_CANDLE_RANGE_TOO_LARGE");
+    }
+
+    @Test
+    void latestCandlesShouldCrossLongDataGapsAndReturnAscendingCandles() {
+        MarketSymbol symbol = marketSymbol(MarketType.SPOT, "BTCUSDT");
+        ReflectionTestUtils.setField(symbol, "id", 10L);
+        when(intervalRepository.findByCodeInAndEnabledTrue(anyCollection()))
+            .thenReturn(intervals("5m"));
+        when(marketSymbolRepository.findByListingId("binance-spot-btcusdt"))
+            .thenReturn(java.util.Optional.of(symbol));
+        when(candleRepository
+            .findByIdMarketSymbolIdAndIdIntervalAndIdOpenTimeLessThanEqualOrderByIdOpenTimeDesc(
+                eq(10L),
+                eq("5m"),
+                eq(Instant.parse("2026-08-01T00:00:00Z")),
+                any(Pageable.class)
+            ))
+            .thenReturn(List.of(
+                candle(symbol, "5m", "2026-03-01T00:10:00Z", "103"),
+                candle(symbol, "5m", "2026-03-01T00:05:00Z", "102"),
+                candle(symbol, "5m", "2026-03-01T00:00:00Z", "101")
+            ));
+
+        MarketCandleResponse result = service.latestCandles(
+            "binance-spot-btcusdt",
+            "5m",
+            3,
+            Instant.parse("2026-08-01T00:00:00Z").getEpochSecond()
+        );
+
+        assertThat(result.candles()).extracting("time")
+            .containsExactly(
+                Instant.parse("2026-03-01T00:00:00Z").getEpochSecond(),
+                Instant.parse("2026-03-01T00:05:00Z").getEpochSecond(),
+                Instant.parse("2026-03-01T00:10:00Z").getEpochSecond()
+            );
+        assertThat(result.candles()).extracting("close")
+            .containsExactly(new BigDecimal("101"), new BigDecimal("102"), new BigDecimal("103"));
+
+        ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
+        verify(candleRepository)
+            .findByIdMarketSymbolIdAndIdIntervalAndIdOpenTimeLessThanEqualOrderByIdOpenTimeDesc(
+                eq(10L),
+                eq("5m"),
+                eq(Instant.parse("2026-08-01T00:00:00Z")),
+                pageableCaptor.capture()
+            );
+        assertThat(pageableCaptor.getValue().getPageSize()).isEqualTo(3);
+    }
+
+    @Test
+    void latestCandlesShouldReturnAllAvailableCandlesWhenFewerThanLimitExist() {
+        MarketSymbol symbol = marketSymbol(MarketType.SPOT, "BTCUSDT");
+        ReflectionTestUtils.setField(symbol, "id", 10L);
+        when(intervalRepository.findByCodeInAndEnabledTrue(anyCollection()))
+            .thenReturn(intervals("1d"));
+        when(marketSymbolRepository.findByListingId("binance-spot-btcusdt"))
+            .thenReturn(java.util.Optional.of(symbol));
+        when(candleRepository
+            .findByIdMarketSymbolIdAndIdIntervalAndIdOpenTimeLessThanEqualOrderByIdOpenTimeDesc(
+                eq(10L),
+                eq("1d"),
+                any(Instant.class),
+                any(Pageable.class)
+            ))
+            .thenReturn(List.of(
+                candle(symbol, "1d", "2026-03-02T00:00:00Z", "102"),
+                candle(symbol, "1d", "2026-03-01T00:00:00Z", "101")
+            ));
+
+        MarketCandleResponse result = service.latestCandles(
+            "binance-spot-btcusdt",
+            "1d",
+            200,
+            null
+        );
+
+        assertThat(result.candles()).extracting("time")
+            .containsExactly(
+                Instant.parse("2026-03-01T00:00:00Z").getEpochSecond(),
+                Instant.parse("2026-03-02T00:00:00Z").getEpochSecond()
+            );
+    }
+
+    @Test
+    void latestCandlesShouldReturnEmptyOnlyWhenNoStoredCandlesExist() {
+        MarketSymbol symbol = marketSymbol(MarketType.SPOT, "BTCUSDT");
+        ReflectionTestUtils.setField(symbol, "id", 10L);
+        when(intervalRepository.findByCodeInAndEnabledTrue(anyCollection()))
+            .thenReturn(intervals("5m"));
+        when(marketSymbolRepository.findByListingId("binance-spot-btcusdt"))
+            .thenReturn(java.util.Optional.of(symbol));
+        when(candleRepository
+            .findByIdMarketSymbolIdAndIdIntervalAndIdOpenTimeLessThanEqualOrderByIdOpenTimeDesc(
+                eq(10L),
+                eq("5m"),
+                any(Instant.class),
+                any(Pageable.class)
+            ))
+            .thenReturn(List.of());
+
+        MarketCandleResponse result = service.latestCandles(
+            "binance-spot-btcusdt",
+            "5m",
+            200,
+            null
+        );
+
+        assertThat(result.candles()).isEmpty();
+    }
+
+    @Test
+    void latestCandlesShouldDeduplicateTimesAndNeverExceedLimit() {
+        MarketSymbol symbol = marketSymbol(MarketType.SPOT, "BTCUSDT");
+        ReflectionTestUtils.setField(symbol, "id", 10L);
+        when(intervalRepository.findByCodeInAndEnabledTrue(anyCollection()))
+            .thenReturn(intervals("5m"));
+        when(marketSymbolRepository.findByListingId("binance-spot-btcusdt"))
+            .thenReturn(java.util.Optional.of(symbol));
+        when(candleRepository
+            .findByIdMarketSymbolIdAndIdIntervalAndIdOpenTimeLessThanEqualOrderByIdOpenTimeDesc(
+                eq(10L),
+                eq("5m"),
+                any(Instant.class),
+                any(Pageable.class)
+            ))
+            .thenReturn(List.of(
+                candle(symbol, "5m", "2026-03-01T00:15:00Z", "104"),
+                candle(symbol, "5m", "2026-03-01T00:10:00Z", "103"),
+                candle(symbol, "5m", "2026-03-01T00:10:00Z", "999"),
+                candle(symbol, "5m", "2026-03-01T00:05:00Z", "102")
+            ));
+
+        MarketCandleResponse result = service.latestCandles(
+            "binance-spot-btcusdt",
+            "5m",
+            3,
+            null
+        );
+
+        assertThat(result.candles()).hasSize(3);
+        assertThat(result.candles()).extracting("time")
+            .containsExactly(
+                Instant.parse("2026-03-01T00:05:00Z").getEpochSecond(),
+                Instant.parse("2026-03-01T00:10:00Z").getEpochSecond(),
+                Instant.parse("2026-03-01T00:15:00Z").getEpochSecond()
+            );
+    }
+
+    @Test
+    void latestCandlesShouldRejectMissingOrOutOfRangeLimit() {
+        assertThatThrownBy(() -> service.latestCandles("binance-spot-btcusdt", "5m", null, null))
+            .isInstanceOf(MarketApiException.class)
+            .extracting("code")
+            .isEqualTo("MARKET_INVALID_REQUEST");
+        assertThatThrownBy(() -> service.latestCandles("binance-spot-btcusdt", "5m", 0, null))
+            .isInstanceOf(MarketApiException.class)
+            .extracting("code")
+            .isEqualTo("MARKET_INVALID_REQUEST");
+        assertThatThrownBy(() -> service.latestCandles("binance-spot-btcusdt", "5m", 5_001, null))
+            .isInstanceOf(MarketApiException.class)
+            .extracting("code")
+            .isEqualTo("MARKET_INVALID_REQUEST");
+    }
+
+    @Test
+    void latestCandlesShouldRejectUnsupportedTimeframeAndUnknownListing() {
+        when(intervalRepository.findByCodeInAndEnabledTrue(anyCollection()))
+            .thenReturn(intervals("1h"));
+
+        assertThatThrownBy(() -> service.latestCandles("binance-spot-btcusdt", "2h", 200, null))
+            .isInstanceOf(MarketApiException.class)
+            .extracting("code")
+            .isEqualTo("MARKET_TIMEFRAME_NOT_SUPPORTED");
+
+        when(marketSymbolRepository.findByListingId("missing-listing"))
+            .thenReturn(java.util.Optional.empty());
+        assertThatThrownBy(() -> service.latestCandles("missing-listing", "1h", 200, null))
+            .isInstanceOf(MarketApiException.class)
+            .extracting("code")
+            .isEqualTo("MARKET_SYMBOL_NOT_FOUND");
     }
 
     private List<KlineInterval> intervals(String... codes) {

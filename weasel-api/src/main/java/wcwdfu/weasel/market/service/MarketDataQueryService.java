@@ -1,13 +1,16 @@
 package wcwdfu.weasel.market.service;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
-import java.util.LinkedHashMap;
 import java.util.stream.Collectors;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +33,7 @@ import wcwdfu.weasel.market.symbol.infra.MarketSymbolRepository;
 public class MarketDataQueryService {
 
     private static final int MAX_CANDLE_COUNT = 5_000;
+    private static final int MIN_LATEST_CANDLE_LIMIT = 1;
     private static final List<String> TIMEFRAME_ORDER = List.of(
         "5m",
         "15m",
@@ -82,27 +86,10 @@ public class MarketDataQueryService {
         String normalizedListingId = requireText(listingId, "listingId");
         String normalizedTimeframe = requireText(timeframe, "timeframe");
         TimeRange timeRange = requireTimeRange(startTime, endTime);
-        Map<String, KlineInterval> supportedIntervals = supportedIntervalsByCode();
-
-        KlineInterval interval = supportedIntervals.get(normalizedTimeframe);
-        if (interval == null) {
-            throw new MarketApiException(
-                HttpStatus.BAD_REQUEST,
-                "MARKET_TIMEFRAME_NOT_SUPPORTED",
-                "Unsupported market timeframe.",
-                Map.of("timeframe", normalizedTimeframe)
-            );
-        }
+        KlineInterval interval = requireSupportedInterval(normalizedTimeframe);
         assertCandleRangeWithinLimit(timeRange, interval);
 
-        MarketSymbol marketSymbol = marketSymbolRepository
-            .findByListingId(normalizedListingId)
-            .orElseThrow(() -> new MarketApiException(
-                HttpStatus.NOT_FOUND,
-                "MARKET_SYMBOL_NOT_FOUND",
-                "Market listing was not found.",
-                Map.of("listingId", normalizedListingId)
-            ));
+        MarketSymbol marketSymbol = requireMarketSymbol(normalizedListingId);
 
         List<KlineCandle> candles = candleRepository
             .findByIdMarketSymbolIdAndIdIntervalAndIdOpenTimeBetweenOrderByIdOpenTimeAsc(
@@ -112,18 +99,49 @@ public class MarketDataQueryService {
                 timeRange.end()
             );
 
-        return new MarketCandleResponse(
-            MarketListings.listingId(marketSymbol),
-            marketSymbol.getAssetClass(),
-            marketSymbol.getExchangeCode(),
-            marketSymbol.getInstrumentType(),
-            legacyMarket(marketSymbol),
-            marketSymbol.getSymbol(),
-            marketSymbol.getDataProvider(),
+        return toCandleResponse(marketSymbol, normalizedTimeframe, candles);
+    }
+
+    public MarketCandleResponse latestCandles(
+        String listingId,
+        String timeframe,
+        Integer limit,
+        Long endTime
+    ) {
+        String normalizedListingId = requireText(listingId, "listingId");
+        String normalizedTimeframe = requireText(timeframe, "timeframe");
+        int normalizedLimit = requireLatestCandleLimit(limit);
+        Instant normalizedEndTime = endTime == null
+            ? Instant.now()
+            : Instant.ofEpochSecond(endTime);
+        requireSupportedInterval(normalizedTimeframe);
+        MarketSymbol marketSymbol = requireMarketSymbol(normalizedListingId);
+
+        List<KlineCandle> candles = new ArrayList<>(candleRepository
+            .findByIdMarketSymbolIdAndIdIntervalAndIdOpenTimeLessThanEqualOrderByIdOpenTimeDesc(
+                marketSymbol.getId(),
+                normalizedTimeframe,
+                normalizedEndTime,
+                PageRequest.of(0, normalizedLimit)
+            ));
+        Collections.reverse(candles);
+
+        List<KlineCandle> distinctCandles = new ArrayList<>(candles.stream()
+            .collect(Collectors.toMap(
+                candle -> candle.getId().getOpenTime(),
+                Function.identity(),
+                (first, ignored) -> first,
+                LinkedHashMap::new
+            ))
+            .values());
+
+        return toCandleResponse(
+            marketSymbol,
             normalizedTimeframe,
-            candles.stream()
-                .map(this::toCandle)
-                .toList()
+            distinctCandles.subList(
+                Math.max(0, distinctCandles.size() - normalizedLimit),
+                distinctCandles.size()
+            )
         );
     }
 
@@ -139,6 +157,29 @@ public class MarketDataQueryService {
         return intervalRepository.findByCodeInAndEnabledTrue(TIMEFRAME_ORDER)
             .stream()
             .collect(Collectors.toMap(KlineInterval::getCode, Function.identity()));
+    }
+
+    private KlineInterval requireSupportedInterval(String timeframe) {
+        KlineInterval interval = supportedIntervalsByCode().get(timeframe);
+        if (interval == null) {
+            throw new MarketApiException(
+                HttpStatus.BAD_REQUEST,
+                "MARKET_TIMEFRAME_NOT_SUPPORTED",
+                "Unsupported market timeframe.",
+                Map.of("timeframe", timeframe)
+            );
+        }
+        return interval;
+    }
+
+    private MarketSymbol requireMarketSymbol(String listingId) {
+        return marketSymbolRepository.findByListingId(listingId)
+            .orElseThrow(() -> new MarketApiException(
+                HttpStatus.NOT_FOUND,
+                "MARKET_SYMBOL_NOT_FOUND",
+                "Market listing was not found.",
+                Map.of("listingId", listingId)
+            ));
     }
 
     private void assertCandleRangeWithinLimit(TimeRange timeRange, KlineInterval interval) {
@@ -238,6 +279,26 @@ public class MarketDataQueryService {
         );
     }
 
+    private MarketCandleResponse toCandleResponse(
+        MarketSymbol marketSymbol,
+        String timeframe,
+        List<KlineCandle> candles
+    ) {
+        return new MarketCandleResponse(
+            MarketListings.listingId(marketSymbol),
+            marketSymbol.getAssetClass(),
+            marketSymbol.getExchangeCode(),
+            marketSymbol.getInstrumentType(),
+            legacyMarket(marketSymbol),
+            marketSymbol.getSymbol(),
+            marketSymbol.getDataProvider(),
+            timeframe,
+            candles.stream()
+                .map(this::toCandle)
+                .toList()
+        );
+    }
+
     private String requireText(String value, String name) {
         if (value == null || value.isBlank()) {
             throw new MarketApiException(
@@ -248,6 +309,23 @@ public class MarketDataQueryService {
             );
         }
         return value.trim();
+    }
+
+    private int requireLatestCandleLimit(Integer limit) {
+        if (limit == null || limit < MIN_LATEST_CANDLE_LIMIT || limit > MAX_CANDLE_COUNT) {
+            throw new MarketApiException(
+                HttpStatus.BAD_REQUEST,
+                "MARKET_INVALID_REQUEST",
+                "limit must be between 1 and 5000.",
+                Map.of(
+                    "parameter", "limit",
+                    "limit", limit == null ? "null" : limit,
+                    "min", MIN_LATEST_CANDLE_LIMIT,
+                    "max", MAX_CANDLE_COUNT
+                )
+            );
+        }
+        return limit;
     }
 
     private TimeRange requireTimeRange(Long startTime, Long endTime) {
