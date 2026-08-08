@@ -32,4 +32,14 @@ public class MarketController {
     ) {
         return marketDataQueryService.candles(listingId, timeframe, startTime, endTime);
     }
+
+    @GetMapping("/candles/latest")
+    public MarketCandleResponse latestCandles(
+        @RequestParam(required = false) String listingId,
+        @RequestParam(required = false) String timeframe,
+        @RequestParam(required = false) Integer limit,
+        @RequestParam(required = false) Long endTime
+    ) {
+        return marketDataQueryService.latestCandles(listingId, timeframe, limit, endTime);
+    }
 }

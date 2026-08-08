@@ -140,7 +140,7 @@ krx-kospi-005930
 GET /api/v1/market/candles?listingId={listingId}&timeframe={timeframe}&startTime={startTime}&endTime={endTime}
 ```
 
-Candle queries are time-range based, not latest-N based.
+This API reads an exact time range, such as a range supplied by a search result. Its meaning is separate from the latest-N query used for initial chart loading.
 
 ### Query Parameters
 
@@ -191,6 +191,40 @@ GET /api/v1/market/candles?listingId=binance-spot-btcusdt&timeframe=1h&startTime
 
 `time` is UTC epoch seconds, not a JavaScript millisecond timestamp.
 
+## API 3. Latest Candle Query
+
+```text
+GET /api/v1/market/candles/latest?listingId={listingId}&timeframe={timeframe}&limit={limit}&endTime={endTime}
+```
+
+This API returns up to `limit` of the most recent candles that actually exist at or before `endTime`. A gap near `endTime` does not cause an empty response when older data exists.
+
+### Query Parameters
+
+| Name | Required | Description |
+| --- | --- | --- |
+| `listingId` | Yes | `symbols[].id` from catalog |
+| `timeframe` | Yes | One value from `supportedTimeframes` |
+| `limit` | Yes | Maximum candle count, from 1 through 5,000 |
+| `endTime` | No | UTC epoch seconds; server current time when omitted |
+
+### Query Rules
+
+- Candles must match `listingId`, `timeframe`, and `open_time <= endTime`.
+- The database query uses descending time order and `limit`; the API response is ascending by time.
+- A single bounded query uses the `(market_symbol_id, interval_code, open_time)` composite primary key/index instead of making repeated monthly range calls.
+- Duplicate times are removed and the response never exceeds `limit`.
+- `candles: []` is returned only when no stored history exists. If fewer than `limit` candles exist, all available candles are returned.
+
+### Request Examples
+
+```text
+GET /api/v1/market/candles/latest?listingId=binance-spot-btcusdt&timeframe=5m&limit=200
+GET /api/v1/market/candles/latest?listingId=binance-spot-btcusdt&timeframe=5m&endTime=1786114800&limit=200
+```
+
+The response shape is the same as API 2. Initial chart loading uses this API, while search-result `startTime~endTime` queries continue to use API 2.
+
 ## Error Response
 
 Market API errors use this shape:
@@ -218,6 +252,7 @@ MARKET_CANDLE_RANGE_TOO_LARGE
 - Catalog is multi-asset capable, while the currently implemented ingestion job still supplies Binance data only.
 - Catalog does not yet filter by whether candles actually exist for each symbol/timeframe.
 - Candle range queries reject ranges estimated to exceed 5,000 candles.
+- Latest candle query `limit` is bounded from 1 through 5,000. Bulk history traversal should use a separately designed cursor-based endpoint instead of increasing this limit.
 - Similarity-search result overlay APIs still need separate design.
 
 ## Verification

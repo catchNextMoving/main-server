@@ -140,7 +140,7 @@ krx-kospi-005930
 GET /api/v1/market/candles?listingId={listingId}&timeframe={timeframe}&startTime={startTime}&endTime={endTime}
 ```
 
-캔들 조회는 최신 N개 방식이 아니라 시간 구간 방식이다.
+이 API는 검색 결과 등에서 지정한 정확한 시간 구간을 조회한다. 일반 차트의 최초 진입에서 사용하는 최신 N개 조회와 의미가 다르다.
 
 ### Query Parameter
 
@@ -191,6 +191,40 @@ GET /api/v1/market/candles?listingId=binance-spot-btcusdt&timeframe=1h&startTime
 
 `time`은 JavaScript millisecond timestamp가 아니라 UTC epoch seconds다.
 
+## API 3. 최신 캔들 조회
+
+```text
+GET /api/v1/market/candles/latest?listingId={listingId}&timeframe={timeframe}&limit={limit}&endTime={endTime}
+```
+
+일반 차트 최초 진입 시 `endTime` 이하에 실제로 존재하는 가장 최신 캔들을 최대 `limit`개 조회한다. 최근 구간이 비어 있어도 과거 데이터가 존재하면 빈 배열을 반환하지 않는다.
+
+### Query Parameter
+
+| 이름 | 필수 | 설명 |
+| --- | --- | --- |
+| `listingId` | O | catalog의 `symbols[].id` |
+| `timeframe` | O | catalog의 `supportedTimeframes` 중 하나 |
+| `limit` | O | 반환할 최대 캔들 수, 1~5,000 |
+| `endTime` | X | UTC epoch seconds, 생략하면 서버 현재 시각 |
+
+### 조회 규칙
+
+- `listingId`, `timeframe`, `open_time <= endTime` 조건을 만족하는 최신 캔들을 조회한다.
+- DB에서는 시간 내림차순과 `limit`을 적용하고, 응답은 시간 오름차순으로 반환한다.
+- `(market_symbol_id, interval_code, open_time)` 복합 기본키/인덱스를 이용한 단일 제한 쿼리이므로 월별 구간을 반복 호출하지 않는다.
+- 동일 시간은 중복 제거하고 최대 `limit`개만 반환한다.
+- 전체 저장 이력이 없을 때만 `candles: []`를 반환하며, 이력이 `limit`보다 적으면 존재하는 만큼 반환한다.
+
+### 요청 예시
+
+```text
+GET /api/v1/market/candles/latest?listingId=binance-spot-btcusdt&timeframe=5m&limit=200
+GET /api/v1/market/candles/latest?listingId=binance-spot-btcusdt&timeframe=5m&endTime=1786114800&limit=200
+```
+
+응답 구조는 API 2의 캔들 구간 조회와 같다. 일반 차트 최초 진입은 이 API를 사용하고, 검색 결과의 `startTime~endTime` 조회는 API 2를 계속 사용한다.
+
 ## 에러 응답
 
 Market API는 아래 형태의 에러 응답을 반환한다.
@@ -218,6 +252,7 @@ MARKET_CANDLE_RANGE_TOO_LARGE
 - Catalog 구조는 다중 자산을 지원하지만 현재 구현된 적재 job은 Binance 데이터만 공급한다.
 - Catalog는 해당 symbol/timeframe에 실제 candle이 있는지까지는 아직 필터링하지 않는다.
 - Candle range query는 추정 candle 수가 5,000개를 초과하면 거부한다.
+- 최신 캔들 조회의 `limit`은 1~5,000으로 제한한다. 대량 히스토리 순회가 필요하면 최신 조회의 `limit`을 키우지 않고 별도 커서 기반 페이지 조회를 설계한다.
 - 유사도 검색 결과 구간을 차트에 overlay하는 API는 아직 별도 설계가 필요하다.
 
 ## 검증
