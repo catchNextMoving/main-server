@@ -35,14 +35,14 @@ class ChartWindowFeatureCalculatorTest {
     void calculateShouldCreateExtendedWindowEmbeddingDimension() {
         ChartWindowFeatureRow row = calculator.calculate(
             new ChartWindowFeatureSymbol(1L, "BINANCE", "SPOT", "BTCUSDT"),
-            "1h",
-            144,
+            "1d",
+            240,
             "chart-window-v1",
-            candles(144)
+            candles(240)
         );
 
         assertThat(row.embeddingLiteral().substring(1, row.embeddingLiteral().length() - 1).split(","))
-            .hasSize(576);
+            .hasSize(960);
     }
 
     @Test

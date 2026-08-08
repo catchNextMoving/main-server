@@ -55,6 +55,16 @@ ASSISTANT INPUT_PATTERN_READY/SUCCEEDED/FAILED 업데이트
 - chart_window_feature_fixed_96.embedding vector(384)
 - chart_window_feature_fixed_120.embedding vector(480)
 - chart_window_feature_fixed_144.embedding vector(576)
+- chart_window_feature_fixed_168.embedding vector(672)
+- chart_window_feature_fixed_192.embedding vector(768)
+- chart_window_feature_fixed_216.embedding vector(864)
+- chart_window_feature_fixed_240.embedding vector(960)
+
+fixed-window routing 정책:
+- `5m`, `15m`, `30m`: Binance BTCUSDT/ETHUSDT의 SPOT, USD_M_FUTURES만, window size 144 이하
+- `1h`, `4h`: window size 144 이하
+- `1d`, `3d`, `1w`: window size 12/24/48/72/96/120/144/168/192/216/240
+- 검색엔진은 interval/window size와 일치하는 고정 차원 table만 조회한다.
 - interval_code list partition: 1h, 4h, 1d, 3d, 1w
 - partition별 HNSW index
 - metadata filter용 요약 컬럼

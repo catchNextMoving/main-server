@@ -17,8 +17,8 @@ class ChartWindowFeatureGenerationRequestTest {
                 .withProperty("end-month", "2024-02")
         );
 
-        assertThat(request.intervals()).containsExactly("1h", "4h", "1d", "3d", "1w");
-        assertThat(request.windowSizes()).containsExactly(12, 24, 48, 72, 96, 120, 144);
+        assertThat(request.intervals()).containsExactly("5m", "15m", "30m", "1h", "4h", "1d", "3d", "1w");
+        assertThat(request.windowSizes()).containsExactly(12, 24, 48, 72, 96, 120, 144, 168, 192, 216, 240);
         assertThat(request.workerCount()).isBetween(1, 4);
         assertThat(request.featureVersion()).isEqualTo("chart-window-v1");
         assertThat(request.startTime()).isEqualTo(Instant.parse("2024-01-01T00:00:00Z"));
@@ -68,6 +68,31 @@ class ChartWindowFeatureGenerationRequestTest {
         assertThatThrownBy(() -> ChartWindowFeatureGenerationRequest.from(environment))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("Unsupported window-size");
+    }
+
+    @Test
+    void fromShouldRejectExtendedWindowForIntradayInterval() {
+        MockEnvironment environment = new MockEnvironment()
+            .withProperty("target-month", "2024-01")
+            .withProperty("interval", "1h")
+            .withProperty("window-size", "168");
+
+        assertThatThrownBy(() -> ChartWindowFeatureGenerationRequest.from(environment))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("No supported interval/window-size combination");
+    }
+
+    @Test
+    void fromShouldAllowMixedIntervalsWhenAtLeastOneCombinationIsSupported() {
+        ChartWindowFeatureGenerationRequest request = ChartWindowFeatureGenerationRequest.from(
+            new MockEnvironment()
+                .withProperty("target-month", "2024-01")
+                .withProperty("intervals", "5m,1d")
+                .withProperty("window-size", "168")
+        );
+
+        assertThat(request.intervals()).containsExactly("5m", "1d");
+        assertThat(request.windowSizes()).containsExactly(168);
     }
 
     @Test

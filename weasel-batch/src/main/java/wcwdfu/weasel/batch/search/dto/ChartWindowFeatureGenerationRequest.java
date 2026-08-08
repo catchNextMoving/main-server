@@ -7,6 +7,7 @@ import java.time.YearMonth;
 import java.util.List;
 import org.springframework.core.env.Environment;
 import wcwdfu.weasel.batch.binance.job.BinanceJobProperties;
+import wcwdfu.weasel.batch.search.feature.ChartWindowFeaturePolicy;
 import wcwdfu.weasel.market.symbol.domain.MarketType;
 
 public record ChartWindowFeatureGenerationRequest(
@@ -21,8 +22,6 @@ public record ChartWindowFeatureGenerationRequest(
     Instant endTime
 ) {
 
-    private static final List<String> DEFAULT_INTERVALS = List.of("1h", "4h", "1d", "3d", "1w");
-    private static final List<Integer> DEFAULT_WINDOW_SIZES = List.of(12, 24, 48, 72, 96, 120, 144);
     private static final String DEFAULT_FEATURE_VERSION = "chart-window-v1";
 
     public static ChartWindowFeatureGenerationRequest from(Environment environment) {
@@ -32,7 +31,13 @@ public record ChartWindowFeatureGenerationRequest(
             BinanceJobProperties.getOptionalMarketTypes(environment),
             BinanceJobProperties.getOptionalSymbolFilter(environment),
             BinanceJobProperties.getOptionalCsv(environment, "quote-assets", "quote-asset", true),
-            BinanceJobProperties.getCsv(environment, "intervals", "interval", false, DEFAULT_INTERVALS),
+            BinanceJobProperties.getCsv(
+                environment,
+                "intervals",
+                "interval",
+                false,
+                ChartWindowFeaturePolicy.SUPPORTED_INTERVALS
+            ),
             windowSizes(environment),
             BinanceJobProperties.getInt(environment, "worker-count", defaultWorkerCount()),
             BinanceJobProperties.get(environment, "feature-version", DEFAULT_FEATURE_VERSION),
@@ -100,7 +105,7 @@ public record ChartWindowFeatureGenerationRequest(
                 "window-sizes",
                 "window-size",
                 false,
-                DEFAULT_WINDOW_SIZES.stream().map(String::valueOf).toList()
+                ChartWindowFeaturePolicy.SUPPORTED_WINDOW_SIZES.stream().map(String::valueOf).toList()
             ).stream()
             .map(Integer::parseInt)
             .toList();
@@ -108,14 +113,20 @@ public record ChartWindowFeatureGenerationRequest(
 
     private static void validate(ChartWindowFeatureGenerationRequest request) {
         for (int windowSize : request.windowSizes()) {
-            if (!DEFAULT_WINDOW_SIZES.contains(windowSize)) {
+            if (!ChartWindowFeaturePolicy.SUPPORTED_WINDOW_SIZES.contains(windowSize)) {
                 throw new IllegalArgumentException("Unsupported window-size: " + windowSize);
             }
         }
         for (String interval : request.intervals()) {
-            if (!DEFAULT_INTERVALS.contains(interval)) {
+            if (!ChartWindowFeaturePolicy.SUPPORTED_INTERVALS.contains(interval)) {
                 throw new IllegalArgumentException("Unsupported interval: " + interval);
             }
+        }
+        boolean hasSupportedCombination = request.intervals().stream()
+            .anyMatch(interval -> request.windowSizes().stream()
+                .anyMatch(windowSize -> ChartWindowFeaturePolicy.supports(interval, windowSize)));
+        if (!hasSupportedCombination) {
+            throw new IllegalArgumentException("No supported interval/window-size combination.");
         }
         if (request.featureVersion().isBlank()) {
             throw new IllegalArgumentException("feature-version must not be blank.");

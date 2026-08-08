@@ -195,11 +195,13 @@ BTCUSDT / SPOT,USD_M_FUTURES / 1h / window_size 12 / 2024-01
 기본 대상:
 
 ```text
-intervals: 1h,4h,1d,3d,1w
-window-sizes: 12,24,48,72,96,120,144
+intervals: 5m,15m,30m,1h,4h,1d,3d,1w
+window-sizes: 12,24,48,72,96,120,144,168,192,216,240
 feature-version: chart-window-v1
 worker-count: CPU 절반, 최대 4, 최소 1
 ```
+
+`5m`, `15m`, `30m` embedding은 `BTCUSDT`, `ETHUSDT`의 `SPOT`, `USD_M_FUTURES`만 생성하며 window size는 144 이하로 제한한다. `168`, `192`, `216`, `240`은 `1d`, `3d`, `1w`에서만 생성한다. 인접 open time이 interval duration과 다른 누락 candle window는 저장하지 않는다.
 
 stride는 window size 12에서 4, 24에서 8을 사용하고, 48 이상에서는 모두 12를 사용한다.
 

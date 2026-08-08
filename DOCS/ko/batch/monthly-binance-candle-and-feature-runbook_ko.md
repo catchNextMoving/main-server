@@ -198,12 +198,14 @@ V12의 chart_window_feature_multi_scale 저장 스키마는 별도로 존재하�
 기본 대상:
 
 ```text
-intervals: 1h,4h,1d,3d,1w
-window-sizes: 12,24,48,72,96,120,144
+intervals: 5m,15m,30m,1h,4h,1d,3d,1w
+window-sizes: 12,24,48,72,96,120,144,168,192,216,240
 feature-version: chart-window-v1
 ```
 
 stride는 window size 12에서 4, 24에서 8, 48 이상에서 12다.
+
+`5m`, `15m`, `30m`은 `BTCUSDT`, `ETHUSDT`의 `SPOT`, `USD_M_FUTURES`만 생성하고 window size는 144 이하로 제한한다. `168`, `192`, `216`, `240`은 `1d`, `3d`, `1w`에서만 생성한다. 단기봉은 먼저 BTCUSDT/ETHUSDT 5m 원본 적재와 15m/30m 집계가 완료되어 있어야 한다.
 
 증분 생성 보정:
 

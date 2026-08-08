@@ -200,26 +200,152 @@ class ChartWindowFeatureGenerationServiceTest {
         assertThat(writer.rows()).filteredOn(row -> row.windowSize() == 144).hasSize(4);
     }
 
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void generateShouldLimitShortIntervalsToBtcAndEthSpotAndUsdMFutures() {
+        NamedParameterJdbcTemplate jdbcTemplate = mock(NamedParameterJdbcTemplate.class);
+        when(jdbcTemplate.query(anyString(), any(Map.class), any(RowMapper.class)))
+            .thenAnswer(invocation -> {
+                String sql = invocation.getArgument(0, String.class);
+                if (sql.contains("from market_symbol")) {
+                    return List.of(
+                        new ChartWindowFeatureSymbol(1L, "BINANCE", "SPOT", "BTCUSDT"),
+                        new ChartWindowFeatureSymbol(2L, "BINANCE", "USD_M_FUTURES", "ETHUSDT"),
+                        new ChartWindowFeatureSymbol(3L, "BINANCE", "SPOT", "BNBUSDT"),
+                        new ChartWindowFeatureSymbol(4L, "BINANCE", "COIN_M_FUTURES", "BTCUSDT")
+                    );
+                }
+                if (sql.contains("limit 1")) {
+                    return List.of(Instant.parse("2024-01-01T00:00:00Z"));
+                }
+                return candles(Instant.parse("2024-01-01T00:00:00Z"), 12, 300L);
+            });
+
+        CapturingWriter writer = new CapturingWriter();
+        ChartWindowFeatureGenerationService service = new ChartWindowFeatureGenerationService(
+            jdbcTemplate,
+            new ChartWindowFeatureCalculator(),
+            writer
+        );
+
+        ChartWindowFeatureGenerationResult result = service.generate(new ChartWindowFeatureGenerationRequest(
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of("5m"),
+            List.of(12),
+            1,
+            "chart-window-v1",
+            Instant.parse("2024-01-01T00:00:00Z"),
+            Instant.parse("2024-02-01T00:00:00Z")
+        ));
+
+        assertThat(result.selectedSymbolCount()).isEqualTo(2);
+        assertThat(writer.rows()).extracting(ChartWindowFeatureRow::symbol)
+            .containsExactlyInAnyOrder("BTCUSDT", "ETHUSDT");
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void generateShouldRejectWindowContainingMissingCryptoCandle() {
+        NamedParameterJdbcTemplate jdbcTemplate = mock(NamedParameterJdbcTemplate.class);
+        when(jdbcTemplate.query(anyString(), any(Map.class), any(RowMapper.class)))
+            .thenAnswer(invocation -> {
+                String sql = invocation.getArgument(0, String.class);
+                if (sql.contains("from market_symbol")) {
+                    return List.of(new ChartWindowFeatureSymbol(1L, "BINANCE", "SPOT", "BTCUSDT"));
+                }
+                if (sql.contains("limit 1")) {
+                    return List.of(Instant.parse("2024-01-01T00:00:00Z"));
+                }
+                List<ChartWindowFeatureCandle> candles = new java.util.ArrayList<>(
+                    candles(Instant.parse("2024-01-01T00:00:00Z"), 12, 300L)
+                );
+                candles.remove(6);
+                candles.add(candle(Instant.parse("2024-01-01T01:00:00Z"), 300L, 12));
+                return candles;
+            });
+
+        CapturingWriter writer = new CapturingWriter();
+        ChartWindowFeatureGenerationService service = new ChartWindowFeatureGenerationService(
+            jdbcTemplate,
+            new ChartWindowFeatureCalculator(),
+            writer
+        );
+
+        ChartWindowFeatureGenerationResult result = service.generate(new ChartWindowFeatureGenerationRequest(
+            List.of(), List.of(), List.of(), List.of("5m"), List.of(12), 1, "chart-window-v1",
+            Instant.parse("2024-01-01T00:00:00Z"),
+            Instant.parse("2024-02-01T00:00:00Z")
+        ));
+
+        assertThat(result.generatedWindowCount()).isZero();
+        assertThat(writer.rows()).isEmpty();
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void generateShouldSkipMisalignedCandleWithoutFailingTheJob() {
+        NamedParameterJdbcTemplate jdbcTemplate = mock(NamedParameterJdbcTemplate.class);
+        when(jdbcTemplate.query(anyString(), any(Map.class), any(RowMapper.class)))
+            .thenAnswer(invocation -> {
+                String sql = invocation.getArgument(0, String.class);
+                if (sql.contains("from market_symbol")) {
+                    return List.of(new ChartWindowFeatureSymbol(1L, "BINANCE", "SPOT", "BTCUSDT"));
+                }
+                if (sql.contains("limit 1")) {
+                    return List.of(Instant.parse("2024-01-01T00:00:00Z"));
+                }
+                List<ChartWindowFeatureCandle> candles = new java.util.ArrayList<>(
+                    candles(Instant.parse("2024-01-01T00:00:00Z"), 24, 300L)
+                );
+                candles.set(0, candle(Instant.parse("2024-01-01T00:00:01Z"), 300L, 0));
+                return candles;
+            });
+
+        CapturingWriter writer = new CapturingWriter();
+        ChartWindowFeatureGenerationService service = new ChartWindowFeatureGenerationService(
+            jdbcTemplate,
+            new ChartWindowFeatureCalculator(),
+            writer
+        );
+
+        ChartWindowFeatureGenerationResult result = service.generate(new ChartWindowFeatureGenerationRequest(
+            List.of(), List.of(), List.of(), List.of("5m"), List.of(12), 1, "chart-window-v1",
+            Instant.parse("2024-01-01T00:00:00Z"),
+            Instant.parse("2024-02-01T00:00:00Z")
+        ));
+
+        assertThat(result.generatedWindowCount()).isPositive();
+        assertThat(writer.rows()).allMatch(row -> !row.windowStartTime().equals(Instant.parse("2024-01-01T00:00:01Z")));
+    }
+
     private static List<ChartWindowFeatureCandle> candles(int count) {
         return candles(Instant.parse("2024-01-01T00:00:00Z"), count);
     }
 
     private static List<ChartWindowFeatureCandle> candles(Instant start, int count) {
+        return candles(start, count, 3600L);
+    }
+
+    private static List<ChartWindowFeatureCandle> candles(Instant start, int count, long intervalSeconds) {
         return java.util.stream.IntStream.range(0, count)
-            .mapToObj(index -> {
-                BigDecimal open = BigDecimal.valueOf(100 + index);
-                BigDecimal close = BigDecimal.valueOf(101 + index);
-                return new ChartWindowFeatureCandle(
-                    start.plusSeconds(index * 3600L),
-                    start.plusSeconds((index + 1) * 3600L - 1),
-                    open,
-                    close.add(BigDecimal.ONE),
-                    open.subtract(BigDecimal.ONE),
-                    close,
-                    BigDecimal.valueOf(1000 + index)
-                );
-            })
+            .mapToObj(index -> candle(start.plusSeconds(index * intervalSeconds), intervalSeconds, index))
             .toList();
+    }
+
+    private static ChartWindowFeatureCandle candle(Instant openTime, long intervalSeconds, int index) {
+        BigDecimal open = BigDecimal.valueOf(100 + index);
+        BigDecimal close = BigDecimal.valueOf(101 + index);
+        return new ChartWindowFeatureCandle(
+            openTime,
+            openTime.plusSeconds(intervalSeconds - 1),
+            open,
+            close.add(BigDecimal.ONE),
+            open.subtract(BigDecimal.ONE),
+            close,
+            BigDecimal.valueOf(1000 + index)
+        );
     }
 
     private static final class CapturingWriter extends ChartWindowFeatureWriter {

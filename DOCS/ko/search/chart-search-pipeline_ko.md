@@ -52,6 +52,9 @@ weasel-core / DB
 MVP에서 검색엔진 서버 문서 기준으로 우선 지원하는 interval:
 
 ```text
+5m
+15m
+30m
 1h
 4h
 1d
@@ -69,7 +72,13 @@ MVP에서 우선 지원하는 window_size:
 96
 120
 144
+168
+192
+216
+240
 ```
+
+`5m`, `15m`, `30m`은 Binance `BTCUSDT`, `ETHUSDT`의 `SPOT`, `USD_M_FUTURES`만 지원하고 window size는 144 이하로 제한한다. window size `168`, `192`, `216`, `240`은 `1d`, `3d`, `1w`에서만 지원한다.
 
 window_size별 stride:
 
@@ -81,6 +90,10 @@ window_size 72 -> stride 12
 window_size 96 -> stride 12
 window_size 120 -> stride 12
 window_size 144 -> stride 12
+window_size 168 -> stride 12
+window_size 192 -> stride 12
+window_size 216 -> stride 12
+window_size 240 -> stride 12
 ```
 
 기존 문서의 `80봉` 기준은 최신 검색엔진 서버 문서와 다르므로 더 이상 기준으로 삼지 않는다.
@@ -157,6 +170,10 @@ window_size 72 -> 288 dimensions
 window_size 96 -> 384 dimensions
 window_size 120 -> 480 dimensions
 window_size 144 -> 576 dimensions
+window_size 168 -> 672 dimensions
+window_size 192 -> 768 dimensions
+window_size 216 -> 864 dimensions
+window_size 240 -> 960 dimensions
 ```
 
 ## Feature 저장 스키마 방향
@@ -189,9 +206,15 @@ chart_window_feature_fixed_120  # parent table, vector(480)
 
 chart_window_feature_fixed_144  # parent table, vector(576)
   -> interval partitions
+
+chart_window_feature_fixed_168  # parent table, vector(672)
+chart_window_feature_fixed_192  # parent table, vector(768)
+chart_window_feature_fixed_216  # parent table, vector(864)
+chart_window_feature_fixed_240  # parent table, vector(960)
+  -> 1d, 3d, 1w interval partitions only
 ```
 
-각 interval partition마다 별도 HNSW index를 둔다.
+각 interval partition마다 별도 HNSW index를 둔다. 144 이하 table의 `5m`, `15m`, `30m` partition에는 BTCUSDT/ETHUSDT 현물·USD-M 무기한 선물만 저장하도록 DB constraint를 둔다.
 
 `multi_scale` 저장 구조:
 
@@ -305,8 +328,8 @@ weasel-batch에 feature generation job이 필요하다.
 ```text
 market_type
 symbol 또는 symbol 범위
-interval: 1h, 4h, 1d, 3d, 1w
-window_size: 12, 24, 48, 72, 96, 120, 144
+interval: 5m, 15m, 30m, 1h, 4h, 1d, 3d, 1w
+window_size: 12, 24, 48, 72, 96, 120, 144, 168, 192, 216, 240
 feature_version
 worker_count
 start_time / end_time
@@ -322,6 +345,10 @@ start_time / end_time
 5. metadata summary 계산
 6. chart_window_feature_fixed_* partition에 upsert
 ```
+
+Binance candle은 24시간 연속 시계열로 취급한다. 인접 candle open time이 interval duration과 다르면 누락 구간이 포함된 window로 보고 embedding을 생성하지 않는다.
+
+주식 일봉 feature generation은 주식 데이터 수집기가 추가될 때 별도로 구현한다. 주말과 거래소 휴장일 때문에 달력 시간에서 `interval × (window size - 1)`을 빼는 방식은 사용할 수 없다. 대상 기간 직전의 `window size - 1`개 거래 세션을 행 개수로 조회하고, 거래소 캘린더로 비정상 누락만 판별하며, stride도 거래 세션 순번 기준으로 정렬해야 한다.
 
 feature generation은 멱등적으로 동작해야 한다. 같은 `market_symbol_id + interval + window_start_time + window_size + feature_version`을 다시 생성하면 기존 feature를 갱신한다.
 
@@ -439,4 +466,5 @@ feature generation 운영 검증
 3. chart_window_feature_fixed_* batch generation 운영 검증
 4. chart_window_feature_multi_scale batch generation 운영 데이터 검증
 5. 48개 이상 query의 fixed-window + multi-scale hybrid 검색과 공통 reranking 구현
+6. 주식 데이터 수집기 도입 시 거래 세션 행 기반 일봉 feature generation 구현
 ```
