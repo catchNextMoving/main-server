@@ -120,12 +120,14 @@ frontend resultSet mapper
 ```text
 현재 chart_window_feature는 window_bars + shape_feature_json 기반 초안이다.
 검색엔진 서버 최신 문서 기준의 fixed_window pgvector embedding 저장 스키마는 V7 migration에서 추가했고, V8에서 `chart_window_feature_fixed_*` 이름으로 변경한다.
-fixed_window 기준은 window_size 12/24/48/72/96/120/144, 캔들당 feature 4개, vector(48/96/192/288/384/480/576), interval partition, HNSW index다.
+fixed_window 기준은 기본 window size 12/24/48/72/96/120/144와 일봉 이상 전용 168/192/216/240, 캔들당 feature 4개, window별 고정 차원, interval partition, HNSW index다. 5m/15m/30m은 BTCUSDT/ETHUSDT의 SPOT·USD_M_FUTURES에서만 144 이하로 생성하고, 168 이상은 1d/3d/1w에서만 생성한다. Binance 누락 candle window는 생성하지 않는다.
 신규 batch job `generate-chart-window-features`는 `chart_window_feature_fixed_*` table에 embedding과 metadata summary를 upsert한다.
 `searchProfile`은 생략 시 `fixed_window`가 기본값이며, 현재 메인서버는 `fixed_window`만 허용한다.
 V12는 `chart_window_feature_multi_scale`을 추가한다. raw window 48/72/96/120/144를 resolution 96, vector(384)로 저장하고 interval + raw window size의 25개 leaf partition마다 L2 HNSW index를 둔다. feature version은 `chart-multi-scale-v1`이다.
 별도 `generateMultiScaleChartWindowFeaturesJob`이 multi_scale embedding을 생성한다. 기본 raw window는 72/96/120/144이고 V12의 48 파티션은 호환용으로 남긴다. 72는 96포인트로 업샘플링하고, 96은 유지하며, 120/144는 주요 고저점·급반전·큰 몸통과 꼬리를 구조 앵커로 보존하면서 96포인트로 축소한다. metadata는 원본 raw window 기준이고 누락 캔들이 있는 구간은 생성하지 않는다.
 검색 정책은 감지 캔들 수 48 미만이면 fixed-window만, 48 이상이면 fixed-window + multi-scale 후보를 공통 reranking하는 hybrid 방식으로 확정했다. 현재 Spring의 `auto`/hybrid profile 계약과 검색엔진 routing은 아직 구현하지 않았다.
+
+주식 일봉 feature generation은 주식 수집기 도입 이후 구현한다. 달력 duration lookback이 아니라 직전 N개 거래 세션 행 조회, 거래 세션 순번 stride, 거래소 캘린더 기반 누락 판별이 필요하다.
 로컬 PostgreSQL 18.3에는 pgvector 0.8.3이 설치되어 있고, V7 migration과 작은 범위 feature generation 검증이 완료됐다.
 검증 범위: BTCUSDT, SPOT/USD_M_FUTURES, 1h, window_size 12, 2024-01, 368 rows.
 검색엔진 서버 응답 DTO는 최신 계약의 고정 필드를 typed record로 받는다. mock 결과 생성 경로는 제거했다.

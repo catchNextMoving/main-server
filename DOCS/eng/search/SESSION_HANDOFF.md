@@ -128,6 +128,8 @@ Spring sends the temporary analysis image referenced by `chart_search_request.an
 
 V12 adds `chart_window_feature_multi_scale` with raw sizes `48,72,96,120,144`, normalization resolution 96, `vector(384)`, and 25 L2 HNSW leaf indexes partitioned by interval and raw size. The separate `generateMultiScaleChartWindowFeaturesJob` now populates it with feature version `chart-multi-scale-v1`; its default raw sizes are `72,96,120,144`, while the V12 raw-size-48 partitions remain for compatibility. Reduction from 120/144 protects salient highs, lows, reversals, bodies, and wicks; metadata remains raw-window based and windows with missing candle intervals are rejected.
 
+Fixed-window coverage now includes `168,192,216,240` for `1d,3d,1w` only. Short `5m,15m,30m` embeddings are limited to Binance BTCUSDT/ETHUSDT spot and USD-M perpetual listings and window sizes through 144. Binance windows with missing candle intervals are rejected. Stock daily generation remains deferred until stock ingestion exists; it must use preceding trading-session rows and exchange-calendar validation instead of calendar-duration lookback.
+
 The settled retrieval policy uses fixed-window only below 48 detected candles and fixed-window plus multi-scale candidates at 48 or more candles. The latter path must deduplicate and apply a common reranker instead of comparing raw distances across embedding spaces. Spring's automatic/hybrid profile contract and search-engine routing are not implemented yet.
 
 Main locations:

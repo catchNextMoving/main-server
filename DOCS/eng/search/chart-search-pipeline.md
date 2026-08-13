@@ -126,7 +126,15 @@ chart_window_feature_fixed_72.embedding  vector(288)
 chart_window_feature_fixed_96.embedding  vector(384)
 chart_window_feature_fixed_120.embedding vector(480)
 chart_window_feature_fixed_144.embedding vector(576)
+chart_window_feature_fixed_168.embedding vector(672)
+chart_window_feature_fixed_192.embedding vector(768)
+chart_window_feature_fixed_216.embedding vector(864)
+chart_window_feature_fixed_240.embedding vector(960)
 ```
+
+Fixed-window interval coverage is policy-based. Window sizes through 144 support `1h,4h,1d,3d,1w`; `5m,15m,30m` are additionally supported only for Binance BTCUSDT and ETHUSDT spot and USD-M perpetual listings. Window sizes `168,192,216,240` support only `1d,3d,1w`. Each allowed interval has its own L2 HNSW leaf partition. Binance windows containing a missing interval are rejected.
+
+Stock daily feature generation is deferred until a stock data ingestor exists. It must fetch the preceding `window size - 1` trading sessions by row count, align strides by trading-session ordinal, and use an exchange calendar to distinguish expected closures from missing data; calendar-duration lookback is not valid for stock daily candles.
 
 The multi-scale storage target is `chart_window_feature_multi_scale`. It stores raw windows of `48,72,96,120,144` candles after normalization to `embedding_resolution = 96`, producing `vector(384)` from four features per normalized candle. The table is list-partitioned first by `interval_code` and then by `raw_window_size`; each of the 25 leaf partitions has its own L2 HNSW index. Its initial feature version is `chart-multi-scale-v1`, and it denormalizes `exchange`, `market_type`, and `symbol` alongside the same volatility and volume summary metadata used by fixed-window storage.
 

@@ -5,6 +5,8 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -98,51 +100,59 @@ public class ChartWindowFeatureGenerationService {
         long affectedRowCount = 0L;
         long skippedWindowCount = 0L;
         for (String interval : request.intervals()) {
+            if (!supports(symbol, interval, request.windowSizes())) {
+                continue;
+            }
             Instant anchorOpenTime = findFirstCandleOpenTime(symbol.id(), interval);
             if (anchorOpenTime == null) {
                 continue;
             }
-            List<ChartWindowFeatureCandle> candles = findCandles(symbol.id(), interval, readStartTime(interval, request), request.endTime());
-            for (int windowSize : request.windowSizes()) {
-                List<ChartWindowFeatureRow> rows = buildRows(
-                    symbol,
+            for (ChartWindowFeatureTargetRange targetRange : splitByUtcMonth(request.startTime(), request.endTime())) {
+                List<ChartWindowFeatureCandle> candles = findCandles(
+                    symbol.id(),
                     interval,
-                    windowSize,
-                    request.featureVersion(),
-                    candles,
-                    anchorOpenTime,
-                    request.startTime(),
-                    request.endTime()
+                    readStartTime(interval, request.windowSizes(), targetRange.startTime()),
+                    readEndTime(interval, request.windowSizes(), targetRange.endTime(), request.endTime())
                 );
-                if (rows.isEmpty()) {
-                    continue;
+                for (int windowSize : request.windowSizes()) {
+                    if (!ChartWindowFeaturePolicy.supports(interval, windowSize)) {
+                        continue;
+                    }
+                    List<ChartWindowFeatureRow> rows = buildRows(
+                        symbol,
+                        interval,
+                        windowSize,
+                        request.featureVersion(),
+                        candles,
+                        anchorOpenTime,
+                        targetRange.startTime(),
+                        targetRange.endTime(),
+                        targetRange.includeLeadingOverlap()
+                    );
+                    if (writer.containsExactly(
+                        windowSize,
+                        symbol.id(),
+                        interval,
+                        request.featureVersion(),
+                        targetRange,
+                        rows
+                    )) {
+                        skippedWindowCount += rows.size();
+                        continue;
+                    }
+                    generatedWindowCount += rows.size();
+                    affectedRowCount += writer.replaceAll(
+                        windowSize,
+                        symbol.id(),
+                        interval,
+                        request.featureVersion(),
+                        targetRange,
+                        rows
+                    );
                 }
-                if (isAlreadyComplete(symbol, interval, windowSize, request, rows.size())) {
-                    skippedWindowCount += rows.size();
-                    continue;
-                }
-                generatedWindowCount += rows.size();
-                affectedRowCount += writer.upsertAll(windowSize, rows);
             }
         }
         return new SymbolGenerationResult(generatedWindowCount, affectedRowCount, skippedWindowCount);
-    }
-
-    private boolean isAlreadyComplete(
-        ChartWindowFeatureSymbol symbol,
-        String interval,
-        int windowSize,
-        ChartWindowFeatureGenerationRequest request,
-        int expectedWindowCount
-    ) {
-        return writer.countExisting(
-            windowSize,
-            symbol.id(),
-            interval,
-            request.featureVersion(),
-            request.startTime(),
-            request.endTime()
-        ) >= expectedWindowCount;
     }
 
     private ExecutorService newExecutor(int workerCount) {
@@ -214,7 +224,15 @@ public class ChartWindowFeatureGenerationService {
               and (:symbolsEmpty = true or symbol in (:symbols))
               and (:quoteAssetsEmpty = true or quote_asset in (:quoteAssets))
             order by market_type, symbol
-            """, parameters, new SymbolRowMapper());
+            """, parameters, new SymbolRowMapper()).stream()
+            .filter(symbol -> request.intervals().stream()
+                .anyMatch(interval -> supports(symbol, interval, request.windowSizes())))
+            .toList();
+    }
+
+    private boolean supports(ChartWindowFeatureSymbol symbol, String interval, List<Integer> windowSizes) {
+        return ChartWindowFeaturePolicy.supportsSymbol(interval, symbol.marketType(), symbol.symbol())
+            && windowSizes.stream().anyMatch(windowSize -> ChartWindowFeaturePolicy.supports(interval, windowSize));
     }
 
     private List<String> nonEmpty(List<String> values) {
@@ -281,16 +299,22 @@ public class ChartWindowFeatureGenerationService {
         List<ChartWindowFeatureCandle> candles,
         Instant anchorOpenTime,
         Instant targetStartTime,
-        Instant targetEndTime
+        Instant targetEndTime,
+        boolean includeLeadingOverlap
     ) {
         if (candles.size() < windowSize) {
             return List.of();
         }
-        int stride = stride(windowSize);
+        int stride = ChartWindowFeaturePolicy.stride(windowSize);
         List<ChartWindowFeatureRow> rows = new ArrayList<>();
-        int start = firstStrideAlignedStartIndex(anchorOpenTime, candles.get(0).openTime(), interval, stride);
-        for (; start + windowSize <= candles.size(); start += stride) {
+        for (int start = 0; start + windowSize <= candles.size(); start++) {
+            if (!isStrideAligned(anchorOpenTime, candles.get(start).openTime(), interval, stride)) {
+                continue;
+            }
             List<ChartWindowFeatureCandle> windowCandles = candles.subList(start, start + windowSize);
+            if (!hasContinuousOpenTimes(windowCandles, interval)) {
+                continue;
+            }
             ChartWindowFeatureRow row = calculator.calculate(
                 symbol,
                 interval,
@@ -298,61 +322,102 @@ public class ChartWindowFeatureGenerationService {
                 featureVersion,
                 windowCandles
             );
-            if (overlapsTarget(row, targetStartTime, targetEndTime)) {
+            if (belongsToTarget(row, targetStartTime, targetEndTime, includeLeadingOverlap)) {
                 rows.add(row);
             }
         }
         return rows;
     }
 
-    private int stride(int windowSize) {
-        return switch (windowSize) {
-            case 12 -> 4;
-            case 24 -> 8;
-            case 48, 72, 96, 120, 144 -> 12;
-            default -> throw new IllegalArgumentException("Unsupported window size: " + windowSize);
-        };
+    private Instant readStartTime(String interval, List<Integer> windowSizes, Instant targetStartTime) {
+        int maxWindowSize = ChartWindowFeaturePolicy.maxWindowSize(interval, windowSizes);
+        return targetStartTime.minus(intervalDuration(interval).multipliedBy(maxWindowSize - 1L));
     }
 
-    private Instant readStartTime(String interval, ChartWindowFeatureGenerationRequest request) {
-        int maxWindowSize = request.windowSizes().stream()
-            .mapToInt(Integer::intValue)
-            .max()
-            .orElseThrow(() -> new IllegalArgumentException("window-sizes must not be empty."));
-        return request.startTime().minus(intervalDuration(interval).multipliedBy(maxWindowSize - 1L));
+    private Instant readEndTime(
+        String interval,
+        List<Integer> windowSizes,
+        Instant targetEndTime,
+        Instant requestEndTime
+    ) {
+        int maxWindowSize = ChartWindowFeaturePolicy.maxWindowSize(interval, windowSizes);
+        Instant expandedEndTime = targetEndTime.plus(
+            intervalDuration(interval).multipliedBy(maxWindowSize - 1L)
+        );
+        return expandedEndTime.isBefore(requestEndTime) ? expandedEndTime : requestEndTime;
     }
 
-    private int firstStrideAlignedStartIndex(Instant anchorOpenTime, Instant firstOpenTime, String interval, int stride) {
-        long firstOffset = intervalOffset(anchorOpenTime, firstOpenTime, interval);
-        long remainder = firstOffset % stride;
-        if (remainder == 0) {
-            return 0;
+    private boolean hasContinuousOpenTimes(List<ChartWindowFeatureCandle> candles, String interval) {
+        Duration expectedDuration = intervalDuration(interval);
+        for (int index = 1; index < candles.size(); index++) {
+            Duration actualDuration = Duration.between(
+                candles.get(index - 1).openTime(),
+                candles.get(index).openTime()
+            );
+            if (!expectedDuration.equals(actualDuration)) {
+                return false;
+            }
         }
-        return (int) (stride - remainder);
+        return true;
     }
 
-    private long intervalOffset(Instant anchorOpenTime, Instant windowStartTime, String interval) {
-        long secondsFromAnchor = Duration.between(anchorOpenTime, windowStartTime).getSeconds();
-        long intervalSeconds = intervalDuration(interval).getSeconds();
-        if (secondsFromAnchor < 0 || secondsFromAnchor % intervalSeconds != 0) {
-            throw new IllegalStateException("Candle open time is not aligned to interval duration.");
+    private boolean isStrideAligned(
+        Instant anchorOpenTime,
+        Instant windowStartTime,
+        String interval,
+        int stride
+    ) {
+        Duration offsetFromAnchor = Duration.between(anchorOpenTime, windowStartTime);
+        if (offsetFromAnchor.isNegative()) {
+            return false;
         }
-        return secondsFromAnchor / intervalSeconds;
+        long nanosFromAnchor = offsetFromAnchor.toNanos();
+        long intervalNanos = intervalDuration(interval).toNanos();
+        if (nanosFromAnchor % intervalNanos != 0) {
+            return false;
+        }
+        return (nanosFromAnchor / intervalNanos) % stride == 0;
     }
 
-    private boolean overlapsTarget(ChartWindowFeatureRow row, Instant targetStartTime, Instant targetEndTime) {
-        return row.windowEndTime().isAfter(targetStartTime) && row.windowStartTime().isBefore(targetEndTime);
+    private boolean belongsToTarget(
+        ChartWindowFeatureRow row,
+        Instant targetStartTime,
+        Instant targetEndTime,
+        boolean includeLeadingOverlap
+    ) {
+        if (includeLeadingOverlap) {
+            return row.windowEndTime().isAfter(targetStartTime) && row.windowStartTime().isBefore(targetEndTime);
+        }
+        return !row.windowStartTime().isBefore(targetStartTime) && row.windowStartTime().isBefore(targetEndTime);
+    }
+
+    private List<ChartWindowFeatureTargetRange> splitByUtcMonth(Instant startTime, Instant endTime) {
+        List<ChartWindowFeatureTargetRange> ranges = new ArrayList<>();
+        Instant rangeStart = startTime;
+        boolean includeLeadingOverlap = true;
+        while (rangeStart.isBefore(endTime)) {
+            ZonedDateTime utcStart = rangeStart.atZone(ZoneOffset.UTC);
+            Instant nextMonthStart = utcStart
+                .withDayOfMonth(1)
+                .toLocalDate()
+                .plusMonths(1)
+                .atStartOfDay()
+                .toInstant(ZoneOffset.UTC);
+            Instant rangeEnd = nextMonthStart.isBefore(endTime) ? nextMonthStart : endTime;
+            ranges.add(new ChartWindowFeatureTargetRange(
+                rangeStart,
+                rangeEnd,
+                endTime,
+                includeLeadingOverlap
+            ));
+            rangeStart = rangeEnd;
+            includeLeadingOverlap = false;
+        }
+        return ranges;
     }
 
     private Duration intervalDuration(String interval) {
-        return switch (interval) {
-            case "1h" -> Duration.ofHours(1);
-            case "4h" -> Duration.ofHours(4);
-            case "1d" -> Duration.ofDays(1);
-            case "3d" -> Duration.ofDays(3);
-            case "1w" -> Duration.ofDays(7);
-            default -> throw new IllegalArgumentException("Unsupported interval: " + interval);
-        };
+        return ChartWindowFeaturePolicy.intervalDuration(interval);
     }
 
     private record SymbolGenerationResult(

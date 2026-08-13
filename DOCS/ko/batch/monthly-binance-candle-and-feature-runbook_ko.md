@@ -198,20 +198,30 @@ V12의 chart_window_feature_multi_scale 저장 스키마는 별도로 존재하�
 기본 대상:
 
 ```text
-intervals: 1h,4h,1d,3d,1w
+intervals: 5m,15m,30m,1h,4h,1d,3d,1w
 window-sizes: 12,24,48,72,96,120,144
 feature-version: chart-window-v1
 ```
 
 stride는 window size 12에서 4, 24에서 8, 48 이상에서 12다.
 
+`5m`, `15m`, `30m`은 `BTCUSDT`, `ETHUSDT`의 `SPOT`, `USD_M_FUTURES`만 생성하고 window size는 144 이하로 제한한다. 단기봉은 먼저 BTCUSDT/ETHUSDT 5m 원본 적재와 15m/30m 집계가 완료되어 있어야 한다.
+
+`168`, `192`, `216`, `240`은 기본 실행에 포함하지 않는다. `1d`, `3d`, `1w`에 대해 별도로 생성할 때만 다음처럼 명시한다.
+
+```powershell
+.\gradlew.bat :weasel-batch:bootRun --args="--job=generate-chart-window-features --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --target-month=$TARGET_MONTH --intervals=1d,3d,1w --window-sizes=168,192,216,240"
+```
+
 증분 생성 보정:
 
 ```text
 target-month로 지정한 월만 단순히 읽지 않는다.
-월 경계에서 누락이 생기지 않도록 내부적으로 필요한 lookback 구간까지 캔들을 읽는다.
+월 경계에서 누락이 생기지 않도록 내부적으로 앞뒤 계산 문맥에 필요한 캔들까지 읽는다.
 실제 upsert는 target month와 겹치는 window만 수행한다.
 window_start_time은 symbol/interval의 첫 캔들을 anchor로 한 stride grid에 맞는 값만 생성한다.
+여러 달을 한 번에 요청해도 내부에서는 UTC 월 단위로 캔들을 읽어 메모리 사용량을 제한한다.
+재실행 시 시작/종료 시각 목록이 정확히 같은 묶음만 건너뛰고, 다르면 해당 월 범위를 교체한다.
 ```
 
 멀티스레딩:
