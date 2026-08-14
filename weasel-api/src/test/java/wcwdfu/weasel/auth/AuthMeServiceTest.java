@@ -36,6 +36,7 @@ class AuthMeServiceTest {
         AuthMeResponse result = service.getMe("google-sub-123");
 
         assertThat(result.sub()).isEqualTo("google-sub-123");
+        assertThat(result.userId()).isEqualTo(1L);
         assertThat(result.email()).isEqualTo("user@example.com");
         assertThat(result.tokenBalance()).isEqualTo(7L);
         assertThat(result.identityVerified()).isTrue();

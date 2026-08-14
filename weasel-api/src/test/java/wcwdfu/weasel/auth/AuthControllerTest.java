@@ -35,11 +35,14 @@ class AuthControllerTest {
             .thenReturn(new AuthMeResponse(
                 "google",
                 "google-sub-123",
+                1L,
                 "user@example.com",
                 true,
                 "User",
                 "User",
                 "https://example.com/picture.png",
+                "user",
+                "active",
                 7L,
                 true
             ));
@@ -48,6 +51,7 @@ class AuthControllerTest {
 
         assertThat(result.provider()).isEqualTo("google");
         assertThat(result.sub()).isEqualTo("google-sub-123");
+        assertThat(result.userId()).isEqualTo(1L);
         assertThat(result.email()).isEqualTo("user@example.com");
         assertThat(result.emailVerified()).isTrue();
         assertThat(result.nickname()).isEqualTo("User");

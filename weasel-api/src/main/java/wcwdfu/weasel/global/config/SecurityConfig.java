@@ -14,6 +14,7 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import wcwdfu.weasel.auth.service.CustomOidcUserService;
 import wcwdfu.weasel.auth.service.CustomOAuth2UserService;
+import wcwdfu.weasel.community.api.CommunityAuthenticationEntryPoint;
 
 @Configuration
 public class SecurityConfig {
@@ -21,15 +22,18 @@ public class SecurityConfig {
     private final CustomOAuth2UserService customOAuth2UserService;
     private final CustomOidcUserService customOidcUserService;
     private final FrontendProperties frontendProperties;
+    private final CommunityAuthenticationEntryPoint communityAuthenticationEntryPoint;
 
     public SecurityConfig(
         CustomOAuth2UserService customOAuth2UserService,
         CustomOidcUserService customOidcUserService,
-        FrontendProperties frontendProperties
+        FrontendProperties frontendProperties,
+        CommunityAuthenticationEntryPoint communityAuthenticationEntryPoint
     ) {
         this.customOAuth2UserService = customOAuth2UserService;
         this.customOidcUserService = customOidcUserService;
         this.frontendProperties = frontendProperties;
+        this.communityAuthenticationEntryPoint = communityAuthenticationEntryPoint;
     }
 
     @Bean
@@ -42,10 +46,16 @@ public class SecurityConfig {
                 .requestMatchers("/", "/error").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/public/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/market/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/community/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/payments/portone/webhook").permitAll()
+                .requestMatchers("/api/v1/community/**").authenticated()
                 .requestMatchers("/api/v1/auth/**").authenticated()
                 .anyRequest().authenticated()
             )
+            .exceptionHandling(exceptions -> exceptions.defaultAuthenticationEntryPointFor(
+                communityAuthenticationEntryPoint,
+                request -> request.getRequestURI().startsWith("/api/v1/community/")
+            ))
             .oauth2Login(oauth2 -> oauth2
                 .defaultSuccessUrl(frontendProperties.baseUrl() + "/auth/callback", true)
                 .userInfoEndpoint(userInfo -> userInfo
