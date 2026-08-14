@@ -1,15 +1,19 @@
 package wcwdfu.weasel.auth.api.response;
 
+import java.util.Locale;
 import wcwdfu.weasel.user.account.domain.UserAccount;
 
 public record AuthMeResponse(
     String provider,
     String sub,
+    Long userId,
     String email,
     boolean emailVerified,
     String nickname,
     String name,
     String picture,
+    String role,
+    String status,
     long tokenBalance,
     boolean identityVerified
 ) {
@@ -18,11 +22,14 @@ public record AuthMeResponse(
         return new AuthMeResponse(
             "google",
             userAccount.getGoogleSub(),
+            userAccount.getId(),
             userAccount.getEmail(),
             userAccount.isEmailVerified(),
             userAccount.getNickname(),
             userAccount.getName(),
             userAccount.getPictureUrl(),
+            userAccount.getRole().name().toLowerCase(Locale.ROOT),
+            userAccount.getStatus().name().toLowerCase(Locale.ROOT),
             tokenBalance,
             identityVerified
         );

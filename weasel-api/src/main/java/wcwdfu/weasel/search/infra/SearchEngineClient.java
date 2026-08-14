@@ -1,7 +1,7 @@
 package wcwdfu.weasel.search.infra;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpEntity;
@@ -103,7 +103,7 @@ public class SearchEngineClient {
         headers.setContentDispositionFormData("request", null);
         try {
             return new HttpEntity<>(objectMapper.writeValueAsString(request), headers);
-        } catch (JsonProcessingException exception) {
+        } catch (JacksonException exception) {
             throw new IllegalStateException("Failed to serialize chart search engine request.", exception);
         }
     }
