@@ -44,6 +44,7 @@ class DailyKlineSourceCheckWriterTest {
             "scope",
             1,
             18,
+            3,
             2
         );
         ReflectionTestUtils.setField(run, "id", 1L);

@@ -10,5 +10,6 @@ public enum DailyMarketDataRunStatus {
     AGGREGATING,
     GENERATING_FEATURES,
     COMPLETED,
-    FAILED
+    FAILED,
+    RETRY_EXHAUSTED
 }

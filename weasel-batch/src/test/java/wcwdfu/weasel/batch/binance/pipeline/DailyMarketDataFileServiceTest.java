@@ -92,6 +92,7 @@ class DailyMarketDataFileServiceTest {
                 List.of("5m", "1h", "1d"),
                 12,
                 18,
+                3,
                 Duration.ofHours(1),
                 4
             ),

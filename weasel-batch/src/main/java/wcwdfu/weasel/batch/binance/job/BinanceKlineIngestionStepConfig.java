@@ -330,6 +330,8 @@ public class BinanceKlineIngestionStepConfig {
                     .putInt("staleRunCount", result.staleRunCount());
                 contribution.getStepExecution().getExecutionContext()
                     .putInt("failedRunCount", result.failedRunCount());
+                contribution.getStepExecution().getExecutionContext()
+                    .putInt("retryExhaustedRunCount", result.retryExhaustedRunCount());
                 return RepeatStatus.FINISHED;
             }, transactionManager)
             .build();

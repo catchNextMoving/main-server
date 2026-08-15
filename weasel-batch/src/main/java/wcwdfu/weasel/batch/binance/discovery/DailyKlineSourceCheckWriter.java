@@ -13,8 +13,8 @@ import wcwdfu.weasel.batch.binance.dto.DailyKlineSourceCheckResult;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataExpectedFile;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataExpectedFileStatus;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataRun;
-import wcwdfu.weasel.market.collection.domain.DailyMarketDataRunStatus;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataSymbolRun;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataSymbolRunSummary;
 import wcwdfu.weasel.market.collection.infra.DailyMarketDataExpectedFileRepository;
 import wcwdfu.weasel.market.collection.infra.DailyMarketDataRunRepository;
 import wcwdfu.weasel.market.collection.infra.DailyMarketDataSymbolRunRepository;
@@ -99,40 +99,7 @@ public class DailyKlineSourceCheckWriter {
         List<DailyMarketDataSymbolRun> symbolRuns,
         Instant summarizedAt
     ) {
-        int completedCount = count(symbolRuns, DailyMarketDataRunStatus.COMPLETED);
-        int staleCount = count(symbolRuns, DailyMarketDataRunStatus.STALE);
-        int failedCount = count(symbolRuns, DailyMarketDataRunStatus.FAILED);
-        int activeCount = (int) symbolRuns.stream()
-            .filter(symbolRun -> symbolRun.getStatus()
-                == DailyMarketDataRunStatus.READY
-                || symbolRun.getStatus()
-                == DailyMarketDataRunStatus.INGESTING
-                || symbolRun.getStatus()
-                == DailyMarketDataRunStatus.AGGREGATING
-                || symbolRun.getStatus()
-                == DailyMarketDataRunStatus.GENERATING_FEATURES)
-            .count();
-        run.summarizeSymbolRuns(
-            symbolRuns.size(),
-            completedCount,
-            staleCount,
-            failedCount,
-            activeCount,
-            symbolRuns.stream().mapToInt(DailyMarketDataSymbolRun::getImportedFileCount).sum(),
-            symbolRuns.stream().mapToInt(DailyMarketDataSymbolRun::getFailedFileCount).sum(),
-            symbolRuns.stream().mapToInt(DailyMarketDataSymbolRun::getAggregatedRowCount).sum(),
-            symbolRuns.stream().mapToLong(DailyMarketDataSymbolRun::getGeneratedFeatureCount).sum(),
-            symbolRuns.stream().mapToLong(DailyMarketDataSymbolRun::getAffectedFeatureCount).sum(),
-            symbolRuns.stream().mapToLong(DailyMarketDataSymbolRun::getSkippedFeatureCount).sum(),
-            summarizedAt
-        );
-    }
-
-    private int count(
-        List<DailyMarketDataSymbolRun> symbolRuns,
-        DailyMarketDataRunStatus status
-    ) {
-        return (int) symbolRuns.stream().filter(symbolRun -> symbolRun.getStatus() == status).count();
+        run.summarizeSymbolRuns(DailyMarketDataSymbolRunSummary.from(symbolRuns), summarizedAt);
     }
 
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)

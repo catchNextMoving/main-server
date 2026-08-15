@@ -35,6 +35,33 @@ class DailyMarketDataPipelineMigrationTest {
             .contains("idx_daily_market_data_symbol_run_status");
     }
 
+    @Test
+    void retryMigrationAddsTerminalPipelineFailureStateAndNewSourceThresholds() throws IOException {
+        String sql = migration("/db/migration/V21__add_daily_pipeline_retry_exhaustion.sql");
+
+        assertThat(sql)
+            .contains("'RETRY_EXHAUSTED'")
+            .contains("consecutive_pipeline_failure_count integer not null default 0")
+            .contains("retry_exhausted_at timestamptz")
+            .contains("between 0 and 3")
+            .contains("source_delay_warning_attempts = 3")
+            .contains("source_stale_attempts = 6")
+            .contains("where status in ('PREPARING', 'WAITING_SOURCE', 'SOURCE_NOT_READY')");
+    }
+
+    @Test
+    void hardeningMigrationPersistsRunPolicyAndAddsAdminLifecycleIndexes() throws IOException {
+        String sql = migration("/db/migration/V22__harden_daily_batch_admin_and_retry_policy.sql");
+
+        assertThat(sql)
+            .contains("pipeline_failure_limit integer not null default 3")
+            .contains("check (pipeline_failure_limit > 0)")
+            .contains("check (consecutive_pipeline_failure_count >= 0)")
+            .contains("idx_market_symbol_admin_lifecycle_scope")
+            .contains("idx_market_symbol_admin_lifecycle_current")
+            .contains("idx_market_symbol_status_history_admin_lifecycle");
+    }
+
     private String migration(String path) throws IOException {
         try (var input = getClass().getResourceAsStream(path)) {
             assertThat(input).isNotNull();

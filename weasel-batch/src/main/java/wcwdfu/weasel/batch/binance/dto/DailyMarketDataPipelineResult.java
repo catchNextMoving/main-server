@@ -9,6 +9,7 @@ public record DailyMarketDataPipelineResult(
     int completedSymbolCount,
     int staleSymbolCount,
     int failedSymbolCount,
+    int retryExhaustedSymbolCount,
     int pendingSymbolCount,
     int expectedFileCount,
     int importedFileCount,

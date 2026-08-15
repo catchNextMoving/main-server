@@ -24,31 +24,31 @@ class DailyMarketDataSymbolRunTest {
         DailyMarketDataSymbolRun missing = symbolRun(dailyRun, "ETHUSDT");
         Instant firstCheck = Instant.parse("2026-08-14T00:00:00Z");
 
-        ready.recordSourceCheck(3, 1, true, 6, 18, firstCheck, firstCheck.plus(Duration.ofHours(4)));
-        missing.recordSourceCheck(2, 1, true, 6, 18, firstCheck, firstCheck.plus(Duration.ofHours(4)));
+        ready.recordSourceCheck(3, 1, true, 3, 6, firstCheck, firstCheck.plus(Duration.ofHours(4)));
+        missing.recordSourceCheck(2, 1, true, 3, 6, firstCheck, firstCheck.plus(Duration.ofHours(4)));
 
         assertThat(ready.getStatus()).isEqualTo(DailyMarketDataRunStatus.READY);
         assertThat(missing.getStatus()).isEqualTo(DailyMarketDataRunStatus.WAITING_SOURCE);
 
-        for (int attempt = 2; attempt <= 18; attempt++) {
+        for (int attempt = 2; attempt <= 6; attempt++) {
             Instant checkedAt = firstCheck.plus(Duration.ofHours(4L * (attempt - 1)));
             missing.recordSourceCheck(
                 2,
                 attempt,
                 true,
+                3,
                 6,
-                18,
                 checkedAt,
                 checkedAt.plus(Duration.ofHours(4))
             );
-            if (attempt == 6) {
+            if (attempt == 3) {
                 assertThat(missing.getStatus()).isEqualTo(DailyMarketDataRunStatus.SOURCE_NOT_READY);
             }
         }
 
         assertThat(ready.getStatus()).isEqualTo(DailyMarketDataRunStatus.READY);
         assertThat(missing.getStatus()).isEqualTo(DailyMarketDataRunStatus.STALE);
-        assertThat(missing.getSourceCheckAttemptCount()).isEqualTo(18);
+        assertThat(missing.getSourceCheckAttemptCount()).isEqualTo(6);
         assertThat(missing.getNextSourceCheckAt()).isNull();
     }
 
@@ -85,12 +85,90 @@ class DailyMarketDataSymbolRunTest {
             .hasMessageContaining("must not be negative");
     }
 
+    @Test
+    void samePipelineStageShouldStopAfterThreeFailedPasses() {
+        DailyMarketDataSymbolRun symbolRun = symbolRun(dailyRun(), "BTCUSDT");
+        Instant startedAt = Instant.parse("2026-08-14T00:00:00Z");
+        symbolRun.recordSourceCheck(3, 1, true, 3, 6, startedAt, null);
+
+        for (int failureCount = 1; failureCount <= 3; failureCount++) {
+            String token = "pipeline-token-" + failureCount;
+            Instant attemptedAt = startedAt.plusSeconds(failureCount);
+            assertThat(symbolRun.claimPipeline(token, attemptedAt, attemptedAt.plus(Duration.ofHours(6))))
+                .isTrue();
+            symbolRun.failPipeline(token, "ingestion failed", attemptedAt);
+
+            assertThat(symbolRun.getConsecutivePipelineFailureCount()).isEqualTo(failureCount);
+            assertThat(symbolRun.getFailureStage()).isEqualTo("INGESTING");
+            assertThat(symbolRun.getStatus()).isEqualTo(
+                failureCount < 3
+                    ? DailyMarketDataRunStatus.FAILED
+                    : DailyMarketDataRunStatus.RETRY_EXHAUSTED
+            );
+        }
+
+        assertThat(symbolRun.getRetryExhaustedAt()).isNotNull();
+        assertThat(symbolRun.claimPipeline(
+            "fourth-token",
+            startedAt.plusSeconds(4),
+            startedAt.plus(Duration.ofHours(6))
+        )).isFalse();
+    }
+
+    @Test
+    void pipelineFailureLimitComesFromTheParentRunPolicy() {
+        DailyMarketDataSymbolRun symbolRun = symbolRun(dailyRun(2), "BTCUSDT");
+        Instant startedAt = Instant.parse("2026-08-14T00:00:00Z");
+        symbolRun.recordSourceCheck(3, 1, true, 3, 6, startedAt, null);
+
+        for (int failureCount = 1; failureCount <= 2; failureCount++) {
+            String token = "configured-token-" + failureCount;
+            Instant attemptedAt = startedAt.plusSeconds(failureCount);
+            symbolRun.claimPipeline(token, attemptedAt, attemptedAt.plus(Duration.ofHours(6)));
+            symbolRun.failPipeline(token, "ingestion failed", attemptedAt);
+        }
+
+        assertThat(symbolRun.getPipelineFailureLimit()).isEqualTo(2);
+        assertThat(symbolRun.getStatus()).isEqualTo(DailyMarketDataRunStatus.RETRY_EXHAUSTED);
+    }
+
+    @Test
+    void successfulStageShouldResetConsecutiveFailureCount() {
+        DailyMarketDataSymbolRun symbolRun = symbolRun(dailyRun(), "BTCUSDT");
+        Instant startedAt = Instant.parse("2026-08-14T00:00:00Z");
+        symbolRun.recordSourceCheck(3, 1, true, 3, 6, startedAt, null);
+        symbolRun.claimPipeline("first-token", startedAt, startedAt.plus(Duration.ofHours(6)));
+        symbolRun.failPipeline("first-token", "ingestion failed", startedAt.plusSeconds(1));
+
+        symbolRun.claimPipeline("second-token", startedAt.plusSeconds(2), startedAt.plus(Duration.ofHours(6)));
+        symbolRun.completeIngestion(
+            "second-token",
+            3,
+            0,
+            startedAt.plusSeconds(3),
+            startedAt.plus(Duration.ofHours(6))
+        );
+
+        assertThat(symbolRun.getConsecutivePipelineFailureCount()).isZero();
+        assertThat(symbolRun.getFailureStage()).isNull();
+
+        symbolRun.failPipeline("second-token", "aggregation failed", startedAt.plusSeconds(4));
+
+        assertThat(symbolRun.getConsecutivePipelineFailureCount()).isEqualTo(1);
+        assertThat(symbolRun.getFailureStage()).isEqualTo("AGGREGATING");
+    }
+
     private DailyMarketDataRun dailyRun() {
+        return dailyRun(3);
+    }
+
+    private DailyMarketDataRun dailyRun(int pipelineFailureLimit) {
         return new DailyMarketDataRun(
             LocalDate.parse("2026-08-13"),
             "scope",
             6,
             18,
+            pipelineFailureLimit,
             6
         );
     }

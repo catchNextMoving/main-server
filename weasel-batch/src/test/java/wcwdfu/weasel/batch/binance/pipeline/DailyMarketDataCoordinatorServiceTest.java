@@ -36,6 +36,7 @@ class DailyMarketDataCoordinatorServiceTest {
                 0,
                 0,
                 0,
+                0,
                 1,
                 3,
                 0,
@@ -55,6 +56,7 @@ class DailyMarketDataCoordinatorServiceTest {
         assertThat(result.failedRunCount()).isEqualTo(1);
         assertThat(result.waitingRunCount()).isEqualTo(1);
         assertThat(result.staleRunCount()).isZero();
+        assertThat(result.retryExhaustedRunCount()).isZero();
     }
 
     private DailyMarketDataCoordinatorRequest request() {
@@ -66,6 +68,7 @@ class DailyMarketDataCoordinatorServiceTest {
             List.of("5m", "1h", "1d"),
             6,
             18,
+            3,
             Duration.ofHours(4),
             4
         );

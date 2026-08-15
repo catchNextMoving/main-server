@@ -8,6 +8,7 @@ import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataRun;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataRunStatus;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataSymbolRunSummary;
 
 class DailyMarketDataRunTest {
 
@@ -89,10 +90,10 @@ class DailyMarketDataRunTest {
 
     @Test
     void sourceBecomesStaleAtConfiguredAttemptThresholdAndStopsAutomaticChecks() {
-        DailyMarketDataRun run = run(6, 18, 6);
+        DailyMarketDataRun run = run(3, 6, 6);
         Instant firstCheck = Instant.parse("2026-08-14T00:00:00Z");
 
-        for (int attempt = 0; attempt < 18; attempt++) {
+        for (int attempt = 0; attempt < 6; attempt++) {
             run.recordSourceCheck(
                 5,
                 true,
@@ -102,7 +103,7 @@ class DailyMarketDataRunTest {
         }
 
         assertThat(run.getStatus()).isEqualTo(DailyMarketDataRunStatus.STALE);
-        assertThat(run.getSourceCheckAttemptCount()).isEqualTo(18);
+        assertThat(run.getSourceCheckAttemptCount()).isEqualTo(6);
         assertThat(run.getNextSourceCheckAt()).isNull();
         assertThat(run.canCheckSource(firstCheck.plus(Duration.ofDays(10)))).isFalse();
         assertThat(run.getErrorMessage()).contains("stale threshold");
@@ -173,17 +174,57 @@ class DailyMarketDataRunTest {
         Instant checkedAt = Instant.parse("2026-08-14T12:00:00Z");
         run.recordSourceCheck(3, true, checkedAt, Duration.ofHours(4));
 
-        run.summarizeSymbolRuns(2, 1, 0, 0, 0, 3, 0, 10, 20, 20, 0, checkedAt);
+        run.summarizeSymbolRuns(
+            new DailyMarketDataSymbolRunSummary(2, 1, 0, 0, 0, 0, 3, 0, 10, 20, 20, 0),
+            checkedAt
+        );
 
         assertThat(run.getStatus()).isEqualTo(DailyMarketDataRunStatus.WAITING_SOURCE);
         assertThat(run.getImportedFileCount()).isEqualTo(3);
         assertThat(run.getAggregatedRowCount()).isEqualTo(10);
 
-        run.summarizeSymbolRuns(2, 1, 1, 0, 0, 3, 0, 10, 20, 20, 0, checkedAt.plusSeconds(1));
+        run.summarizeSymbolRuns(
+            new DailyMarketDataSymbolRunSummary(2, 1, 1, 0, 0, 0, 3, 0, 10, 20, 20, 0),
+            checkedAt.plusSeconds(1)
+        );
 
         assertThat(run.getStatus()).isEqualTo(DailyMarketDataRunStatus.STALE);
         assertThat(run.getImportedFileCount()).isEqualTo(3);
         assertThat(run.getErrorMessage()).contains("1 symbol source group");
+    }
+
+    @Test
+    void parentRunShouldStopWhenOnlyCompletedAndRetryExhaustedSymbolsRemain() {
+        DailyMarketDataRun run = run(3, 6, 6);
+        Instant summarizedAt = Instant.parse("2026-08-14T12:00:00Z");
+
+        run.summarizeSymbolRuns(
+            new DailyMarketDataSymbolRunSummary(2, 1, 0, 0, 1, 0, 3, 0, 10, 20, 20, 0),
+            summarizedAt
+        );
+
+        assertThat(run.getStatus()).isEqualTo(DailyMarketDataRunStatus.RETRY_EXHAUSTED);
+        assertThat(run.getErrorMessage()).contains("1 symbol pipeline");
+    }
+
+    @Test
+    void staleSummaryClearsRecoveredPipelineFailureMetadata() {
+        DailyMarketDataRun run = run(3, 6, 6);
+        Instant summarizedAt = Instant.parse("2026-08-14T12:00:00Z");
+        run.summarizeSymbolRuns(
+            new DailyMarketDataSymbolRunSummary(2, 1, 0, 1, 0, 0, 3, 1, 10, 20, 20, 0),
+            summarizedAt
+        );
+        assertThat(run.getStatus()).isEqualTo(DailyMarketDataRunStatus.FAILED);
+
+        run.summarizeSymbolRuns(
+            new DailyMarketDataSymbolRunSummary(2, 1, 1, 0, 0, 0, 3, 0, 10, 20, 20, 0),
+            summarizedAt.plusSeconds(1)
+        );
+
+        assertThat(run.getStatus()).isEqualTo(DailyMarketDataRunStatus.STALE);
+        assertThat(run.getFailedAt()).isNull();
+        assertThat(run.getFailureStage()).isNull();
     }
 
     private DailyMarketDataRun readyRun() {
@@ -202,6 +243,7 @@ class DailyMarketDataRunTest {
             "BINANCE|SPOT|USDT|1d,1h,5m",
             warningAttempts,
             staleAttempts,
+            3,
             expectedFiles
         );
     }
