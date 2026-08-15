@@ -169,9 +169,11 @@ source_time_unit in ('MILLISECONDS', 'MICROSECONDS')
 인덱스:
 
 ```text
-idx_kline_candle_lookup(market_symbol_id, interval_code, open_time)
 idx_kline_candle_source_file_id(source_file_id)
 ```
+
+심볼·interval·시간 조회는 같은 컬럼 순서의 기본키 인덱스를 사용한다. 이 기본키와 중복됐던
+`idx_kline_candle_lookup`은 V20에서 제거한다.
 
 ## 파티션 정책
 - `kline_candle`은 `open_time` 기준 range partition table이다.
