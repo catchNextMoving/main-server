@@ -22,6 +22,10 @@ public class BinanceJobParameterFactory {
         new Option("periodStart", "period-start"),
         new Option("limit", "limit"),
         new Option("claimSize", "claim-size"),
+        new Option("maxIngestionAttempts", "max-ingestion-attempts"),
+        new Option("ingestionLeaseMinutes", "ingestion-lease-minutes"),
+        new Option("ingestionRetryDelayMinutes", "ingestion-retry-delay-minutes"),
+        new Option("dailyIngestionAttemptsPerRun", "daily-ingestion-attempts-per-run"),
         new Option("maxSymbols", "max-symbols"),
         new Option("status", "status"),
         new Option("statuses", "statuses"),
@@ -36,7 +40,19 @@ public class BinanceJobParameterFactory {
         new Option("targetIntervals", "target-intervals"),
         new Option("windowSize", "window-size"),
         new Option("windowSizes", "window-sizes"),
-        new Option("featureVersion", "feature-version")
+        new Option("featureVersion", "feature-version"),
+        new Option("missingObservationThreshold", "missing-observation-threshold"),
+        new Option("sourceDelayWarningAttempts", "source-delay-warning-attempts"),
+        new Option("sourceStaleAttempts", "source-stale-attempts"),
+        new Option("sourceCheckRetryMinutes", "source-check-retry-minutes"),
+        new Option("sourceCheckWorkerCount", "source-check-worker-count"),
+        new Option("dailySymbolWorkerCount", "daily-symbol-worker-count"),
+        new Option("dailyPipelineLeaseMinutes", "daily-pipeline-lease-minutes"),
+        new Option("featureInterval", "feature-interval"),
+        new Option("featureIntervals", "feature-intervals"),
+        new Option("featureWindowSize", "feature-window-size"),
+        new Option("featureWindowSizes", "feature-window-sizes"),
+        new Option("coordinatorMaxRuns", "coordinator-max-runs")
     );
 
     private final Environment environment;

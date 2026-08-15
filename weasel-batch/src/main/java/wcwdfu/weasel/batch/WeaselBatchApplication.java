@@ -3,6 +3,7 @@ package wcwdfu.weasel.batch;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.persistence.autoconfigure.EntityScan;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 
 @SpringBootApplication(scanBasePackages = "wcwdfu.weasel")
@@ -11,6 +12,8 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 public class WeaselBatchApplication {
 
 	public static void main(String[] args) {
-		SpringApplication.run(WeaselBatchApplication.class, args);
+		ConfigurableApplicationContext context = SpringApplication.run(WeaselBatchApplication.class, args);
+		int exitCode = SpringApplication.exit(context);
+		System.exit(exitCode);
 	}
 }

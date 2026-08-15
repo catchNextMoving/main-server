@@ -1,0 +1,125 @@
+package wcwdfu.weasel.batch.binance.pipeline;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+import wcwdfu.weasel.batch.binance.dto.DailyKlineSourceCheckRequest;
+import wcwdfu.weasel.batch.binance.dto.DailyMarketDataPipelineRequest;
+import wcwdfu.weasel.market.collection.infra.DailyMarketDataExpectedFileRepository;
+import wcwdfu.weasel.market.datafile.domain.MarketDataFile;
+import wcwdfu.weasel.market.datafile.domain.MarketDataFileStatus;
+import wcwdfu.weasel.market.datafile.domain.MarketDataPeriodType;
+import wcwdfu.weasel.market.datafile.domain.MarketDataType;
+import wcwdfu.weasel.market.datafile.infra.MarketDataFileRepository;
+import wcwdfu.weasel.market.symbol.domain.Exchange;
+import wcwdfu.weasel.market.symbol.domain.MarketSymbol;
+import wcwdfu.weasel.market.symbol.domain.MarketSymbolStatus;
+import wcwdfu.weasel.market.symbol.domain.MarketType;
+
+class DailyMarketDataFileServiceTest {
+
+    private final DailyMarketDataExpectedFileRepository expectedFileRepository = mock(
+        DailyMarketDataExpectedFileRepository.class
+    );
+    private final MarketDataFileRepository dataFileRepository = mock(MarketDataFileRepository.class);
+    private final DailyMarketDataFileService service = new DailyMarketDataFileService(
+        expectedFileRepository,
+        dataFileRepository
+    );
+
+    @Test
+    void claimShouldStartAFileLeaseAndIncrementAttempt() {
+        MarketDataFile dataFile = dataFile();
+        when(dataFileRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(dataFile));
+        when(dataFileRepository.saveAndFlush(any(MarketDataFile.class)))
+            .thenAnswer(invocation -> invocation.getArgument(0));
+
+        MarketDataFile claimed = service.claimForIngestion(1L, request());
+
+        assertThat(claimed).isSameAs(dataFile);
+        assertThat(dataFile.getStatus()).isEqualTo(MarketDataFileStatus.IMPORTING);
+        assertThat(dataFile.getAttemptCount()).isEqualTo(1);
+        assertThat(dataFile.getLeaseUntil()).isAfter(Instant.now().plus(Duration.ofMinutes(59)));
+    }
+
+    @Test
+    void claimShouldNotStealAnActiveFileLease() {
+        MarketDataFile dataFile = dataFile();
+        Instant now = Instant.now();
+        dataFile.markClaimed(now, now.plus(Duration.ofHours(1)));
+        when(dataFileRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(dataFile));
+
+        MarketDataFile claimed = service.claimForIngestion(1L, request());
+
+        assertThat(claimed).isNull();
+        assertThat(dataFile.getAttemptCount()).isEqualTo(1);
+    }
+
+    @Test
+    void cumulativeAttemptCountShouldNotBlockANewDailyPipelinePass() {
+        MarketDataFile dataFile = dataFile();
+        Instant previousAttempt = Instant.now().minus(Duration.ofHours(2));
+        for (int attempt = 0; attempt < 3; attempt++) {
+            dataFile.markClaimed(previousAttempt, previousAttempt.plus(Duration.ofMinutes(30)));
+            dataFile.markFailed("previous failure");
+        }
+        when(dataFileRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(dataFile));
+        when(dataFileRepository.saveAndFlush(any(MarketDataFile.class)))
+            .thenAnswer(invocation -> invocation.getArgument(0));
+
+        MarketDataFile claimed = service.claimForIngestion(1L, request());
+
+        assertThat(claimed).isSameAs(dataFile);
+        assertThat(dataFile.getStatus()).isEqualTo(MarketDataFileStatus.IMPORTING);
+        assertThat(dataFile.getAttemptCount()).isEqualTo(4);
+    }
+
+    private DailyMarketDataPipelineRequest request() {
+        return new DailyMarketDataPipelineRequest(
+            new DailyKlineSourceCheckRequest(
+                LocalDate.parse("2026-08-13"),
+                List.of(MarketType.SPOT),
+                List.of(),
+                List.of("USDT"),
+                List.of("5m", "1h", "1d"),
+                12,
+                18,
+                Duration.ofHours(1),
+                4
+            ),
+            2,
+            Duration.ofHours(1),
+            Duration.ofHours(6),
+            List.of("1h"),
+            List.of(24),
+            "chart-window-v1"
+        );
+    }
+
+    private MarketDataFile dataFile() {
+        MarketSymbol symbol = new MarketSymbol(
+            Exchange.BINANCE,
+            MarketType.SPOT,
+            "BTCUSDT",
+            "BTC",
+            "USDT",
+            MarketSymbolStatus.TRADING
+        );
+        return new MarketDataFile(
+            symbol,
+            MarketDataType.KLINES,
+            "1h",
+            MarketDataPeriodType.DAILY,
+            LocalDate.parse("2026-08-13"),
+            "https://data.binance.vision/BTCUSDT-1h-2026-08-13.zip"
+        );
+    }
+}

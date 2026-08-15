@@ -1,5 +1,8 @@
 package wcwdfu.weasel.batch.binance.job;
 
+import java.time.LocalDate;
+import java.util.Arrays;
+import java.util.List;
 import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.step.Step;
 import org.springframework.batch.core.step.builder.StepBuilder;
@@ -10,12 +13,20 @@ import org.springframework.core.env.Environment;
 import org.springframework.transaction.PlatformTransactionManager;
 import wcwdfu.weasel.batch.binance.aggregation.KlineCandleAggregationService;
 import wcwdfu.weasel.batch.binance.discovery.BinanceMonthlyDiscoveryService;
+import wcwdfu.weasel.batch.binance.discovery.BinanceSymbolCatalogSyncService;
+import wcwdfu.weasel.batch.binance.discovery.DailyKlineSourceReadinessService;
 import wcwdfu.weasel.batch.binance.dto.BinanceKlineIngestionRequest;
 import wcwdfu.weasel.batch.binance.dto.BinanceKlineIngestionResult;
 import wcwdfu.weasel.batch.binance.dto.BinanceMonthlyDiscoveryRequest;
 import wcwdfu.weasel.batch.binance.dto.BinanceMonthlyDiscoveryResult;
 import wcwdfu.weasel.batch.binance.dto.BinancePendingIngestionRequest;
 import wcwdfu.weasel.batch.binance.dto.BinancePendingIngestionResult;
+import wcwdfu.weasel.batch.binance.dto.BinanceSymbolCatalogSyncRequest;
+import wcwdfu.weasel.batch.binance.dto.BinanceSymbolCatalogSyncResult;
+import wcwdfu.weasel.batch.binance.dto.DailyKlineSourceCheckRequest;
+import wcwdfu.weasel.batch.binance.dto.DailyKlineSourceCheckResult;
+import wcwdfu.weasel.batch.binance.dto.DailyMarketDataCoordinatorRequest;
+import wcwdfu.weasel.batch.binance.dto.DailyMarketDataCoordinatorResult;
 import wcwdfu.weasel.batch.binance.dto.KlineCandleAggregationRequest;
 import wcwdfu.weasel.batch.binance.dto.KlineCandleAggregationResult;
 import wcwdfu.weasel.batch.binance.dto.KlineCandlePartitionEnsureRequest;
@@ -23,6 +34,7 @@ import wcwdfu.weasel.batch.binance.dto.KlineCandlePartitionEnsureResult;
 import wcwdfu.weasel.batch.binance.ingestion.BinanceKlineIngestionService;
 import wcwdfu.weasel.batch.binance.ingestion.BinancePendingIngestionService;
 import wcwdfu.weasel.batch.binance.ingestion.KlineCandlePartitionManager;
+import wcwdfu.weasel.batch.binance.pipeline.DailyMarketDataCoordinatorService;
 import wcwdfu.weasel.batch.search.dto.ChartWindowFeatureGenerationRequest;
 import wcwdfu.weasel.batch.search.dto.ChartWindowFeatureGenerationResult;
 import wcwdfu.weasel.batch.search.feature.ChartWindowFeatureGenerationService;
@@ -174,6 +186,150 @@ public class BinanceKlineIngestionStepConfig {
                 contribution.getStepExecution()
                     .getExecutionContext()
                     .putLong("skippedWindowCount", result.skippedWindowCount());
+                return RepeatStatus.FINISHED;
+            }, transactionManager)
+            .build();
+    }
+
+    @Bean
+    Step syncBinanceSymbolCatalogStep(
+        JobRepository jobRepository,
+        PlatformTransactionManager transactionManager,
+        Environment environment,
+        BinanceSymbolCatalogSyncService syncService
+    ) {
+        return new StepBuilder("syncBinanceSymbolCatalogStep", jobRepository)
+            .tasklet((contribution, chunkContext) -> {
+                BinanceSymbolCatalogSyncRequest request = BinanceSymbolCatalogSyncRequest.from(environment);
+                BinanceSymbolCatalogSyncResult result = syncService.synchronize(request);
+                contribution.getStepExecution()
+                    .getExecutionContext()
+                    .putInt("observedSymbolCount", result.observedSymbolCount());
+                contribution.getStepExecution()
+                    .getExecutionContext()
+                    .putInt("createdSymbolCount", result.createdSymbolCount());
+                contribution.getStepExecution()
+                    .getExecutionContext()
+                    .putInt("updatedSymbolCount", result.updatedSymbolCount());
+                contribution.getStepExecution()
+                    .getExecutionContext()
+                    .putInt("statusChangedSymbolCount", result.statusChangedSymbolCount());
+                contribution.getStepExecution()
+                    .getExecutionContext()
+                    .putInt("missingSymbolCount", result.missingSymbolCount());
+                contribution.getStepExecution()
+                    .getExecutionContext()
+                    .putInt("delistedByAbsenceCount", result.delistedByAbsenceCount());
+                return RepeatStatus.FINISHED;
+            }, transactionManager)
+            .build();
+    }
+
+    @Bean
+    Step prepareDailyMarketDataPipelineStep(
+        JobRepository jobRepository,
+        PlatformTransactionManager transactionManager,
+        Environment environment,
+        DailyMarketDataCoordinatorService coordinatorService,
+        BinanceSymbolCatalogSyncService syncService
+    ) {
+        return new StepBuilder("prepareDailyMarketDataPipelineStep", jobRepository)
+            .tasklet((contribution, chunkContext) -> {
+                DailyMarketDataCoordinatorRequest coordinatorRequest = DailyMarketDataCoordinatorRequest.from(
+                    environment
+                );
+                List<LocalDate> targetDays = coordinatorService.plan(coordinatorRequest);
+                contribution.getStepExecution().getJobExecution().getExecutionContext()
+                    .putString("dailyCoordinatorTargetDays", targetDays.stream()
+                        .map(LocalDate::toString)
+                        .reduce((left, right) -> left + "," + right)
+                        .orElse(""));
+                if (targetDays.isEmpty()) {
+                    contribution.getStepExecution().getExecutionContext()
+                        .put("dailyPipelineAlreadyCompleted", true);
+                    return RepeatStatus.FINISHED;
+                }
+
+                BinanceSymbolCatalogSyncResult result = syncService.synchronize(
+                    BinanceSymbolCatalogSyncRequest.from(environment)
+                );
+                contribution.getStepExecution().getExecutionContext()
+                    .putInt("observedSymbolCount", result.observedSymbolCount());
+                contribution.getStepExecution().getExecutionContext()
+                    .putInt("createdSymbolCount", result.createdSymbolCount());
+                contribution.getStepExecution().getExecutionContext()
+                    .putInt("updatedSymbolCount", result.updatedSymbolCount());
+                contribution.getStepExecution().getExecutionContext()
+                    .putInt("statusChangedSymbolCount", result.statusChangedSymbolCount());
+                contribution.getStepExecution().getExecutionContext()
+                    .putInt("missingSymbolCount", result.missingSymbolCount());
+                contribution.getStepExecution().getExecutionContext()
+                    .putInt("delistedByAbsenceCount", result.delistedByAbsenceCount());
+                return RepeatStatus.FINISHED;
+            }, transactionManager)
+            .build();
+    }
+
+    @Bean
+    Step checkDailyKlineSourceStep(
+        JobRepository jobRepository,
+        PlatformTransactionManager transactionManager,
+        Environment environment,
+        DailyKlineSourceReadinessService readinessService
+    ) {
+        return new StepBuilder("checkDailyKlineSourceStep", jobRepository)
+            .tasklet((contribution, chunkContext) -> {
+                DailyKlineSourceCheckRequest request = DailyKlineSourceCheckRequest.from(environment);
+                DailyKlineSourceCheckResult result = readinessService.check(request);
+                contribution.getStepExecution().getExecutionContext().putLong("dailyRunId", result.runId());
+                contribution.getStepExecution().getExecutionContext().putString("dailyRunStatus", result.status().name());
+                contribution.getStepExecution().getExecutionContext()
+                    .putInt("sourceCheckAttemptCount", result.sourceCheckAttemptCount());
+                contribution.getStepExecution().getExecutionContext()
+                    .putInt("sourceDelayWarningAttempts", result.sourceDelayWarningAttempts());
+                contribution.getStepExecution().getExecutionContext()
+                    .putInt("sourceStaleAttempts", result.sourceStaleAttempts());
+                contribution.getStepExecution().getExecutionContext()
+                    .putInt("expectedFileCount", result.expectedFileCount());
+                contribution.getStepExecution().getExecutionContext()
+                    .putInt("readyFileCount", result.readyFileCount());
+                contribution.getStepExecution().getExecutionContext()
+                    .putInt("missingFileCount", result.missingFileCount());
+                contribution.getStepExecution().getExecutionContext()
+                    .putString("missingFiles", String.join(",", result.missingFiles()));
+                return RepeatStatus.FINISHED;
+            }, transactionManager)
+            .build();
+    }
+
+    @Bean
+    Step coordinateDailyMarketDataPipelinesStep(
+        JobRepository jobRepository,
+        PlatformTransactionManager transactionManager,
+        Environment environment,
+        DailyMarketDataCoordinatorService coordinatorService
+    ) {
+        return new StepBuilder("coordinateDailyMarketDataPipelinesStep", jobRepository)
+            .tasklet((contribution, chunkContext) -> {
+                String targetDayValue = contribution.getStepExecution().getJobExecution().getExecutionContext()
+                    .getString("dailyCoordinatorTargetDays", "");
+                List<LocalDate> targetDays = targetDayValue.isBlank()
+                    ? List.of()
+                    : Arrays.stream(targetDayValue.split(",")).map(LocalDate::parse).toList();
+                DailyMarketDataCoordinatorResult result = coordinatorService.coordinate(
+                    DailyMarketDataCoordinatorRequest.from(environment),
+                    targetDays
+                );
+                contribution.getStepExecution().getExecutionContext()
+                    .putInt("plannedRunCount", result.plannedRunCount());
+                contribution.getStepExecution().getExecutionContext()
+                    .putInt("completedRunCount", result.completedRunCount());
+                contribution.getStepExecution().getExecutionContext()
+                    .putInt("waitingRunCount", result.waitingRunCount());
+                contribution.getStepExecution().getExecutionContext()
+                    .putInt("staleRunCount", result.staleRunCount());
+                contribution.getStepExecution().getExecutionContext()
+                    .putInt("failedRunCount", result.failedRunCount());
                 return RepeatStatus.FINISHED;
             }, transactionManager)
             .build();

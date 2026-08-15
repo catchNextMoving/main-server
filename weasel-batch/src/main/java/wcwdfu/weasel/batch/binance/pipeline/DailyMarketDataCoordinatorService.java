@@ -1,0 +1,75 @@
+package wcwdfu.weasel.batch.binance.pipeline;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import wcwdfu.weasel.batch.binance.dto.DailyMarketDataCoordinatorRequest;
+import wcwdfu.weasel.batch.binance.dto.DailyMarketDataCoordinatorResult;
+import wcwdfu.weasel.batch.binance.dto.DailyMarketDataPipelineResult;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataRunStatus;
+
+@Service
+public class DailyMarketDataCoordinatorService {
+
+    private static final Logger log = LoggerFactory.getLogger(DailyMarketDataCoordinatorService.class);
+
+    private final DailyMarketDataCoordinatorPlanner planner;
+    private final DailyMarketDataPipelineService pipelineService;
+
+    public DailyMarketDataCoordinatorService(
+        DailyMarketDataCoordinatorPlanner planner,
+        DailyMarketDataPipelineService pipelineService
+    ) {
+        this.planner = planner;
+        this.pipelineService = pipelineService;
+    }
+
+    public List<LocalDate> plan(DailyMarketDataCoordinatorRequest request) {
+        return planner.plan(request, Instant.now());
+    }
+
+    public DailyMarketDataCoordinatorResult coordinate(
+        DailyMarketDataCoordinatorRequest request,
+        List<LocalDate> targetDays
+    ) {
+        int completedCount = 0;
+        int waitingCount = 0;
+        int staleCount = 0;
+        int failedCount = 0;
+        for (LocalDate targetDay : targetDays) {
+            try {
+                DailyMarketDataPipelineResult result = pipelineService.run(
+                    request.pipelineRequest().withTargetDay(targetDay)
+                );
+                if (result.status() == DailyMarketDataRunStatus.COMPLETED) {
+                    completedCount++;
+                } else if (result.status() == DailyMarketDataRunStatus.STALE) {
+                    staleCount++;
+                } else if (result.status() == DailyMarketDataRunStatus.FAILED) {
+                    failedCount++;
+                } else {
+                    waitingCount++;
+                }
+            } catch (RuntimeException failure) {
+                failedCount++;
+                log.warn(
+                    "Daily coordinator target failed and will be retried later. targetDay={}, error={}",
+                    targetDay,
+                    failure.getMessage(),
+                    failure
+                );
+            }
+        }
+        return new DailyMarketDataCoordinatorResult(
+            targetDays.size(),
+            completedCount,
+            waitingCount,
+            staleCount,
+            failedCount,
+            targetDays
+        );
+    }
+}
