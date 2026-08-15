@@ -1,6 +1,7 @@
 package wcwdfu.weasel.batch.binance.dto;
 
 import java.time.LocalDate;
+import java.util.Locale;
 import org.springframework.core.env.Environment;
 import wcwdfu.weasel.batch.binance.job.BinanceJobProperties;
 import wcwdfu.weasel.market.datafile.domain.MarketDataPeriodType;
@@ -18,7 +19,7 @@ public record BinanceKlineIngestionRequest(
     public static BinanceKlineIngestionRequest from(Environment environment) {
         return new BinanceKlineIngestionRequest(
             BinanceJobProperties.getEnum(environment, "market-type", MarketType.class),
-            BinanceJobProperties.getRequired(environment, "symbol").toUpperCase(),
+            BinanceJobProperties.getRequired(environment, "symbol").toUpperCase(Locale.ROOT),
             BinanceJobProperties.getRequired(environment, "interval"),
             BinanceJobProperties.getEnum(environment, "period-type", MarketDataPeriodType.class),
             LocalDate.parse(BinanceJobProperties.getRequired(environment, "period-start"))

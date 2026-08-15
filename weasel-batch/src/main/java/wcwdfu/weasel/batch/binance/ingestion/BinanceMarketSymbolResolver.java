@@ -1,5 +1,7 @@
 package wcwdfu.weasel.batch.binance.ingestion;
 
+import java.time.Instant;
+import java.util.Locale;
 import org.springframework.stereotype.Component;
 import wcwdfu.weasel.batch.binance.dto.BinanceSymbolInfo;
 import wcwdfu.weasel.market.symbol.domain.Exchange;
@@ -18,7 +20,7 @@ public class BinanceMarketSymbolResolver {
     }
 
     public MarketSymbol findOrCreate(MarketType marketType, String symbol) {
-        String normalizedSymbol = symbol.toUpperCase();
+        String normalizedSymbol = symbol.toUpperCase(Locale.ROOT);
         return marketSymbolRepository
             .findByExchangeAndMarketTypeAndSymbol(
                 Exchange.BINANCE.name(),
@@ -36,6 +38,7 @@ public class BinanceMarketSymbolResolver {
     }
 
     public MarketSymbol findOrCreate(BinanceSymbolInfo symbolInfo) {
+        Instant observedAt = Instant.now();
         return marketSymbolRepository
             .findByExchangeAndMarketTypeAndSymbol(
                 Exchange.BINANCE.name(),
@@ -46,16 +49,36 @@ public class BinanceMarketSymbolResolver {
                 if (symbolInfo.baseAsset() == null || symbolInfo.quoteAsset() == null) {
                     return existing;
                 }
-                existing.updateMetadata(symbolInfo.baseAsset(), symbolInfo.quoteAsset(), symbolInfo.status());
+                existing.observeProviderState(
+                    symbolInfo.baseAsset(),
+                    symbolInfo.quoteAsset(),
+                    symbolInfo.status(),
+                    symbolInfo.providerStatus(),
+                    symbolInfo.providerListedAt(),
+                    symbolInfo.providerDelistedAt(),
+                    observedAt
+                );
                 return marketSymbolRepository.saveAndFlush(existing);
             })
-            .orElseGet(() -> marketSymbolRepository.saveAndFlush(new MarketSymbol(
-                Exchange.BINANCE,
-                symbolInfo.marketType(),
-                symbolInfo.symbol(),
-                symbolInfo.baseAsset(),
-                symbolInfo.quoteAsset(),
-                symbolInfo.status()
-            )));
+            .orElseGet(() -> {
+                MarketSymbol created = new MarketSymbol(
+                    Exchange.BINANCE,
+                    symbolInfo.marketType(),
+                    symbolInfo.symbol(),
+                    symbolInfo.baseAsset(),
+                    symbolInfo.quoteAsset(),
+                    symbolInfo.status()
+                );
+                created.observeProviderState(
+                    symbolInfo.baseAsset(),
+                    symbolInfo.quoteAsset(),
+                    symbolInfo.status(),
+                    symbolInfo.providerStatus(),
+                    symbolInfo.providerListedAt(),
+                    symbolInfo.providerDelistedAt(),
+                    observedAt
+                );
+                return marketSymbolRepository.saveAndFlush(created);
+            });
     }
 }

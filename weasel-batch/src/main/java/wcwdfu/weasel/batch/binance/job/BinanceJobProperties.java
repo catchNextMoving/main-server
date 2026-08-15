@@ -2,6 +2,7 @@ package wcwdfu.weasel.batch.binance.job;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import org.springframework.core.env.Environment;
 import wcwdfu.weasel.market.symbol.domain.MarketType;
 
@@ -54,8 +55,16 @@ public final class BinanceJobProperties {
         return Integer.parseInt(value.trim());
     }
 
+    public static boolean getBoolean(Environment environment, String key, boolean defaultValue) {
+        String value = get(environment, key);
+        if (value == null || value.isBlank()) {
+            return defaultValue;
+        }
+        return Boolean.parseBoolean(value.trim());
+    }
+
     public static <T extends Enum<T>> T getEnum(Environment environment, String key, Class<T> enumType) {
-        return Enum.valueOf(enumType, getRequired(environment, key).toUpperCase().replace('-', '_'));
+        return Enum.valueOf(enumType, getRequired(environment, key).toUpperCase(Locale.ROOT).replace('-', '_'));
     }
 
     public static <T extends Enum<T>> List<T> getEnumCsv(
@@ -151,7 +160,7 @@ public final class BinanceJobProperties {
         return Arrays.stream(value.split(","))
             .map(String::trim)
             .filter(item -> !item.isBlank())
-            .map(item -> uppercase ? item.toUpperCase() : item)
+            .map(item -> uppercase ? item.toUpperCase(Locale.ROOT) : item)
             .toList();
     }
 

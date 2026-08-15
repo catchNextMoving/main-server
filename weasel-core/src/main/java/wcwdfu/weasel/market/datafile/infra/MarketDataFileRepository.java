@@ -1,9 +1,12 @@
 package wcwdfu.weasel.market.datafile.infra;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import wcwdfu.weasel.market.datafile.domain.MarketDataFile;
@@ -12,6 +15,10 @@ import wcwdfu.weasel.market.datafile.domain.MarketDataFileStatus;
 import wcwdfu.weasel.market.datafile.domain.MarketDataType;
 
 public interface MarketDataFileRepository extends JpaRepository<MarketDataFile, Long> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select f from MarketDataFile f join fetch f.marketSymbol where f.id = :id")
+    Optional<MarketDataFile> findByIdForUpdate(@Param("id") Long id);
 
     Optional<MarketDataFile> findByMarketSymbolIdAndDataTypeAndIntervalAndPeriodTypeAndPeriodStart(
         Long marketSymbolId,
@@ -26,7 +33,22 @@ public interface MarketDataFileRepository extends JpaRepository<MarketDataFile, 
             select f.id
             from market_data_file f
             join market_symbol ms on ms.id = f.market_symbol_id
-            where f.status in (:statuses)
+            where (
+                (
+                    f.status in (:statuses)
+                    and f.attempt_count < :maxAttempts
+                    and (
+                        f.status <> 'FAILED'
+                        or f.next_attempt_at is null
+                        or f.next_attempt_at <= :claimTime
+                    )
+                )
+                or (
+                    f.status = 'IMPORTING'
+                    and f.lease_until is not null
+                    and f.lease_until <= :claimTime
+                )
+              )
               and (:marketTypesEmpty = true or ms.market_type in (:marketTypes))
               and (:symbolsEmpty = true or ms.symbol in (:symbols))
               and (:quoteAssetsEmpty = true or ms.quote_asset in (:quoteAssets))
@@ -57,6 +79,8 @@ public interface MarketDataFileRepository extends JpaRepository<MarketDataFile, 
         @Param("periodStart") LocalDate periodStart,
         @Param("periodEndExclusive") LocalDate periodEndExclusive,
         @Param("periodRangeEmpty") boolean periodRangeEmpty,
+        @Param("claimTime") Instant claimTime,
+        @Param("maxAttempts") int maxAttempts,
         @Param("limit") int limit
     );
 

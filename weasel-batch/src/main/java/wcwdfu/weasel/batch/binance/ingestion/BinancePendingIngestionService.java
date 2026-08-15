@@ -52,7 +52,11 @@ public class BinancePendingIngestionService {
             selectedFileCount += pendingFiles.size();
             for (MarketDataFile dataFile : pendingFiles) {
                 try {
-                    BinanceKlineIngestionResult result = ingestionService.ingest(dataFile);
+                    BinanceKlineIngestionResult result = ingestionService.ingest(
+                        dataFile,
+                        request.retryDelay(),
+                        request.maxAttempts()
+                    );
                     importedFileCount++;
                     parsedRowCount += result.parsedRowCount();
                     affectedRowCount += result.affectedRowCount();
@@ -61,7 +65,8 @@ public class BinancePendingIngestionService {
                     log.warn(
                         "Failed pending Binance kline file ingestion. marketDataFileId={}, error={}",
                         dataFile.getId(),
-                        e.getMessage()
+                        e.getMessage(),
+                        e
                     );
                 }
             }

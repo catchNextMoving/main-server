@@ -3,10 +3,14 @@ package wcwdfu.weasel.batch.binance.ingestion;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Method;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -14,7 +18,10 @@ import org.mockito.Mockito;
 import org.springframework.transaction.annotation.Transactional;
 import wcwdfu.weasel.batch.binance.infra.BinancePublicDataUrlBuilder;
 import wcwdfu.weasel.batch.binance.infra.BinanceZipDownloader;
+import wcwdfu.weasel.batch.binance.infra.DownloadedBinanceFile;
 import wcwdfu.weasel.market.candle.infra.KlineIntervalRepository;
+import wcwdfu.weasel.market.candle.domain.KlineInterval;
+import wcwdfu.weasel.market.candle.domain.SourceTimeUnit;
 import wcwdfu.weasel.market.datafile.domain.MarketDataFile;
 import wcwdfu.weasel.market.datafile.domain.MarketDataFileStatus;
 import wcwdfu.weasel.market.datafile.domain.MarketDataPeriodType;
@@ -30,6 +37,7 @@ class BinanceKlineIngestionServiceTest {
     private final BinancePublicDataUrlBuilder urlBuilder = Mockito.mock(BinancePublicDataUrlBuilder.class);
     private final BinanceZipDownloader downloader = Mockito.mock(BinanceZipDownloader.class);
     private final BinanceKlineZipParser parser = Mockito.mock(BinanceKlineZipParser.class);
+    private final BinanceKlineCandleValidator candleValidator = Mockito.mock(BinanceKlineCandleValidator.class);
     private final BinanceKlineCandleWriter candleWriter = Mockito.mock(BinanceKlineCandleWriter.class);
     private final BinanceMarketSymbolResolver marketSymbolResolver = Mockito.mock(BinanceMarketSymbolResolver.class);
     private final KlineIntervalRepository intervalRepository = Mockito.mock(KlineIntervalRepository.class);
@@ -39,6 +47,7 @@ class BinanceKlineIngestionServiceTest {
         urlBuilder,
         downloader,
         parser,
+        candleValidator,
         candleWriter,
         marketSymbolResolver,
         intervalRepository,
@@ -48,10 +57,11 @@ class BinanceKlineIngestionServiceTest {
     @Test
     void failedDownloadShouldMarkFileAsFailedAndSaveIt() {
         MarketDataFile dataFile = dataFile();
-        when(intervalRepository.existsById("1h")).thenReturn(true);
+        when(intervalRepository.findById("1h")).thenReturn(java.util.Optional.of(interval()));
         when(dataFileRepository.saveAndFlush(any(MarketDataFile.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(dataFileRepository.save(any(MarketDataFile.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        when(downloader.download(dataFile.getSourceUrl())).thenThrow(new IllegalStateException("download failed"));
+        when(downloader.download(any(), eq(dataFile.getSourceUrl())))
+            .thenThrow(new IllegalStateException("download failed"));
 
         assertThatThrownBy(() -> service.ingest(dataFile))
             .isInstanceOf(IllegalStateException.class)
@@ -59,6 +69,81 @@ class BinanceKlineIngestionServiceTest {
 
         assertThat(dataFile.getStatus()).isEqualTo(MarketDataFileStatus.FAILED);
         verify(dataFileRepository).save(dataFile);
+    }
+
+    @Test
+    void pendingFailureShouldReleaseLeaseAndScheduleBoundedRetry() {
+        MarketDataFile dataFile = dataFile();
+        dataFile.markClaimed(Instant.now(), Instant.now().plus(Duration.ofHours(1)));
+        when(intervalRepository.findById("1h")).thenReturn(java.util.Optional.of(interval()));
+        when(dataFileRepository.saveAndFlush(any(MarketDataFile.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(dataFileRepository.save(any(MarketDataFile.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(downloader.download(any(), eq(dataFile.getSourceUrl())))
+            .thenThrow(new IllegalStateException("download failed"));
+
+        assertThatThrownBy(() -> service.ingest(dataFile, Duration.ofMinutes(30), 3))
+            .isInstanceOf(IllegalStateException.class);
+
+        assertThat(dataFile.getStatus()).isEqualTo(MarketDataFileStatus.FAILED);
+        assertThat(dataFile.getLeaseUntil()).isNull();
+        assertThat(dataFile.getNextAttemptAt()).isAfter(Instant.now().plus(Duration.ofMinutes(29)));
+        assertThat(dataFile.getAttemptCount()).isEqualTo(1);
+    }
+
+    @Test
+    void successfulDownloadShouldPersistVerifiedFileMetadata() {
+        MarketDataFile dataFile = dataFile();
+        Path downloadedPath = Path.of("build/binance-data/spot/monthly/BTCUSDT/1h/2024-01.zip");
+        when(intervalRepository.findById("1h")).thenReturn(java.util.Optional.of(interval()));
+        when(dataFileRepository.saveAndFlush(any(MarketDataFile.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(dataFileRepository.save(any(MarketDataFile.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(downloader.download(any(), eq(dataFile.getSourceUrl())))
+            .thenReturn(new DownloadedBinanceFile(downloadedPath, 123L, "abc123", "SHA-256"));
+        when(parser.parse(downloadedPath)).thenReturn(List.of());
+
+        service.ingest(dataFile);
+
+        assertThat(dataFile.getStoragePath()).isEqualTo(downloadedPath.toString());
+        assertThat(dataFile.getChecksum()).isEqualTo("abc123");
+        assertThat(dataFile.getChecksumAlgorithm()).isEqualTo("SHA-256");
+        assertThat(dataFile.getFileSizeBytes()).isEqualTo(123L);
+        assertThat(dataFile.getStatus()).isEqualTo(MarketDataFileStatus.IMPORTED);
+    }
+
+    @Test
+    void persistedCandleCountMismatchShouldFailTheFile() {
+        MarketDataFile dataFile = dataFile();
+        Path downloadedPath = Path.of("build/binance-data/spot/monthly/BTCUSDT/1h/2024-01.zip");
+        ParsedKlineCandle candle = new ParsedKlineCandle(
+            Instant.parse("2024-01-01T00:00:00Z"),
+            Instant.parse("2024-01-01T00:59:59.999Z"),
+            1L,
+            2L,
+            SourceTimeUnit.MILLISECONDS,
+            java.math.BigDecimal.ONE,
+            java.math.BigDecimal.ONE,
+            java.math.BigDecimal.ONE,
+            java.math.BigDecimal.ONE,
+            java.math.BigDecimal.ONE,
+            java.math.BigDecimal.ONE,
+            1,
+            java.math.BigDecimal.ONE,
+            java.math.BigDecimal.ONE
+        );
+        when(intervalRepository.findById("1h")).thenReturn(java.util.Optional.of(interval()));
+        when(dataFileRepository.saveAndFlush(any(MarketDataFile.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(dataFileRepository.save(any(MarketDataFile.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(downloader.download(any(), eq(dataFile.getSourceUrl())))
+            .thenReturn(new DownloadedBinanceFile(downloadedPath, 123L, "abc123", "SHA-256"));
+        when(parser.parse(downloadedPath)).thenReturn(List.of(candle));
+        when(candleWriter.upsertAll(any(), eq("1h"), any(), eq(List.of(candle)))).thenReturn(1);
+        when(candleWriter.countBySourceFileId(any())).thenReturn(0);
+
+        assertThatThrownBy(() -> service.ingest(dataFile))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("does not match");
+
+        assertThat(dataFile.getStatus()).isEqualTo(MarketDataFileStatus.FAILED);
     }
 
     @Test
@@ -98,5 +183,9 @@ class BinanceKlineIngestionServiceTest {
             LocalDate.parse("2024-01-01"),
             "https://data.binance.vision/data/spot/monthly/klines/BTCUSDT/1h/BTCUSDT-1h-2024-01.zip"
         );
+    }
+
+    private KlineInterval interval() {
+        return new KlineInterval("1h", 60, true);
     }
 }

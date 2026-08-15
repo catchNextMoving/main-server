@@ -3,6 +3,7 @@ package wcwdfu.weasel.batch.binance.infra;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 import org.springframework.stereotype.Component;
 import wcwdfu.weasel.batch.binance.dto.BinanceKlineIngestionRequest;
 import wcwdfu.weasel.market.datafile.domain.MarketDataPeriodType;
@@ -38,7 +39,7 @@ public class BinancePublicDataUrlBuilder {
         String symbol,
         String interval
     ) {
-        String periodPath = periodType.name().toLowerCase();
+        String periodPath = periodType.name().toLowerCase(Locale.ROOT);
         String tradingTypePath = tradingTypePath(marketType);
 
         return "%s/%s/%s/klines/%s/%s".formatted(
@@ -58,7 +59,7 @@ public class BinancePublicDataUrlBuilder {
     ) {
         String prefix = "data/%s/%s/klines/%s/%s/".formatted(
             tradingTypePath(marketType),
-            periodType.name().toLowerCase(),
+            periodType.name().toLowerCase(Locale.ROOT),
             symbol,
             interval
         );
@@ -73,7 +74,7 @@ public class BinancePublicDataUrlBuilder {
     ) {
         String prefix = "data/%s/%s/klines/%s/%s/%s-%s-%s.zip".formatted(
             tradingTypePath(marketType),
-            MarketDataPeriodType.MONTHLY.name().toLowerCase(),
+            MarketDataPeriodType.MONTHLY.name().toLowerCase(Locale.ROOT),
             symbol,
             interval,
             symbol,
@@ -91,7 +92,7 @@ public class BinancePublicDataUrlBuilder {
     ) {
         String prefix = "data/%s/%s/klines/%s/%s/%s-%s-%s.zip".formatted(
             tradingTypePath(marketType),
-            MarketDataPeriodType.DAILY.name().toLowerCase(),
+            MarketDataPeriodType.DAILY.name().toLowerCase(Locale.ROOT),
             symbol,
             interval,
             symbol,

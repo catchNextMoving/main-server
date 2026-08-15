@@ -108,4 +108,13 @@ public class BinanceKlineCandleWriter {
         }
         return affectedRows;
     }
+
+    public int countBySourceFileId(Long sourceFileId) {
+        Integer count = jdbcTemplate.queryForObject(
+            "select count(*) from kline_candle where source_file_id = ?",
+            Integer.class,
+            sourceFileId
+        );
+        return count == null ? 0 : count;
+    }
 }
