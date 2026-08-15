@@ -40,7 +40,7 @@ SKIPPED    : 스킵 처리용 상태
 `market_data_file`은 수집 계획이자 작업 큐 역할을 한다. 동일 파일은 `market_symbol_id + data_type + interval_code + period_type + period_start` unique key로 중복 생성하지 않는다.
 
 ## 현재 Job 구조
-Binance kline 수집과 검색 feature 생성은 Spring Batch Job 일곱 개로 분리되어 있다.
+Binance kline 수집과 검색 feature 생성은 Spring Batch Job 열 개로 분리되어 있다.
 
 ```text
 discoverMonthlyKlineJob
@@ -50,6 +50,9 @@ discoverAndIngestKlineJob
 ensureCandlePartitionsJob
 aggregateKlineCandlesJob
 generateChartWindowFeaturesJob
+syncBinanceSymbolCatalogJob
+checkDailyKlineSourceJob
+runDailyMarketDataPipelineJob
 ```
 
 기존 CLI 인자는 유지한다.
@@ -62,11 +65,37 @@ generateChartWindowFeaturesJob
 --job=ensure-candle-partitions -> ensureCandlePartitionsJob
 --job=aggregate-candles -> aggregateKlineCandlesJob
 --job=generate-chart-window-features -> generateChartWindowFeaturesJob
+--job=sync-symbols -> syncBinanceSymbolCatalogJob
+--job=check-daily-source -> checkDailyKlineSourceJob
+--job=run-daily-pipeline -> runDailyMarketDataPipelineJob
 ```
 
 각 실행은 Batch metadata에 실제 Job 이름으로 남고, `requestedJob`, `marketType`, `symbol(s)`, `interval(s)`, `limit` 같은 주요 입력은 JobParameters에 기록한다.
 
 ## Job별 역할
+### syncBinanceSymbolCatalogJob
+Binance `exchangeInfo`의 SPOT/USD-M 전체 심볼 상태를 `market_symbol`에 동기화한다. 신규 심볼을 등록하고 Binance 원문 상태, 최초/마지막 관측 시각과 상태 변경 이력을 저장한다. 서로 다른 UTC 날짜의 정상 응답에서 3회 누락된 심볼은 `DELISTED`로 전환한다. 필터 범위의 응답 심볼이 0개이면 전체 심볼을 누락 처리하지 않고 Job을 실패시킨다.
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=sync-symbols --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT"
+```
+
+### checkDailyKlineSourceJob
+대상 UTC 날짜의 기대 심볼과 기본 interval 파일 manifest를 고정하고 Binance daily ZIP과 CHECKSUM이 모두 공개됐는지 확인한다. 심볼 카탈로그 동기화를 먼저 실행하며, 같은 날짜와 범위로 재실행하면 준비되지 않은 파일만 다시 확인한다.
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=check-daily-source --target-day=2026-08-13 --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --intervals=TARGET"
+```
+
+준비 상태는 날짜 전체가 아니라 `날짜 + 시장 + 심볼`의 `5m,1h,1d` 묶음별로 판정한다. 하나의 원격 ZIP 또는 CHECKSUM이라도 발견된 확인부터 4시간 간격 횟수를 계산하며, 6회째에는 `SOURCE_NOT_READY` 경고, 18회째에는 해당 심볼만 `STALE`로 전환한다. 준비된 다른 심볼의 ingestion은 즉시 진행할 수 있다.
+
+### runDailyMarketDataPipelineJob
+어제 UTC와 같은 scope의 과거 미완료 날짜를 오래된 순서로 계획하고, 준비된 심볼을 독립적으로 `ingestion -> 파생봉 집계 -> fixed-window 생성`까지 처리한다. 기본 4개의 공유 worker thread를 사용하며 파일 ingestion은 한 실행에서 파일별 최대 2회 시도한다. 실패 파일은 다음 외부 실행에서 다시 2회의 기회를 얻는다. 상세 정책은 `daily-binance-candle-automation_ko.md`를 기준으로 한다.
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=run-daily-pipeline --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --intervals=TARGET"
+```
+
 ### discoverMonthlyKlineJob
 사용자가 `market_type + symbols + intervals`를 입력하면 Binance monthly kline 디렉터리 listing을 조회해 존재하는 ZIP 파일을 찾는다.
 
@@ -285,6 +314,9 @@ wcwdfu.weasel.batch.binance.ingestion
 wcwdfu.weasel.batch.binance.infra
   Binance public data URL 생성, directory listing HTTP client, ZIP downloader, exchangeInfo client
 
+wcwdfu.weasel.batch.binance.pipeline
+  일별 coordinator, 심볼별 상태 전이, 제한된 worker pool 실행
+
 wcwdfu.weasel.batch.search.feature
   저장된 kline_candle에서 chart window embedding 생성, metadata summary 계산, pgvector feature table upsert
 ```
@@ -303,10 +335,10 @@ wcwdfu.weasel.batch.search.feature
 - `symbols=ALL`은 `SPOT`, `USD_M_FUTURES`만 지원한다. `COIN_M_FUTURES`는 아직 없다.
 - `intervals=TARGET`은 지원하며 배치 수집 대상인 `5m,1h,1d`로 해석한다. Binance 전체 interval을 뜻하는 `intervals=ALL`은 사용하지 않는다.
 - ZIP 내부 CSV row를 Spring Batch row chunk로 streaming 처리하지는 않는다. 현재는 파일 단위 처리 안에서 CSV를 파싱하고 JDBC batch upsert한다.
-- 병렬 worker는 DB claim으로 중복 처리를 방지하지만, 내부 스레드 풀 방식은 아직 사용하지 않는다.
+- 월별 `ingestPendingKlineJob`은 여러 JVM 프로세스와 DB claim으로 병렬화한다. 일별 `runDailyMarketDataPipelineJob`은 한 JVM 안의 고정 4-worker thread pool로 서로 다른 심볼을 병렬 처리한다.
 - `aggregateKlineCandlesJob`은 저장된 기본 interval에서 파생 interval을 만든다. 현재 `5m -> 15m,30m`, `1h -> 2h,4h,6h,8h,12h`, `1d -> 3d,1w` 집계를 지원한다.
 
 ## 다음 개선
 1. `COIN_M_FUTURES symbols=ALL` 지원
-2. `startMonth`, `endMonth` optional discovery filter 추가
+2. 일별 pipeline 상태 조회·복구 어드민 기능
 3. 필요 시 ZIP 내부 CSV row 단위 chunk 처리로 import step 개선

@@ -1,7 +1,7 @@
 # Binance Batch Handoff
 
 ## 목적
-다음 세션에서 Binance 과거 캔들 배치 작업을 바로 이어가기 위한 전용 handoff다.
+다음 세션에서 Binance 과거 캔들 배치 작업을 바로 이어가기 위한 전용 handoff다. 이 문서의 월별 backfill 기록은 유지하되, 현재 일별 자동화 상태와 정책은 `daily-binance-candle-automation_ko.md`를 최우선 기준으로 사용한다.
 
 기존 일반 handoff 문서는 건드리지 않는다. 이 문서는 Binance batch 구현, 운영 명령어, 현재 주의점, 다음 작업만 다룬다.
 
@@ -27,6 +27,10 @@ ingestSingleKlineFileJob
 discoverAndIngestKlineJob
 ensureCandlePartitionsJob
 aggregateKlineCandlesJob
+generateChartWindowFeaturesJob
+syncBinanceSymbolCatalogJob
+checkDailyKlineSourceJob
+runDailyMarketDataPipelineJob
 ```
 
 CLI alias:
@@ -38,6 +42,10 @@ CLI alias:
 --job=discover-and-ingest
 --job=ensure-candle-partitions
 --job=aggregate-candles
+--job=generate-chart-window-features
+--job=sync-symbols
+--job=check-daily-source
+--job=run-daily-pipeline
 ```
 
 ## 핵심 테이블
@@ -172,14 +180,8 @@ SKIPPED    : 스킵 처리용 상태
 .\gradlew.bat :weasel-batch:bootRun --args="--job=ingest-pending --market-types=SPOT --quote-assets=USDT --intervals=1h --statuses=FAILED --limit=50000 --claim-size=500"
 ```
 
-### IMPORTING stale 재처리
-작업이 끝났는데도 `IMPORTING`으로 남은 row가 있으면 아래처럼 재처리할 수 있다.
-
-```powershell
-.\gradlew.bat :weasel-batch:bootRun --args="--job=ingest-pending --market-types=SPOT --quote-assets=USDT --intervals=1d --statuses=IMPORTING --limit=50000 --claim-size=500"
-```
-
-단, 실제 worker가 아직 돌고 있으면 먼저 꺼졌는지 확인해야 한다.
+### IMPORTING lease 만료 복구
+worker가 비정상 종료해 `IMPORTING`으로 남은 row는 `lease_until`이 지난 뒤 다음 `ingest-pending` 실행에서 자동 재선점한다. 활성 worker와의 중복 처리를 막기 위해 `--statuses=IMPORTING` 직접 선택은 허용하지 않는다. 기본 lease는 60분이며, 누적 최대 시도 횟수를 소진한 row는 `FAILED`로 유지한다.
 
 ### 5m에서 15m, 30m 생성
 ```powershell
@@ -270,13 +272,7 @@ order by c.interval_code;
 
 이 구조로 중복 처리를 방지한다.
 
-주의:
-
-```text
-worker가 IMPORTING으로 바꾼 직후 죽으면 row가 IMPORTING에 남을 수 있다.
-지금은 --statuses=IMPORTING으로 수동 재처리 가능하다.
-나중에는 stale IMPORTING 복구 job을 따로 만드는 게 좋다.
-```
+worker가 `IMPORTING`으로 바꾼 직후 죽더라도 lease 만료 후 다른 worker가 자동 재선점한다. optimistic lock version과 claim token으로 이전 worker의 뒤늦은 결과가 새 worker의 상태를 덮어쓰지 못하게 한다.
 
 ## 파티션 deadlock 대응
 예전 구조는 import 중 `CREATE TABLE ... PARTITION OF ...`를 실행했다.
@@ -344,16 +340,16 @@ SPOT BTCUSDT 2020-01
 우선순위 높은 순서:
 
 1. 백엔드 candles API에 latest-limit 조회 추가
-2. stale IMPORTING 복구 job 추가
-3. Binance daily ZIP 보정 job 추가
-4. 최근 미완성 월/최신 데이터 보정 전략 정리
-5. 실시간 closed candle 수집 설계
-6. stale IMPORTING 복구 job 자동화
-7. `COIN_M_FUTURES symbols=ALL` 지원
-8. 배포 DB 용량/비용 전략 재검토 후 로컬 과거 캔들 이전 재개
+2. smoke 완료 후 남은 실패 주입·단계 재개·중복 실행 방어 E2E 검증
+3. 일별 run·심볼·누락 파일을 조회하고 `STALE`을 재개하는 어드민 기능
+4. 서버 준비 후 systemd timer, 단일 실행 보장, 로그·알림 구성
+5. 심볼 분리 전 날짜 run의 legacy pipeline 컬럼·도메인 메서드 제거 여부를 향후 전진 migration으로 별도 검토
+6. `COIN_M_FUTURES symbols=ALL` 지원
+7. 배포 DB 용량/비용 전략 재검토 후 로컬 과거 캔들 이전 재개
 
 ## 작업 시 주의
 - 마이그레이션 스크립트는 사용자가 명시하지 않는 한 건드리지 않는다.
+- 일별 자동화 migration은 V17~V19로 통합됐고 기존 로컬 DB의 구형 V20~V26 이력도 백업 후 제거했다. 새 V20은 중복 캔들 lookup 인덱스를 제거하므로 다음 버전은 V21부터 사용한다.
 - API supported interval 목록과 batch target interval 목록은 다르다.
 - batch target은 `5m,1h,1d`이고, API/schema는 더 많은 interval을 지원한다.
 - 기존 일반 handoff 문서는 건드리지 않는다.

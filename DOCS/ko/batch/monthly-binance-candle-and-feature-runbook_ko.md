@@ -99,7 +99,7 @@ SKIPPED    : 스킵 처리용 상태. 일반 월별 캔들 적재 흐름에서�
 ```text
 일반 병렬 적재는 statuses=DISCOVERED만 사용한다.
 FAILED는 원인을 조치한 뒤 statuses=FAILED로 재시도한다.
-IMPORTING은 active worker가 모두 종료된 뒤 stale 복구용으로만 단일 프로세스에서 처리한다.
+IMPORTING은 직접 status로 선택하지 않는다. lease가 만료되면 다음 ingest-pending 실행이 자동 재선점한다.
 ```
 
 ## 3. 기본 캔들 적재
@@ -125,11 +125,12 @@ CSV를 파싱해서 kline_candle에 upsert한다.
 단, 일반 병렬 적재에서는 statuses=DISCOVERED만 사용한다.
 ```
 
-`IMPORTING` 복구 주의:
+`IMPORTING` lease 복구:
 
 ```text
-statuses=IMPORTING은 active worker를 모두 멈춘 뒤 복구용으로만 사용한다.
-IMPORTING까지 포함한 명령을 여러 프로세스에서 동시에 돌리지 않는다.
+활성 worker와 중복 적재하지 않도록 statuses=IMPORTING 직접 선택은 금지한다.
+비정상 종료로 남은 row는 기본 60분 lease 만료 후 다음 worker가 자동 재선점한다.
+claim token과 optimistic lock version이 이전 worker의 뒤늦은 상태 덮어쓰기를 막는다.
 ```
 
 FAILED 재시도:
@@ -362,8 +363,8 @@ order by feature_table, interval_code;
 ## 운영 메모
 
 ```text
-SPOT daily ZIP은 보통 다음날 한국시간 오전 11시 전후에 올라온다.
-USD-M futures daily ZIP은 보통 다음날 한국시간 오후 6~7시 전후에 올라온다.
+daily ZIP 공개 시각은 고정값으로 가정하지 않는다. 일별 자동화는 기대 파일 중 하나가 발견된 뒤에만 4시간 간격 확인 횟수를 계산한다.
+일별 실행의 6회 경고·18회 STALE·심볼별 독립 처리 정책은 daily-binance-candle-automation_ko.md를 따른다.
 월별 ZIP은 Binance public data에 target month 파일이 올라온 뒤 실행한다.
-SPOT + USD_M_FUTURES를 함께 처리할 때는 늦게 올라오는 쪽 기준으로 실행한다.
+SPOT + USD_M_FUTURES 일별 처리는 시장 전체를 기다리지 않고 준비된 심볼부터 진행한다.
 ```
