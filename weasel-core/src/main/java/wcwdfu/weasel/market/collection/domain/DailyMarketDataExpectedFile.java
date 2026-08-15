@@ -119,6 +119,10 @@ public class DailyMarketDataExpectedFile {
         return status;
     }
 
+    public Instant getCheckedAt() {
+        return checkedAt;
+    }
+
     public MarketDataFile getMarketDataFile() {
         return marketDataFile;
     }
