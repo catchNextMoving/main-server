@@ -111,7 +111,7 @@ public record ChartWindowFeatureGenerationRequest(
             .toList();
     }
 
-    private static void validate(ChartWindowFeatureGenerationRequest request) {
+    public static void validate(ChartWindowFeatureGenerationRequest request) {
         for (int windowSize : request.windowSizes()) {
             if (!ChartWindowFeaturePolicy.SUPPORTED_WINDOW_SIZES.contains(windowSize)) {
                 throw new IllegalArgumentException("Unsupported window-size: " + windowSize);

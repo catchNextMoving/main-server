@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -20,6 +21,43 @@ import wcwdfu.weasel.batch.search.dto.ChartWindowFeatureGenerationRequest;
 import wcwdfu.weasel.batch.search.dto.ChartWindowFeatureGenerationResult;
 
 class ChartWindowFeatureGenerationServiceTest {
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void explicitlyRequestedHistoricalSymbolShouldNotRequireCurrentTradingStatus() {
+        NamedParameterJdbcTemplate jdbcTemplate = mock(NamedParameterJdbcTemplate.class);
+        AtomicReference<String> symbolSql = new AtomicReference<>();
+        AtomicReference<Map<String, Object>> symbolParameters = new AtomicReference<>();
+        when(jdbcTemplate.query(anyString(), any(Map.class), any(RowMapper.class)))
+            .thenAnswer(invocation -> {
+                String sql = invocation.getArgument(0, String.class);
+                if (sql.contains("from market_symbol")) {
+                    symbolSql.set(sql);
+                    symbolParameters.set(invocation.getArgument(1));
+                }
+                return List.of();
+            });
+        ChartWindowFeatureGenerationService service = new ChartWindowFeatureGenerationService(
+            jdbcTemplate,
+            new ChartWindowFeatureCalculator(),
+            mock(ChartWindowFeatureWriter.class)
+        );
+
+        service.generate(new ChartWindowFeatureGenerationRequest(
+            List.of(),
+            List.of("DELISTEDUSDT"),
+            List.of("USDT"),
+            List.of("1d"),
+            List.of(24),
+            1,
+            "chart-window-v1",
+            Instant.parse("2024-01-01T00:00:00Z"),
+            Instant.parse("2024-01-02T00:00:00Z")
+        ));
+
+        assertThat(symbolSql.get()).contains("status = 'TRADING' or :symbolsEmpty = false");
+        assertThat(symbolParameters.get().get("symbolsEmpty")).isEqualTo(false);
+    }
 
     @Test
     @SuppressWarnings({"unchecked", "rawtypes"})

@@ -16,7 +16,7 @@ final class KlineCandleAggregationSql {
                 join market_symbol ms on ms.id = c.market_symbol_id
                 %s
                 where c.interval_code = :sourceInterval
-                  and c.open_time >= :startTime
+                  and c.open_time >= :sourceStartTime
                   and c.open_time < :sourceEndTime
                   and ms.exchange = 'BINANCE'
                   and (:marketTypesEmpty = true or ms.market_type in (:marketTypes))
@@ -91,8 +91,8 @@ final class KlineCandleAggregationSql {
                 current_timestamp,
                 current_timestamp
             from completed_groups
-            where bucket_open_time >= :startTime
-              and bucket_open_time < :endTime
+            where bucket_open_time < :rangeEndTime
+              and bucket_open_time + (:targetSeconds * interval '1 second') > :rangeStartTime
             on conflict (market_symbol_id, interval_code, open_time)
             do update set
                 close_time = excluded.close_time,

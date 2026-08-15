@@ -2,6 +2,7 @@ package wcwdfu.weasel.batch.binance.dto;
 
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.Locale;
 import org.springframework.core.env.Environment;
 import wcwdfu.weasel.batch.binance.job.BinanceJobProperties;
 import wcwdfu.weasel.market.datafile.domain.MarketDataPeriodType;
@@ -93,7 +94,7 @@ public record BinancePeriodFilter(
     ) {
         String value = BinanceJobProperties.get(environment, "period-type");
         if (value != null && !value.isBlank()) {
-            return MarketDataPeriodType.valueOf(value.trim().toUpperCase().replace('-', '_'));
+            return MarketDataPeriodType.valueOf(value.trim().toUpperCase(Locale.ROOT).replace('-', '_'));
         }
         if (hasMonthRange) {
             return MarketDataPeriodType.MONTHLY;

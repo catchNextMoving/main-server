@@ -47,6 +47,24 @@ public class ChartWindowFeatureGenerationService {
         if (symbols.isEmpty()) {
             return new ChartWindowFeatureGenerationResult(0, 0L, 0L, 0L);
         }
+        if (symbols.size() == 1) {
+            ChartWindowFeatureSymbol symbol = symbols.get(0);
+            SymbolGenerationResult result;
+            try {
+                result = generateSymbol(symbol, request);
+            } catch (RuntimeException exception) {
+                throw new IllegalStateException(
+                    "Failed to generate chart window features for symbol: " + symbol.symbol(),
+                    exception
+                );
+            }
+            return new ChartWindowFeatureGenerationResult(
+                1,
+                result.generatedWindowCount(),
+                result.affectedRowCount(),
+                result.skippedWindowCount()
+            );
+        }
 
         LongAdder generatedWindowCount = new LongAdder();
         LongAdder affectedRowCount = new LongAdder();
@@ -219,7 +237,7 @@ public class ChartWindowFeatureGenerationService {
                 symbol
             from market_symbol
             where exchange = 'BINANCE'
-              and status = 'TRADING'
+              and (status = 'TRADING' or :symbolsEmpty = false)
               and (:marketTypesEmpty = true or market_type in (:marketTypes))
               and (:symbolsEmpty = true or symbol in (:symbols))
               and (:quoteAssetsEmpty = true or quote_asset in (:quoteAssets))
