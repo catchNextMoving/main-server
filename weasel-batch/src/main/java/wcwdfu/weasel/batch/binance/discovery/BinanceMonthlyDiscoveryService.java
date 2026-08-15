@@ -143,7 +143,10 @@ public class BinanceMonthlyDiscoveryService {
                 symbol,
                 null,
                 null,
-                MarketSymbolStatus.UNKNOWN
+                MarketSymbolStatus.UNKNOWN,
+                null,
+                null,
+                null
             ))
             .toList();
     }

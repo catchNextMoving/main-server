@@ -7,10 +7,13 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import org.springframework.stereotype.Component;
 import wcwdfu.weasel.batch.binance.dto.BinanceSymbolInfo;
@@ -28,12 +31,19 @@ public class BinanceExchangeInfoClient {
 
     public BinanceExchangeInfoClient(ObjectMapper objectMapper) {
         this.httpClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(10))
             .followRedirects(HttpClient.Redirect.NORMAL)
             .build();
         this.objectMapper = objectMapper;
     }
 
     public List<BinanceSymbolInfo> listTradingSymbols(MarketType marketType, Collection<String> quoteAssets) {
+        return listSymbols(marketType, quoteAssets).stream()
+            .filter(symbol -> symbol.status() == MarketSymbolStatus.TRADING)
+            .toList();
+    }
+
+    public List<BinanceSymbolInfo> listSymbols(MarketType marketType, Collection<String> quoteAssets) {
         if (marketType == MarketType.COIN_M_FUTURES) {
             throw new IllegalArgumentException("symbols=ALL is not supported for COIN_M_FUTURES yet.");
         }
@@ -47,35 +57,59 @@ public class BinanceExchangeInfoClient {
 
         List<BinanceSymbolInfo> results = new ArrayList<>();
         for (JsonNode symbolNode : symbols) {
-            String status = symbolNode.path("status").asText("");
-            String symbol = symbolNode.path("symbol").asText("");
-            String baseAsset = symbolNode.path("baseAsset").asText(null);
-            String quoteAsset = symbolNode.path("quoteAsset").asText(null);
-            if (!"TRADING".equals(status)) {
-                continue;
-            }
+            String providerStatus = symbolNode.path("status").asString("").trim().toUpperCase(Locale.ROOT);
+            String symbol = symbolNode.path("symbol").asString("");
+            String baseAsset = symbolNode.path("baseAsset").asString(null);
+            String quoteAsset = symbolNode.path("quoteAsset").asString(null);
             if (marketType == MarketType.USD_M_FUTURES && !isPerpetualContract(symbolNode)) {
                 continue;
             }
             if (symbol.isBlank() || quoteAsset == null || quoteAsset.isBlank()) {
                 continue;
             }
-            if (!normalizedQuoteAssets.isEmpty() && !normalizedQuoteAssets.contains(quoteAsset.toUpperCase())) {
+            if (!normalizedQuoteAssets.isEmpty()
+                && !normalizedQuoteAssets.contains(quoteAsset.toUpperCase(Locale.ROOT))) {
                 continue;
             }
             results.add(new BinanceSymbolInfo(
                 marketType,
-                symbol.toUpperCase(),
-                baseAsset == null ? null : baseAsset.toUpperCase(),
-                quoteAsset.toUpperCase(),
-                MarketSymbolStatus.TRADING
+                symbol.toUpperCase(Locale.ROOT),
+                baseAsset == null ? null : baseAsset.toUpperCase(Locale.ROOT),
+                quoteAsset.toUpperCase(Locale.ROOT),
+                mapStatus(providerStatus),
+                providerStatus,
+                readEpochMillis(symbolNode, "onboardDate"),
+                isDelistedStatus(providerStatus) ? readEpochMillis(symbolNode, "deliveryDate") : null
             ));
         }
         return results;
     }
 
+    MarketSymbolStatus mapStatus(String providerStatus) {
+        return switch (providerStatus) {
+            case "TRADING" -> MarketSymbolStatus.TRADING;
+            case "BREAK" -> MarketSymbolStatus.BREAK;
+            case "HALT", "SETTLING", "PRE_SETTLE" -> MarketSymbolStatus.HALT;
+            case "CLOSE", "CLOSED", "EXPIRED", "DELISTED" -> MarketSymbolStatus.DELISTED;
+            default -> MarketSymbolStatus.UNKNOWN;
+        };
+    }
+
+    private boolean isDelistedStatus(String providerStatus) {
+        return mapStatus(providerStatus) == MarketSymbolStatus.DELISTED;
+    }
+
+    private Instant readEpochMillis(JsonNode node, String fieldName) {
+        JsonNode value = node.path(fieldName);
+        if (!value.canConvertToLong()) {
+            return null;
+        }
+        long epochMillis = value.asLong();
+        return epochMillis > 0 ? Instant.ofEpochMilli(epochMillis) : null;
+    }
+
     private boolean isPerpetualContract(JsonNode symbolNode) {
-        return "PERPETUAL".equals(symbolNode.path("contractType").asText(""));
+        return "PERPETUAL".equals(symbolNode.path("contractType").asString(""));
     }
 
     private JsonNode fetchExchangeInfo(MarketType marketType) {
@@ -89,6 +123,7 @@ public class BinanceExchangeInfoClient {
 
         try {
             HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+                .timeout(Duration.ofSeconds(30))
                 .GET()
                 .build();
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
@@ -109,7 +144,7 @@ public class BinanceExchangeInfoClient {
         Set<String> results = new HashSet<>();
         for (String quoteAsset : quoteAssets) {
             if (quoteAsset != null && !quoteAsset.isBlank()) {
-                results.add(quoteAsset.trim().toUpperCase());
+                results.add(quoteAsset.trim().toUpperCase(Locale.ROOT));
             }
         }
         return results;
