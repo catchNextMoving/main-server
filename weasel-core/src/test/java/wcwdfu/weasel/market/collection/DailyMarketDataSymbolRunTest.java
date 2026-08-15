@@ -1,0 +1,112 @@
+package wcwdfu.weasel.market.collection;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import org.junit.jupiter.api.Test;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataRun;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataRunStatus;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataSymbolRun;
+import wcwdfu.weasel.market.symbol.domain.Exchange;
+import wcwdfu.weasel.market.symbol.domain.MarketSymbol;
+import wcwdfu.weasel.market.symbol.domain.MarketSymbolStatus;
+import wcwdfu.weasel.market.symbol.domain.MarketType;
+
+class DailyMarketDataSymbolRunTest {
+
+    @Test
+    void readySymbolAndMissingSymbolAdvanceIndependently() {
+        DailyMarketDataRun dailyRun = dailyRun();
+        DailyMarketDataSymbolRun ready = symbolRun(dailyRun, "BTCUSDT");
+        DailyMarketDataSymbolRun missing = symbolRun(dailyRun, "ETHUSDT");
+        Instant firstCheck = Instant.parse("2026-08-14T00:00:00Z");
+
+        ready.recordSourceCheck(3, 1, true, 6, 18, firstCheck, firstCheck.plus(Duration.ofHours(4)));
+        missing.recordSourceCheck(2, 1, true, 6, 18, firstCheck, firstCheck.plus(Duration.ofHours(4)));
+
+        assertThat(ready.getStatus()).isEqualTo(DailyMarketDataRunStatus.READY);
+        assertThat(missing.getStatus()).isEqualTo(DailyMarketDataRunStatus.WAITING_SOURCE);
+
+        for (int attempt = 2; attempt <= 18; attempt++) {
+            Instant checkedAt = firstCheck.plus(Duration.ofHours(4L * (attempt - 1)));
+            missing.recordSourceCheck(
+                2,
+                attempt,
+                true,
+                6,
+                18,
+                checkedAt,
+                checkedAt.plus(Duration.ofHours(4))
+            );
+            if (attempt == 6) {
+                assertThat(missing.getStatus()).isEqualTo(DailyMarketDataRunStatus.SOURCE_NOT_READY);
+            }
+        }
+
+        assertThat(ready.getStatus()).isEqualTo(DailyMarketDataRunStatus.READY);
+        assertThat(missing.getStatus()).isEqualTo(DailyMarketDataRunStatus.STALE);
+        assertThat(missing.getSourceCheckAttemptCount()).isEqualTo(18);
+        assertThat(missing.getNextSourceCheckAt()).isNull();
+    }
+
+    @Test
+    void featureCompletionShouldRejectNegativeResultCounts() {
+        DailyMarketDataSymbolRun symbolRun = symbolRun(dailyRun(), "BTCUSDT");
+        Instant checkedAt = Instant.parse("2026-08-14T00:00:00Z");
+        String executionToken = "pipeline-token";
+
+        symbolRun.recordSourceCheck(3, 1, true, 6, 18, checkedAt, null);
+        symbolRun.claimPipeline(executionToken, checkedAt, checkedAt.plus(Duration.ofHours(6)));
+        symbolRun.completeIngestion(
+            executionToken,
+            3,
+            0,
+            checkedAt.plusSeconds(1),
+            checkedAt.plus(Duration.ofHours(6))
+        );
+        symbolRun.completeAggregation(
+            executionToken,
+            10,
+            checkedAt.plusSeconds(2),
+            checkedAt.plus(Duration.ofHours(6))
+        );
+
+        assertThatThrownBy(() -> symbolRun.completeFeatures(
+            executionToken,
+            -1,
+            0,
+            0,
+            checkedAt.plusSeconds(3)
+        ))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("must not be negative");
+    }
+
+    private DailyMarketDataRun dailyRun() {
+        return new DailyMarketDataRun(
+            LocalDate.parse("2026-08-13"),
+            "scope",
+            6,
+            18,
+            6
+        );
+    }
+
+    private DailyMarketDataSymbolRun symbolRun(DailyMarketDataRun dailyRun, String symbol) {
+        return new DailyMarketDataSymbolRun(
+            dailyRun,
+            new MarketSymbol(
+                Exchange.BINANCE,
+                MarketType.SPOT,
+                symbol,
+                symbol.replace("USDT", ""),
+                "USDT",
+                MarketSymbolStatus.TRADING
+            ),
+            3
+        );
+    }
+}

@@ -6,10 +6,12 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.LocalDate;
+import java.time.Duration;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -18,6 +20,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import wcwdfu.weasel.batch.binance.dto.BinanceKlineIngestionRequest;
 import wcwdfu.weasel.batch.binance.dto.BinanceKlineFile;
+import wcwdfu.weasel.batch.binance.dto.BinanceKlineFileAvailability;
 import wcwdfu.weasel.batch.binance.dto.BinancePeriodFilter;
 import wcwdfu.weasel.market.datafile.domain.MarketDataPeriodType;
 import wcwdfu.weasel.market.symbol.domain.MarketType;
@@ -33,6 +36,7 @@ public class BinancePublicDataClient {
     public BinancePublicDataClient(BinancePublicDataUrlBuilder urlBuilder) {
         this.urlBuilder = urlBuilder;
         this.httpClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(10))
             .followRedirects(HttpClient.Redirect.NORMAL)
             .build();
     }
@@ -52,7 +56,7 @@ public class BinancePublicDataClient {
         YearMonth startMonth,
         YearMonth endMonth
     ) {
-        String normalizedSymbol = symbol.toUpperCase();
+        String normalizedSymbol = symbol.toUpperCase(Locale.ROOT);
         if (startMonth != null && endMonth != null) {
             return listMonthlyKlineFilesInRange(marketType, normalizedSymbol, interval, startMonth, endMonth);
         }
@@ -86,7 +90,7 @@ public class BinancePublicDataClient {
         if (periodFilter.periodType() == MarketDataPeriodType.DAILY) {
             return listDailyKlineFilesInRange(
                 marketType,
-                symbol.toUpperCase(),
+                symbol.toUpperCase(Locale.ROOT),
                 interval,
                 periodFilter.startDay(),
                 periodFilter.endDay()
@@ -240,10 +244,11 @@ public class BinancePublicDataClient {
     private String fetchDirectory(String directoryUrl) {
         try {
             HttpRequest request = HttpRequest.newBuilder(URI.create(directoryUrl))
+                .timeout(Duration.ofSeconds(30))
                 .GET()
                 .build();
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-            log.info(
+            log.debug(
                 "Fetched Binance data listing. url={}, status={}, bodyLength={}",
                 directoryUrl,
                 response.statusCode(),
@@ -263,5 +268,29 @@ public class BinancePublicDataClient {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Interrupted while listing Binance data directory. url=" + directoryUrl, e);
         }
+    }
+
+    public BinanceKlineFileAvailability checkDailyKlineFile(
+        MarketType marketType,
+        String symbol,
+        String interval,
+        LocalDate day
+    ) {
+        String normalizedSymbol = symbol.toUpperCase(Locale.ROOT);
+        String listingUrl = urlBuilder.buildDailyKlineFileListingUrl(
+            marketType,
+            normalizedSymbol,
+            interval,
+            day
+        );
+        String body = fetchDirectory(listingUrl);
+        String fileName = "%s-%s-%s.zip".formatted(normalizedSymbol, interval, day);
+        return parseAvailability(body, fileName);
+    }
+
+    BinanceKlineFileAvailability parseAvailability(String listingBody, String fileName) {
+        boolean zipAvailable = listingBody.contains(fileName + "</Key>");
+        boolean checksumAvailable = listingBody.contains(fileName + ".CHECKSUM</Key>");
+        return new BinanceKlineFileAvailability(zipAvailable, checksumAvailable);
     }
 }
