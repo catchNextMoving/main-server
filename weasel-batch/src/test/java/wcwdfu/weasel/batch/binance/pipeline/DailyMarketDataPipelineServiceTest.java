@@ -1,0 +1,252 @@
+package wcwdfu.weasel.batch.binance.pipeline;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.time.Duration;
+import java.time.LocalDate;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
+import wcwdfu.weasel.batch.binance.aggregation.KlineCandleAggregationService;
+import wcwdfu.weasel.batch.binance.discovery.DailyKlineSourceReadinessService;
+import wcwdfu.weasel.batch.binance.dto.BinanceKlineIngestionResult;
+import wcwdfu.weasel.batch.binance.dto.DailyKlineSourceCheckRequest;
+import wcwdfu.weasel.batch.binance.dto.DailyKlineSourceCheckResult;
+import wcwdfu.weasel.batch.binance.dto.DailyMarketDataPipelineRequest;
+import wcwdfu.weasel.batch.binance.dto.DailyMarketDataPipelineResult;
+import wcwdfu.weasel.batch.binance.dto.KlineCandleAggregationResult;
+import wcwdfu.weasel.batch.binance.ingestion.BinanceKlineIngestionService;
+import wcwdfu.weasel.batch.binance.ingestion.KlineCandlePartitionManager;
+import wcwdfu.weasel.batch.search.dto.ChartWindowFeatureGenerationResult;
+import wcwdfu.weasel.batch.search.feature.ChartWindowFeatureGenerationService;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataRunStatus;
+import wcwdfu.weasel.market.datafile.domain.MarketDataFile;
+import wcwdfu.weasel.market.symbol.domain.MarketType;
+
+class DailyMarketDataPipelineServiceTest {
+
+    private final DailyKlineSourceReadinessService readinessService = mock(DailyKlineSourceReadinessService.class);
+    private final DailyMarketDataRunStateService stateService = mock(DailyMarketDataRunStateService.class);
+    private final DailyMarketDataSymbolRunStateService symbolStateService = mock(
+        DailyMarketDataSymbolRunStateService.class
+    );
+    private final DailyMarketDataFileService fileService = mock(DailyMarketDataFileService.class);
+    private final BinanceKlineIngestionService ingestionService = mock(BinanceKlineIngestionService.class);
+    private final KlineCandlePartitionManager partitionManager = mock(KlineCandlePartitionManager.class);
+    private final KlineCandleAggregationService aggregationService = mock(KlineCandleAggregationService.class);
+    private final ChartWindowFeatureGenerationService featureService = mock(ChartWindowFeatureGenerationService.class);
+    private final DailySymbolPipelineExecutor symbolPipelineExecutor = mock(DailySymbolPipelineExecutor.class);
+    private final DailyMarketDataPipelineService service = new DailyMarketDataPipelineService(
+        readinessService,
+        stateService,
+        symbolStateService,
+        fileService,
+        ingestionService,
+        partitionManager,
+        aggregationService,
+        featureService,
+        symbolPipelineExecutor
+    );
+
+    DailyMarketDataPipelineServiceTest() {
+        doAnswer(invocation -> {
+            List<? extends Runnable> tasks = invocation.getArgument(0);
+            tasks.forEach(Runnable::run);
+            return null;
+        }).when(symbolPipelineExecutor).executeAll(any());
+    }
+
+    @Test
+    void readySymbolShouldCompleteWhileAnotherSymbolIsStillWaiting() {
+        DailyMarketDataPipelineRequest request = request();
+        DailyPipelineFiles files = new DailyPipelineFiles(List.of(10L, 11L), List.of("BTCUSDT"));
+        MarketDataFile first = mock(MarketDataFile.class);
+        MarketDataFile second = mock(MarketDataFile.class);
+        when(readinessService.check(request.sourceCheckRequest())).thenReturn(new DailyKlineSourceCheckResult(
+            1L,
+            DailyMarketDataRunStatus.WAITING_SOURCE,
+            1,
+            6,
+            18,
+            4,
+            2,
+            2,
+            List.of("SPOT:ETHUSDT:5m:MISSING_ZIP", "SPOT:ETHUSDT:1h:MISSING_ZIP")
+        ));
+        DailySymbolPipelineTarget target = new DailySymbolPipelineTarget(100L, MarketType.SPOT, "BTCUSDT");
+        when(symbolStateService.processableTargets(1L)).thenReturn(List.of(target));
+        when(symbolStateService.claim(eq(100L), any(), eq(Duration.ofHours(6))))
+            .thenReturn(DailyMarketDataRunStatus.INGESTING);
+        when(fileService.registerExpectedFiles(100L)).thenReturn(files);
+        when(fileService.claimForIngestion(10L, request)).thenReturn(first);
+        when(fileService.claimForIngestion(11L, request)).thenReturn(second);
+        when(ingestionService.ingest(any(MarketDataFile.class)))
+            .thenReturn(new BinanceKlineIngestionResult("source", 1, 1));
+        DailyPipelineFileSummary fileSummary = new DailyPipelineFileSummary(2, 2, 0);
+        when(fileService.summarize(files.marketDataFileIds())).thenReturn(fileSummary);
+        when(aggregationService.aggregate(any())).thenReturn(new KlineCandleAggregationResult(4));
+        ChartWindowFeatureGenerationResult featureResult = new ChartWindowFeatureGenerationResult(1, 12, 12, 0);
+        when(featureService.generate(any())).thenReturn(featureResult);
+        DailyMarketDataPipelineResult partiallyCompleted = new DailyMarketDataPipelineResult(
+            1L, DailyMarketDataRunStatus.WAITING_SOURCE, 2, 1, 0, 0, 1, 4, 2, 0, 12, 12, 12, 0
+        );
+        when(stateService.result(1L)).thenReturn(partiallyCompleted);
+
+        DailyMarketDataPipelineResult result = service.run(request);
+
+        assertThat(result.status()).isEqualTo(DailyMarketDataRunStatus.WAITING_SOURCE);
+        verify(ingestionService).ingest(first);
+        verify(ingestionService).ingest(second);
+        verify(aggregationService, org.mockito.Mockito.times(3)).aggregate(any());
+        InOrder stages = inOrder(symbolStateService, featureService);
+        stages.verify(symbolStateService).recordIngestionProgress(eq(100L), any(), eq(fileSummary));
+        stages.verify(symbolStateService)
+            .completeIngestion(eq(100L), any(), eq(fileSummary), eq(Duration.ofHours(6)));
+        stages.verify(symbolStateService).completeAggregation(eq(100L), any(), eq(12), eq(Duration.ofHours(6)));
+        stages.verify(featureService).generate(any());
+        stages.verify(symbolStateService).completeFeatures(eq(100L), any(), eq(featureResult));
+        verify(stateService).summarizeSymbols(1L);
+    }
+
+    @Test
+    void sourceNotReadyShouldStopBeforeClaimingPipeline() {
+        DailyMarketDataPipelineRequest request = request();
+        when(readinessService.check(request.sourceCheckRequest()))
+            .thenReturn(new DailyKlineSourceCheckResult(
+                1L,
+                DailyMarketDataRunStatus.WAITING_SOURCE,
+                1,
+                6,
+                18,
+                2,
+                1,
+                1,
+                List.of("SPOT:BTCUSDT:1d:MISSING_ZIP")
+            ));
+        DailyMarketDataPipelineResult waiting = new DailyMarketDataPipelineResult(
+            1L, DailyMarketDataRunStatus.WAITING_SOURCE, 2, 0, 0, 0, 2, 2, 0, 0, 0, 0, 0, 0
+        );
+        when(stateService.result(1L)).thenReturn(waiting);
+        when(symbolStateService.processableTargets(1L)).thenReturn(List.of());
+
+        DailyMarketDataPipelineResult result = service.run(request);
+
+        assertThat(result.status()).isEqualTo(DailyMarketDataRunStatus.WAITING_SOURCE);
+        verify(symbolStateService, never()).claim(anyLong(), any(), any());
+        verify(fileService, never()).registerExpectedFiles(anyLong());
+        verify(stateService).summarizeSymbols(1L);
+    }
+
+    @Test
+    void failedSymbolShouldNotPreventNextSymbolFromBeingConsidered() {
+        DailyMarketDataPipelineRequest request = request();
+        DailySymbolPipelineTarget failed = new DailySymbolPipelineTarget(100L, MarketType.SPOT, "BTCUSDT");
+        DailySymbolPipelineTarget next = new DailySymbolPipelineTarget(101L, MarketType.SPOT, "ETHUSDT");
+        when(readinessService.check(request.sourceCheckRequest()))
+            .thenReturn(new DailyKlineSourceCheckResult(
+                1L,
+                DailyMarketDataRunStatus.READY,
+                1,
+                6,
+                18,
+                6,
+                6,
+                0,
+                List.of()
+            ));
+        when(symbolStateService.processableTargets(1L)).thenReturn(List.of(failed, next));
+        when(symbolStateService.claim(eq(100L), any(), eq(Duration.ofHours(6))))
+            .thenReturn(DailyMarketDataRunStatus.INGESTING);
+        when(fileService.registerExpectedFiles(100L)).thenThrow(new IllegalStateException("broken symbol"));
+        when(symbolStateService.claim(eq(101L), any(), eq(Duration.ofHours(6)))).thenReturn(null);
+        when(stateService.result(1L)).thenReturn(new DailyMarketDataPipelineResult(
+            1L, DailyMarketDataRunStatus.FAILED, 2, 0, 0, 1, 1, 6, 0, 0, 0, 0, 0, 0
+        ));
+
+        DailyMarketDataPipelineResult result = service.run(request);
+
+        assertThat(result.status()).isEqualTo(DailyMarketDataRunStatus.FAILED);
+        verify(symbolStateService).failIfOwned(eq(100L), any(), any(RuntimeException.class));
+        verify(symbolStateService).claim(eq(101L), any(), eq(Duration.ofHours(6)));
+        verify(stateService).summarizeSymbols(1L);
+    }
+
+    @Test
+    void failedFileShouldReceiveTwoAttemptsOnEveryPipelinePass() {
+        DailyMarketDataPipelineRequest request = request();
+        DailyPipelineFiles files = new DailyPipelineFiles(List.of(10L), List.of("BTCUSDT"));
+        MarketDataFile firstPassAttemptOne = mock(MarketDataFile.class);
+        MarketDataFile firstPassAttemptTwo = mock(MarketDataFile.class);
+        MarketDataFile secondPassAttemptOne = mock(MarketDataFile.class);
+        MarketDataFile secondPassAttemptTwo = mock(MarketDataFile.class);
+        when(readinessService.check(request.sourceCheckRequest())).thenReturn(new DailyKlineSourceCheckResult(
+            1L,
+            DailyMarketDataRunStatus.READY,
+            1,
+            6,
+            18,
+            3,
+            3,
+            0,
+            List.of()
+        ));
+        DailySymbolPipelineTarget target = new DailySymbolPipelineTarget(100L, MarketType.SPOT, "BTCUSDT");
+        when(symbolStateService.processableTargets(1L)).thenReturn(List.of(target));
+        when(symbolStateService.claim(eq(100L), any(), eq(Duration.ofHours(6))))
+            .thenReturn(DailyMarketDataRunStatus.INGESTING);
+        when(fileService.registerExpectedFiles(100L)).thenReturn(files);
+        when(fileService.claimForIngestion(10L, request)).thenReturn(
+            firstPassAttemptOne,
+            firstPassAttemptTwo,
+            secondPassAttemptOne,
+            secondPassAttemptTwo
+        );
+        when(ingestionService.ingest(any(MarketDataFile.class)))
+            .thenThrow(new IllegalStateException("temporary failure"));
+        when(fileService.summarize(files.marketDataFileIds())).thenReturn(new DailyPipelineFileSummary(1, 0, 1));
+        when(stateService.result(1L)).thenReturn(new DailyMarketDataPipelineResult(
+            1L, DailyMarketDataRunStatus.FAILED, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0
+        ));
+
+        service.run(request);
+        service.run(request);
+
+        verify(ingestionService).ingest(firstPassAttemptOne);
+        verify(ingestionService).ingest(firstPassAttemptTwo);
+        verify(ingestionService).ingest(secondPassAttemptOne);
+        verify(ingestionService).ingest(secondPassAttemptTwo);
+        verify(ingestionService, org.mockito.Mockito.times(4)).ingest(any(MarketDataFile.class));
+    }
+
+    private DailyMarketDataPipelineRequest request() {
+        return new DailyMarketDataPipelineRequest(
+            new DailyKlineSourceCheckRequest(
+                LocalDate.parse("2026-08-13"),
+                List.of(MarketType.SPOT),
+                List.of(),
+                List.of("USDT"),
+                List.of("5m", "1h", "1d"),
+                12,
+                18,
+                Duration.ofHours(1),
+                4
+            ),
+            2,
+            Duration.ofHours(1),
+            Duration.ofHours(6),
+            List.of("1h", "4h", "1d"),
+            List.of(24, 48),
+            "chart-window-v1"
+        );
+    }
+
+}

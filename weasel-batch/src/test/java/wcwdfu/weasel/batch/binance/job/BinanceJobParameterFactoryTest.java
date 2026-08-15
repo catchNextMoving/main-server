@@ -16,6 +16,8 @@ class BinanceJobParameterFactoryTest {
             .withProperty("claim-size", "500")
             .withProperty("target-month", "2026-05")
             .withProperty("target-day", "2026-05-17")
+            .withProperty("daily-ingestion-attempts-per-run", "2")
+            .withProperty("daily-symbol-worker-count", "4")
             .withProperty("target-intervals", "15m,30m");
         BinanceJobParameterFactory factory = new BinanceJobParameterFactory(environment);
 
@@ -28,6 +30,8 @@ class BinanceJobParameterFactoryTest {
         assertThat(parameters.getString("claimSize")).isEqualTo("500");
         assertThat(parameters.getString("targetMonth")).isEqualTo("2026-05");
         assertThat(parameters.getString("targetDay")).isEqualTo("2026-05-17");
+        assertThat(parameters.getString("dailyIngestionAttemptsPerRun")).isEqualTo("2");
+        assertThat(parameters.getString("dailySymbolWorkerCount")).isEqualTo("4");
         assertThat(parameters.getString("targetIntervals")).isEqualTo("15m,30m");
     }
 

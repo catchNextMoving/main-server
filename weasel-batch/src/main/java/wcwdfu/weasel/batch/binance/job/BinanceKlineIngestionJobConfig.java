@@ -18,6 +18,9 @@ public class BinanceKlineIngestionJobConfig {
     public static final String ENSURE_CANDLE_PARTITIONS_JOB_NAME = "ensureCandlePartitionsJob";
     public static final String AGGREGATE_CANDLES_JOB_NAME = "aggregateKlineCandlesJob";
     public static final String GENERATE_CHART_WINDOW_FEATURES_JOB_NAME = "generateChartWindowFeaturesJob";
+    public static final String SYNC_SYMBOL_CATALOG_JOB_NAME = "syncBinanceSymbolCatalogJob";
+    public static final String CHECK_DAILY_SOURCE_JOB_NAME = "checkDailyKlineSourceJob";
+    public static final String RUN_DAILY_PIPELINE_JOB_NAME = "runDailyMarketDataPipelineJob";
 
     @Bean
     Job discoverMonthlyKlineJob(
@@ -88,6 +91,40 @@ public class BinanceKlineIngestionJobConfig {
     ) {
         return new JobBuilder(GENERATE_CHART_WINDOW_FEATURES_JOB_NAME, jobRepository)
             .start(generateChartWindowFeaturesStep)
+            .build();
+    }
+
+    @Bean
+    Job syncBinanceSymbolCatalogJob(
+        JobRepository jobRepository,
+        @Qualifier("syncBinanceSymbolCatalogStep") Step syncBinanceSymbolCatalogStep
+    ) {
+        return new JobBuilder(SYNC_SYMBOL_CATALOG_JOB_NAME, jobRepository)
+            .start(syncBinanceSymbolCatalogStep)
+            .build();
+    }
+
+    @Bean
+    Job checkDailyKlineSourceJob(
+        JobRepository jobRepository,
+        @Qualifier("syncBinanceSymbolCatalogStep") Step syncBinanceSymbolCatalogStep,
+        @Qualifier("checkDailyKlineSourceStep") Step checkDailyKlineSourceStep
+    ) {
+        return new JobBuilder(CHECK_DAILY_SOURCE_JOB_NAME, jobRepository)
+            .start(syncBinanceSymbolCatalogStep)
+            .next(checkDailyKlineSourceStep)
+            .build();
+    }
+
+    @Bean
+    Job runDailyMarketDataPipelineJob(
+        JobRepository jobRepository,
+        @Qualifier("prepareDailyMarketDataPipelineStep") Step prepareDailyMarketDataPipelineStep,
+        @Qualifier("coordinateDailyMarketDataPipelinesStep") Step coordinateDailyMarketDataPipelinesStep
+    ) {
+        return new JobBuilder(RUN_DAILY_PIPELINE_JOB_NAME, jobRepository)
+            .start(prepareDailyMarketDataPipelineStep)
+            .next(coordinateDailyMarketDataPipelinesStep)
             .build();
     }
 }

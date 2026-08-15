@@ -169,9 +169,11 @@ source_time_unit in ('MILLISECONDS', 'MICROSECONDS')
 Indexes:
 
 ```text
-idx_kline_candle_lookup(market_symbol_id, interval_code, open_time)
 idx_kline_candle_source_file_id(source_file_id)
 ```
+
+Symbol, interval, and time lookups use the primary-key index with the same column order. V20 removes the
+redundant `idx_kline_candle_lookup` index.
 
 ## Partition Policy
 - `kline_candle` is a range-partitioned table by `open_time`.

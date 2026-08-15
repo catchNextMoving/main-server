@@ -1,9 +1,11 @@
 package wcwdfu.weasel.batch.binance.dto;
 
+import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
 import org.springframework.core.env.Environment;
 import wcwdfu.weasel.batch.binance.job.BinanceJobProperties;
+import wcwdfu.weasel.market.datafile.domain.MarketDataPeriodType;
 import wcwdfu.weasel.market.symbol.domain.MarketType;
 
 public record KlineCandleAggregationRequest(
@@ -12,36 +14,22 @@ public record KlineCandleAggregationRequest(
     List<String> quoteAssets,
     String sourceInterval,
     List<String> targetIntervals,
-    YearMonth startMonth,
-    YearMonth endMonth
+    BinancePeriodFilter periodFilter
 ) {
 
     public static KlineCandleAggregationRequest from(Environment environment) {
-        YearMonth targetMonth = getOptionalYearMonth(environment, "target-month");
-        YearMonth startMonth = getOptionalYearMonth(environment, "start-month");
-        YearMonth endMonth = getOptionalYearMonth(environment, "end-month");
-        if (targetMonth != null && (startMonth != null || endMonth != null)) {
-            throw new IllegalArgumentException("target-month cannot be combined with start-month/end-month.");
-        }
-        if (targetMonth != null) {
-            startMonth = targetMonth;
-            endMonth = targetMonth;
-        }
-        if (startMonth == null || endMonth == null) {
-            throw new IllegalArgumentException("target-month or start-month/end-month must be provided.");
-        }
-
         KlineCandleAggregationRequest request = new KlineCandleAggregationRequest(
             BinanceJobProperties.getOptionalMarketTypes(environment),
             BinanceJobProperties.getOptionalSymbolFilter(environment),
             BinanceJobProperties.getOptionalCsv(environment, "quote-assets", "quote-asset", true),
             BinanceJobProperties.get(environment, "source-interval", "5m"),
             BinanceJobProperties.getCsv(environment, "target-intervals", "target-interval", false, List.of("15m", "30m")),
-            startMonth,
-            endMonth
+            BinancePeriodFilter.from(environment, null)
         );
-        if (request.startMonth().isAfter(request.endMonth())) {
-            throw new IllegalArgumentException("start-month must be earlier than or equal to end-month.");
+        if (!request.periodFilter().hasRange()) {
+            throw new IllegalArgumentException(
+                "target-month, start-month/end-month, target-day, or start-day/end-day must be provided."
+            );
         }
         if (request.targetIntervals().contains(request.sourceInterval())) {
             throw new IllegalArgumentException("target-intervals cannot contain source-interval.");
@@ -49,11 +37,31 @@ public record KlineCandleAggregationRequest(
         return request;
     }
 
-    private static YearMonth getOptionalYearMonth(Environment environment, String key) {
-        String value = BinanceJobProperties.get(environment, key);
-        if (value == null || value.isBlank()) {
-            return null;
-        }
-        return YearMonth.parse(value.trim());
+    public MarketDataPeriodType periodType() {
+        return periodFilter.periodType();
+    }
+
+    public LocalDate rangeStartInclusive() {
+        return periodFilter.periodStartInclusive();
+    }
+
+    public LocalDate rangeEndExclusive() {
+        return periodFilter.periodEndExclusive();
+    }
+
+    public YearMonth startMonth() {
+        return periodFilter.startMonth();
+    }
+
+    public YearMonth endMonth() {
+        return periodFilter.endMonth();
+    }
+
+    public LocalDate startDay() {
+        return periodFilter.startDay();
+    }
+
+    public LocalDate endDay() {
+        return periodFilter.endDay();
     }
 }

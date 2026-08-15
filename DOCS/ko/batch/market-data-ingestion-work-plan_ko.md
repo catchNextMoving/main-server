@@ -6,10 +6,10 @@ Binance 과거 차트 데이터를 대규모로 수집하기 위한 현재 작�
 이 문서는 구현 상세보다 우선순위와 운영 방식을 정리한다. 세부 스키마와 candle 정책은 `DOCS/ko/market` 문서를 따르고, batch 구현 상세는 `DOCS/ko/batch/binance-market-data-ingestion_ko.md`를 따른다.
 
 ## 현재 결정 사항
-- WebSocket 기반 실시간 수집은 후순위로 둔다.
+- WebSocket 기반 실시간 수집은 현재 범위에서 구현하지 않는다.
 - 우선 ZIP 기반 과거 데이터 backfill을 구현한다.
 - 과거 대량 데이터는 `monthly` ZIP을 우선 사용한다.
-- `daily` ZIP은 최근 구간, 누락 구간, 월 마감 전 데이터 보정용으로 나중에 별도 job으로 구현한다.
+- `daily` ZIP은 일별 자동화 pipeline에서 날짜·시장·심볼 단위로 수집한다.
 - 전체 과거 데이터를 `daily` ZIP만으로 받는 방식은 파일 수가 너무 많으므로 피한다.
 - 사용자가 매번 기간을 지정하지 않아도 되게 만든다.
 - 내부적으로는 Binance ZIP 파일 단위에 맞춰 월별 또는 일별 수집 계획을 생성한다.
@@ -133,7 +133,7 @@ market_symbol_id + interval_code + open_time
 `ingest-pending`은 `FOR UPDATE SKIP LOCKED` 기반 claim을 사용하므로, 같은 명령어를 여러 프로세스에서 동시에 실행해도 서로 다른 `market_data_file` row를 처리한다. 대량 수집은 `discover-monthly`로 큐를 먼저 만든 뒤 `ingest-pending` worker를 여러 개 실행하는 방식을 기본 운영 형태로 본다. `limit`은 프로세스 전체 처리 상한이고, `claim-size`는 한 번에 선점하는 묶음 크기다.
 
 ## 현재 Batch Job 구조
-현재 batch는 하나의 tasklet switch가 아니라 실제 Spring Batch Job 일곱 개로 분리되어 있다.
+초기 작업계획 이후 일별 자동화가 추가되어, 현재 batch는 하나의 tasklet switch가 아니라 실제 Spring Batch Job 열 개로 분리되어 있다.
 
 ```text
 discoverMonthlyKlineJob
@@ -143,6 +143,9 @@ discoverAndIngestKlineJob
 ensureCandlePartitionsJob
 aggregateKlineCandlesJob
 generateChartWindowFeaturesJob
+syncBinanceSymbolCatalogJob
+checkDailyKlineSourceJob
+runDailyMarketDataPipelineJob
 ```
 
 각 Job은 Batch metadata에 별도 Job 이름으로 기록된다. 실행 인자는 JobParameters에 함께 기록한다.
@@ -159,21 +162,17 @@ binance.aggregation
 binance.discovery
 binance.ingestion
 binance.infra
+binance.pipeline
 search.feature
 ```
 
-`dto`에는 request/result record를 둔다. `aggregation`은 저장된 기본 candle에서 파생 candle을 만들고, `discovery`는 수집 계획 생성, `ingestion`은 ZIP import와 pending 처리, `infra`는 Binance public data HTTP 접근과 URL 생성을 담당한다. `search.feature`는 저장된 candle에서 검색엔진 서버용 chart window embedding을 생성한다.
+`dto`에는 request/result record를 둔다. `aggregation`은 저장된 기본 candle에서 파생 candle을 만들고, `discovery`는 수집 계획과 심볼 catalog를 관리한다. `ingestion`은 ZIP import와 pending 처리, `infra`는 Binance public data HTTP 접근과 URL 생성을 담당한다. `pipeline`은 일별 coordinator와 심볼별 상태·worker 실행을 담당하고, `search.feature`는 저장된 candle에서 검색엔진 서버용 chart window embedding을 생성한다.
 
-## WebSocket 수집 위치
-WebSocket 기반 실시간 수집은 현재 단계에서는 구현하지 않는다.
-
-추후 방향:
-- 최소 봉 정책에 맞춰 `5m` closed candle을 실시간 수집한다.
-- 상위 interval은 내부 집계로 만들 수 있는지 검토한다.
-- 정합성 보장을 위해 ZIP 기반 보정 job은 계속 유지한다.
+## 실시간 수집 범위
+WebSocket 기반 실시간 수집은 현재 구현·운영 계획에 포함하지 않는다. 현재 자동화 범위는 Binance 공식 daily ZIP 수집, DB 적재, 파생봉 집계와 fixed-window feature 생성까지다.
 
 ## 운영 방식
-초기 운영은 어드민 페이지보다 CLI 기반 반자동화를 우선한다.
+일별 수집은 `run-daily-pipeline`으로 자동화했으며, 서버 준비 전 운영 검증은 CLI로 수행한다.
 
 필요한 기능:
 - 수집 계획 생성
@@ -187,7 +186,9 @@ WebSocket 기반 실시간 수집은 현재 단계에서는 구현하지 않는�
 ## 다음 작업
 가장 가까운 다음 작업은 아래 순서다.
 
-1. `startMonth`, `endMonth` optional filter 추가
-2. `COIN_M_FUTURES symbols=ALL` 지원
-3. recent daily 보정 job 추가
-4. 필요 시 ZIP 내부 CSV row 단위 chunk 처리로 import 구조 개선
+1. smoke 완료 후 남은 실패 주입·단계 재개·중복 실행 방어 E2E 검증
+2. 일별 상태 조회·복구 어드민 기능
+3. 서버 준비 후 systemd와 단일 실행 정책 구성
+4. 날짜 run의 legacy pipeline 컬럼·도메인 메서드 제거 여부를 향후 전진 migration으로 별도 검토
+5. `COIN_M_FUTURES symbols=ALL` 지원
+6. 필요 시 ZIP 내부 CSV row 단위 chunk 처리로 import 구조 개선

@@ -4,6 +4,8 @@ import java.nio.file.Path;
 
 public record DownloadedBinanceFile(
     Path path,
-    long fileSizeBytes
+    long fileSizeBytes,
+    String checksum,
+    String checksumAlgorithm
 ) {
 }

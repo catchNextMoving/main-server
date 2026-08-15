@@ -12,6 +12,9 @@ import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.Objects;
 
 @Entity
 @Table(
@@ -69,6 +72,27 @@ public class MarketSymbol {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
     private MarketSymbolStatus status;
+
+    @Column(name = "provider_status", length = 40)
+    private String providerStatus;
+
+    @Column(name = "provider_listed_at")
+    private Instant providerListedAt;
+
+    @Column(name = "provider_delisted_at")
+    private Instant providerDelistedAt;
+
+    @Column(name = "first_seen_at", nullable = false)
+    private Instant firstSeenAt;
+
+    @Column(name = "last_seen_at", nullable = false)
+    private Instant lastSeenAt;
+
+    @Column(name = "missing_observation_count", nullable = false)
+    private int missingObservationCount;
+
+    @Column(name = "last_missing_observation_date")
+    private LocalDate lastMissingObservationDate;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -132,6 +156,7 @@ public class MarketSymbol {
         this.baseAsset = baseAsset;
         this.quoteAsset = quoteAsset;
         this.status = status;
+        this.providerStatus = status.name();
     }
 
     public Long getId() {
@@ -194,11 +219,84 @@ public class MarketSymbol {
         return status;
     }
 
+    public String getProviderStatus() {
+        return providerStatus;
+    }
+
+    public Instant getProviderListedAt() {
+        return providerListedAt;
+    }
+
+    public Instant getProviderDelistedAt() {
+        return providerDelistedAt;
+    }
+
+    public Instant getFirstSeenAt() {
+        return firstSeenAt;
+    }
+
+    public Instant getLastSeenAt() {
+        return lastSeenAt;
+    }
+
+    public int getMissingObservationCount() {
+        return missingObservationCount;
+    }
+
+    public LocalDate getLastMissingObservationDate() {
+        return lastMissingObservationDate;
+    }
+
     public void updateMetadata(String baseAsset, String quoteAsset, MarketSymbolStatus status) {
         this.baseAsset = baseAsset;
         this.quoteAsset = quoteAsset;
         this.currency = quoteAsset;
         this.status = status;
+        if ("BINANCE".equals(exchange) && baseAsset != null && quoteAsset != null) {
+            this.displayName = binanceDisplayName(MarketType.valueOf(marketType), symbol, baseAsset, quoteAsset);
+        }
+    }
+
+    public boolean observeProviderState(
+        String baseAsset,
+        String quoteAsset,
+        MarketSymbolStatus status,
+        String providerStatus,
+        Instant providerListedAt,
+        Instant providerDelistedAt,
+        Instant observedAt
+    ) {
+        boolean statusChanged = this.status != status || !Objects.equals(this.providerStatus, providerStatus);
+        updateMetadata(baseAsset, quoteAsset, status);
+        this.providerStatus = providerStatus;
+        this.providerListedAt = providerListedAt;
+        this.providerDelistedAt = providerDelistedAt;
+        if (firstSeenAt == null) {
+            firstSeenAt = observedAt;
+        }
+        lastSeenAt = observedAt;
+        missingObservationCount = 0;
+        lastMissingObservationDate = null;
+        return statusChanged;
+    }
+
+    public boolean recordMissingObservation(int delistedThreshold, Instant observedAt) {
+        if (delistedThreshold < 1) {
+            throw new IllegalArgumentException("delistedThreshold must be greater than zero.");
+        }
+        LocalDate observationDate = observedAt.atZone(ZoneOffset.UTC).toLocalDate();
+        if (lastMissingObservationDate != null && !observationDate.isAfter(lastMissingObservationDate)) {
+            return false;
+        }
+        lastMissingObservationDate = observationDate;
+        missingObservationCount++;
+        if (missingObservationCount < delistedThreshold || status == MarketSymbolStatus.DELISTED) {
+            return false;
+        }
+        status = MarketSymbolStatus.DELISTED;
+        providerStatus = "MISSING_FROM_EXCHANGE_INFO";
+        providerDelistedAt = observedAt;
+        return true;
     }
 
     private static String normalizeAssetClass(String assetClass) {
@@ -249,6 +347,12 @@ public class MarketSymbol {
         Instant now = Instant.now();
         this.createdAt = now;
         this.updatedAt = now;
+        if (firstSeenAt == null) {
+            firstSeenAt = now;
+        }
+        if (lastSeenAt == null) {
+            lastSeenAt = now;
+        }
     }
 
     @PreUpdate

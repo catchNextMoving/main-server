@@ -14,6 +14,7 @@ import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import jakarta.persistence.Version;
 import java.time.Instant;
 import java.time.LocalDate;
 import wcwdfu.weasel.market.symbol.domain.MarketSymbol;
@@ -95,6 +96,22 @@ public class MarketDataFile {
     @Column(name = "imported_at")
     private Instant importedAt;
 
+    @Column(name = "claimed_at")
+    private Instant claimedAt;
+
+    @Column(name = "lease_until")
+    private Instant leaseUntil;
+
+    @Column(name = "next_attempt_at")
+    private Instant nextAttemptAt;
+
+    @Column(name = "attempt_count", nullable = false)
+    private int attemptCount;
+
+    @Version
+    @Column(nullable = false)
+    private long version;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -154,6 +171,38 @@ public class MarketDataFile {
         return status;
     }
 
+    public String getStoragePath() {
+        return storagePath;
+    }
+
+    public String getChecksum() {
+        return checksum;
+    }
+
+    public String getChecksumAlgorithm() {
+        return checksumAlgorithm;
+    }
+
+    public Long getFileSizeBytes() {
+        return fileSizeBytes;
+    }
+
+    public Instant getClaimedAt() {
+        return claimedAt;
+    }
+
+    public Instant getLeaseUntil() {
+        return leaseUntil;
+    }
+
+    public Instant getNextAttemptAt() {
+        return nextAttemptAt;
+    }
+
+    public int getAttemptCount() {
+        return attemptCount;
+    }
+
     public void markDownloaded(String storagePath, String checksum, String checksumAlgorithm, long fileSizeBytes) {
         this.storagePath = storagePath;
         this.checksum = checksum;
@@ -161,6 +210,18 @@ public class MarketDataFile {
         this.fileSizeBytes = fileSizeBytes;
         this.status = MarketDataFileStatus.DOWNLOADED;
         this.downloadedAt = Instant.now();
+        this.errorMessage = null;
+    }
+
+    public void markClaimed(Instant claimedAt, Instant leaseUntil) {
+        if (claimedAt == null || leaseUntil == null || !leaseUntil.isAfter(claimedAt)) {
+            throw new IllegalArgumentException("leaseUntil must be later than claimedAt.");
+        }
+        this.claimedAt = claimedAt;
+        this.leaseUntil = leaseUntil;
+        this.nextAttemptAt = null;
+        this.attemptCount++;
+        this.status = MarketDataFileStatus.IMPORTING;
         this.errorMessage = null;
     }
 
@@ -174,11 +235,19 @@ public class MarketDataFile {
         this.importedRowCount = importedRowCount;
         this.status = MarketDataFileStatus.IMPORTED;
         this.importedAt = Instant.now();
+        this.leaseUntil = null;
+        this.nextAttemptAt = null;
         this.errorMessage = null;
     }
 
     public void markFailed(String errorMessage) {
+        markFailed(errorMessage, null);
+    }
+
+    public void markFailed(String errorMessage, Instant nextAttemptAt) {
         this.status = MarketDataFileStatus.FAILED;
+        this.leaseUntil = null;
+        this.nextAttemptAt = nextAttemptAt;
         this.errorMessage = errorMessage;
     }
 

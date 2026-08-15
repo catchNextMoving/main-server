@@ -1,5 +1,6 @@
 package wcwdfu.weasel.batch.binance.ingestion;
 
+import java.time.Instant;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -21,8 +22,33 @@ public class BinancePendingFileClaimService {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public List<MarketDataFile> claim(BinancePendingIngestionRequest request, List<String> intervals, int claimLimit) {
+        Instant claimTime = Instant.now();
         boolean periodRangeEmpty = !request.periodFilter().hasRange();
-        List<Long> claimedIds = dataFileRepository.claimQueueIds(
+        while (true) {
+            List<Long> claimedIds = claimQueueIds(request, intervals, claimLimit, periodRangeEmpty, claimTime);
+            if (claimedIds.isEmpty()) {
+                return List.of();
+            }
+
+            List<MarketDataFile> selectedFiles = dataFileRepository.findClaimedQueueByIdIn(claimedIds);
+            List<MarketDataFile> claimedFiles = selectedFiles.stream()
+                .filter(file -> recoverOrClaim(file, request, claimTime))
+                .toList();
+            dataFileRepository.saveAllAndFlush(selectedFiles);
+            if (!claimedFiles.isEmpty()) {
+                return claimedFiles;
+            }
+        }
+    }
+
+    private List<Long> claimQueueIds(
+        BinancePendingIngestionRequest request,
+        List<String> intervals,
+        int claimLimit,
+        boolean periodRangeEmpty,
+        Instant claimTime
+    ) {
+        return dataFileRepository.claimQueueIds(
             request.statuses().stream().map(MarketDataFileStatus::name).toList(),
             collectionOrAllMarketTypeNames(request.marketTypes()),
             request.marketTypes().isEmpty(),
@@ -37,17 +63,24 @@ public class BinancePendingFileClaimService {
             request.periodFilter().periodStartInclusive(),
             request.periodFilter().periodEndExclusive(),
             periodRangeEmpty,
+            claimTime,
+            request.maxAttempts(),
             claimLimit
         );
-        if (claimedIds.isEmpty()) {
-            return List.of();
-        }
+    }
 
-        List<MarketDataFile> claimedFiles = dataFileRepository.findClaimedQueueByIdIn(claimedIds);
-        for (MarketDataFile claimedFile : claimedFiles) {
-            claimedFile.markImporting();
+    boolean recoverOrClaim(
+        MarketDataFile dataFile,
+        BinancePendingIngestionRequest request,
+        Instant claimTime
+    ) {
+        if (dataFile.getStatus() == MarketDataFileStatus.IMPORTING
+            && dataFile.getAttemptCount() >= request.maxAttempts()) {
+            dataFile.markFailed("Ingestion lease expired after maximum attempts.");
+            return false;
         }
-        return dataFileRepository.saveAllAndFlush(claimedFiles);
+        dataFile.markClaimed(claimTime, claimTime.plus(request.leaseDuration()));
+        return true;
     }
 
     private List<String> collectionOrAllMarketTypeNames(List<MarketType> marketTypes) {

@@ -1,0 +1,85 @@
+package wcwdfu.weasel.batch.binance.pipeline;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.time.Duration;
+import java.time.LocalDate;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import wcwdfu.weasel.batch.binance.dto.DailyKlineSourceCheckRequest;
+import wcwdfu.weasel.batch.binance.dto.DailyMarketDataCoordinatorRequest;
+import wcwdfu.weasel.batch.binance.dto.DailyMarketDataCoordinatorResult;
+import wcwdfu.weasel.batch.binance.dto.DailyMarketDataPipelineRequest;
+import wcwdfu.weasel.batch.binance.dto.DailyMarketDataPipelineResult;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataRunStatus;
+import wcwdfu.weasel.market.symbol.domain.MarketType;
+
+class DailyMarketDataCoordinatorServiceTest {
+
+    @Test
+    void oneTargetFailureDoesNotBlockRemainingTargets() {
+        DailyMarketDataCoordinatorPlanner planner = mock(DailyMarketDataCoordinatorPlanner.class);
+        DailyMarketDataPipelineService pipelineService = mock(DailyMarketDataPipelineService.class);
+        DailyMarketDataCoordinatorService service = new DailyMarketDataCoordinatorService(planner, pipelineService);
+        DailyMarketDataCoordinatorRequest request = request();
+        LocalDate failedDay = LocalDate.parse("2026-08-12");
+        LocalDate waitingDay = LocalDate.parse("2026-08-13");
+        when(pipelineService.run(request.pipelineRequest().withTargetDay(failedDay)))
+            .thenThrow(new IllegalStateException("temporary failure"));
+        when(pipelineService.run(request.pipelineRequest().withTargetDay(waitingDay)))
+            .thenReturn(new DailyMarketDataPipelineResult(
+                2L,
+                DailyMarketDataRunStatus.WAITING_SOURCE,
+                1,
+                0,
+                0,
+                0,
+                1,
+                3,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+            ));
+
+        DailyMarketDataCoordinatorResult result = service.coordinate(
+            request,
+            List.of(failedDay, waitingDay)
+        );
+
+        assertThat(result.plannedRunCount()).isEqualTo(2);
+        assertThat(result.failedRunCount()).isEqualTo(1);
+        assertThat(result.waitingRunCount()).isEqualTo(1);
+        assertThat(result.staleRunCount()).isZero();
+    }
+
+    private DailyMarketDataCoordinatorRequest request() {
+        DailyKlineSourceCheckRequest sourceRequest = new DailyKlineSourceCheckRequest(
+            LocalDate.parse("2026-08-13"),
+            List.of(MarketType.SPOT),
+            List.of("BTCUSDT"),
+            List.of("USDT"),
+            List.of("5m", "1h", "1d"),
+            6,
+            18,
+            Duration.ofHours(4),
+            4
+        );
+        return new DailyMarketDataCoordinatorRequest(
+            new DailyMarketDataPipelineRequest(
+                sourceRequest,
+                2,
+                Duration.ofHours(1),
+                Duration.ofHours(6),
+                List.of("1h"),
+                List.of(24),
+                "chart-window-v1"
+            ),
+            3
+        );
+    }
+}

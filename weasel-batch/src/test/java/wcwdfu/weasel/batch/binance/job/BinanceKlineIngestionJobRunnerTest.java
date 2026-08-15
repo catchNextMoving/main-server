@@ -1,0 +1,82 @@
+package wcwdfu.weasel.batch.binance.job;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.batch.core.BatchStatus;
+import org.springframework.batch.core.job.Job;
+import org.springframework.batch.core.job.JobExecution;
+import org.springframework.batch.core.job.parameters.JobParameters;
+import org.springframework.batch.core.launch.JobOperator;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.mock.env.MockEnvironment;
+
+class BinanceKlineIngestionJobRunnerTest {
+
+    private final JobOperator jobOperator = mock(JobOperator.class);
+    private final Job job = mock(Job.class);
+    private final BinanceJobParameterFactory parameterFactory = mock(BinanceJobParameterFactory.class);
+
+    @Test
+    void completedJobShouldReturnSuccessfulProcessExitCode() throws Exception {
+        MockEnvironment environment = new MockEnvironment().withProperty("job", "run-daily-pipeline");
+        JobParameters parameters = new JobParameters();
+        JobExecution execution = mock(JobExecution.class);
+        when(parameterFactory.build("run-daily-pipeline")).thenReturn(parameters);
+        when(jobOperator.start(job, parameters)).thenReturn(execution);
+        when(execution.getStatus()).thenReturn(BatchStatus.COMPLETED);
+        BinanceKlineIngestionJobRunner runner = runner(environment);
+
+        runner.run(mock(ApplicationArguments.class));
+
+        assertThat(runner.getExitCode()).isZero();
+        verify(jobOperator).start(job, parameters);
+    }
+
+    @Test
+    void failedJobShouldReturnFailedProcessExitCode() throws Exception {
+        MockEnvironment environment = new MockEnvironment().withProperty("job", "run-daily-pipeline");
+        JobParameters parameters = new JobParameters();
+        JobExecution execution = mock(JobExecution.class);
+        when(parameterFactory.build("run-daily-pipeline")).thenReturn(parameters);
+        when(jobOperator.start(job, parameters)).thenReturn(execution);
+        when(execution.getStatus()).thenReturn(BatchStatus.FAILED);
+        BinanceKlineIngestionJobRunner runner = runner(environment);
+
+        runner.run(mock(ApplicationArguments.class));
+
+        assertThat(runner.getExitCode()).isEqualTo(1);
+    }
+
+    @Test
+    void disabledBatchShouldExitSuccessfullyWithoutLaunchingAJob() throws Exception {
+        BinanceKlineIngestionJobRunner runner = runner(new MockEnvironment());
+
+        runner.run(mock(ApplicationArguments.class));
+
+        assertThat(runner.getExitCode()).isZero();
+        verify(jobOperator, never()).start(job, new JobParameters());
+    }
+
+    private BinanceKlineIngestionJobRunner runner(MockEnvironment environment) {
+        return new BinanceKlineIngestionJobRunner(
+            jobOperator,
+            job,
+            job,
+            job,
+            job,
+            job,
+            job,
+            job,
+            job,
+            job,
+            job,
+            environment,
+            parameterFactory
+        );
+    }
+}

@@ -1,6 +1,7 @@
 package wcwdfu.weasel.batch.binance.aggregation;
 
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import org.slf4j.Logger;
@@ -42,14 +43,15 @@ public class KlineCandleAggregationService {
         }
 
         log.info(
-            "Completed kline candle aggregation. marketTypes={}, symbols={}, quoteAssets={}, sourceInterval={}, targetIntervals={}, startMonth={}, endMonth={}, affectedRowCount={}",
+            "Completed kline candle aggregation. marketTypes={}, symbols={}, quoteAssets={}, sourceInterval={}, targetIntervals={}, periodType={}, rangeStart={}, rangeEndExclusive={}, affectedRowCount={}",
             request.marketTypes(),
             request.symbols(),
             request.quoteAssets(),
             request.sourceInterval(),
             request.targetIntervals(),
-            request.startMonth(),
-            request.endMonth(),
+            request.periodType(),
+            request.rangeStartInclusive(),
+            request.rangeEndExclusive(),
             affectedRowCount
         );
         return new KlineCandleAggregationResult(affectedRowCount);
@@ -67,6 +69,8 @@ public class KlineCandleAggregationService {
             sourceInterval,
             targetInterval
         );
+        Instant rangeStart = request.rangeStartInclusive().atStartOfDay().toInstant(ZoneOffset.UTC);
+        Instant rangeEnd = request.rangeEndExclusive().atStartOfDay().toInstant(ZoneOffset.UTC);
 
         MapSqlParameterSource parameters = new MapSqlParameterSource()
             .addValue("sourceInterval", sourceInterval.getCode())
@@ -75,22 +79,10 @@ public class KlineCandleAggregationService {
             .addValue("expectedSourceCount", expectedSourceCount)
             .addValue("lastSourceOffsetSeconds", lastSourceOffsetSeconds)
             .addValue("weekAnchorOffsetSeconds", WEEK_ANCHOR_OFFSET_SECONDS)
-            .addValue("startTime", Timestamp.from(request.startMonth().atDay(1).atStartOfDay().toInstant(ZoneOffset.UTC)))
-            .addValue(
-                "endTime",
-                Timestamp.from(request.endMonth().plusMonths(1).atDay(1).atStartOfDay().toInstant(ZoneOffset.UTC))
-            )
-            .addValue(
-                "sourceEndTime",
-                Timestamp.from(
-                    request.endMonth()
-                        .plusMonths(1)
-                        .atDay(1)
-                        .atStartOfDay()
-                        .plusSeconds(lastSourceOffsetSeconds)
-                        .toInstant(ZoneOffset.UTC)
-                )
-            )
+            .addValue("rangeStartTime", Timestamp.from(rangeStart))
+            .addValue("rangeEndTime", Timestamp.from(rangeEnd))
+            .addValue("sourceStartTime", Timestamp.from(rangeStart.minusSeconds(lastSourceOffsetSeconds)))
+            .addValue("sourceEndTime", Timestamp.from(rangeEnd.plusSeconds(lastSourceOffsetSeconds)))
             .addValue("marketTypes", enumFilterValues(request.marketTypes()))
             .addValue("marketTypesEmpty", request.marketTypes().isEmpty())
             .addValue("symbols", stringFilterValues(request.symbols()))
@@ -101,13 +93,13 @@ public class KlineCandleAggregationService {
         int affectedRows = jdbcTemplate.update(KlineCandleAggregationSql.upsertSql(bucketPolicy), parameters);
 
         log.info(
-            "Aggregated kline candles. sourceInterval={}, targetInterval={}, bucketPolicy={}, expectedSourceCount={}, startMonth={}, endMonth={}, affectedRows={}",
+            "Aggregated kline candles. sourceInterval={}, targetInterval={}, bucketPolicy={}, expectedSourceCount={}, rangeStart={}, rangeEndExclusive={}, affectedRows={}",
             sourceInterval.getCode(),
             targetInterval.getCode(),
             bucketPolicy.name(),
             expectedSourceCount,
-            request.startMonth(),
-            request.endMonth(),
+            request.rangeStartInclusive(),
+            request.rangeEndExclusive(),
             affectedRows
         );
         return affectedRows;
