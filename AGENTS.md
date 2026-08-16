@@ -56,6 +56,7 @@ Service identity: "Historical Crypto Chart Similarity Search"
 
 ## 4) Development Rules
 - Prefer existing code style and patterns.
+- When a control-flow statement such as `if`, `else`, `for`, or `while` has exactly one short statement and the entire construct remains clearly readable on one line, omit braces and keep it on one line (for example, `if (dataFile == null) break;`). Keep braces when the body has multiple statements, contains comments, is nested or ambiguous, or would make the line long or difficult to scan.
 - Do not do out-of-scope refactors without explicit agreement.
 - Add/update tests together with code changes whenever possible.
 - Remove unused imports, dead helpers, obsolete branches, and other unused code instead of leaving cleanup for later.
