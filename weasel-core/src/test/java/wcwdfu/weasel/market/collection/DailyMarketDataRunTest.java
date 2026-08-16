@@ -77,6 +77,21 @@ class DailyMarketDataRunTest {
     }
 
     @Test
+    void sourceCheckErrorDoesNotCountAsMissingOrConsumePublicationAttempt() {
+        DailyMarketDataRun run = run(6, 2);
+        Instant checkedAt = Instant.parse("2026-08-14T11:00:00Z");
+
+        run.recordSourceCheck(1, 0, 1, true, checkedAt, Duration.ofHours(1));
+
+        assertThat(run.getStatus()).isEqualTo(DailyMarketDataRunStatus.WAITING_SOURCE);
+        assertThat(run.getSourceCheckAttemptCount()).isZero();
+        assertThat(run.getReadyFileCount()).isEqualTo(1);
+        assertThat(run.getMissingFileCount()).isZero();
+        assertThat(run.getCheckErrorFileCount()).isEqualTo(1);
+        assertThat(run.getNextSourceCheckAt()).isEqualTo(checkedAt.plus(Duration.ofHours(1)));
+    }
+
+    @Test
     void firstPublishedObjectStartsAttemptWindow() {
         DailyMarketDataRun run = run(12, 6);
         Instant checkedAt = Instant.parse("2026-08-14T11:00:00Z");

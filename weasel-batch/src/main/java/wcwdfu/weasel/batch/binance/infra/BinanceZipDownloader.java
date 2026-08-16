@@ -32,7 +32,7 @@ public class BinanceZipDownloader {
 
     private static final String CHECKSUM_ALGORITHM = "SHA-256";
     private static final Pattern CHECKSUM_PATTERN = Pattern.compile("(?i)^([a-f0-9]{64})\\s+\\*?(.+?)\\s*$");
-    private static final Pattern SAFE_PATH_SEGMENT = Pattern.compile("[A-Za-z0-9_-]+");
+    private static final Pattern SAFE_PATH_SEGMENT = Pattern.compile("[\\p{L}\\p{N}_-]+");
 
     private final Path storageDirectory;
     private final HttpClient httpClient;

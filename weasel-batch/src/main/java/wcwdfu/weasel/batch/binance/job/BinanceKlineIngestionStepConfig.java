@@ -297,6 +297,10 @@ public class BinanceKlineIngestionStepConfig {
                     .putInt("missingFileCount", result.missingFileCount());
                 contribution.getStepExecution().getExecutionContext()
                     .putString("missingFiles", String.join(",", result.missingFiles()));
+                contribution.getStepExecution().getExecutionContext()
+                    .putInt("checkErrorFileCount", result.checkErrorFileCount());
+                contribution.getStepExecution().getExecutionContext()
+                    .putString("checkErrorFiles", String.join(",", result.checkErrorFiles()));
                 return RepeatStatus.FINISHED;
             }, transactionManager)
             .build();

@@ -61,6 +61,9 @@ public class DailyMarketDataRun {
     @Column(name = "missing_file_count", nullable = false)
     private int missingFileCount;
 
+    @Column(name = "check_error_file_count", nullable = false)
+    private int checkErrorFileCount;
+
     @Column(name = "first_source_checked_at")
     private Instant firstSourceCheckedAt;
 
@@ -220,6 +223,10 @@ public class DailyMarketDataRun {
         return missingFileCount;
     }
 
+    public int getCheckErrorFileCount() {
+        return checkErrorFileCount;
+    }
+
     public Instant getSourceReadyAt() {
         return sourceReadyAt;
     }
@@ -328,7 +335,7 @@ public class DailyMarketDataRun {
         return status != DailyMarketDataRunStatus.COMPLETED
             && status != DailyMarketDataRunStatus.STALE
             && status != DailyMarketDataRunStatus.RETRY_EXHAUSTED
-            && missingFileCount > 0
+            && (missingFileCount > 0 || checkErrorFileCount > 0)
             && (nextSourceCheckAt == null || !nextSourceCheckAt.isAfter(now));
     }
 
@@ -338,14 +345,31 @@ public class DailyMarketDataRun {
         Instant checkedAt,
         Duration retryInterval
     ) {
-        if (readyFileCount < 0 || readyFileCount > expectedFileCount) {
-            throw new IllegalArgumentException("readyFileCount must be within the expected file count.");
-        }
+        recordSourceCheck(
+            readyFileCount,
+            expectedFileCount - readyFileCount,
+            0,
+            publicationDetected,
+            checkedAt,
+            retryInterval
+        );
+    }
+
+    public void recordSourceCheck(
+        int readyFileCount,
+        int missingFileCount,
+        int checkErrorFileCount,
+        boolean publicationDetected,
+        Instant checkedAt,
+        Duration retryInterval
+    ) {
+        validateSourceFileCounts(readyFileCount, missingFileCount, checkErrorFileCount);
         if (retryInterval.isZero() || retryInterval.isNegative()) {
             throw new IllegalArgumentException("retryInterval must be greater than zero.");
         }
         this.readyFileCount = readyFileCount;
-        missingFileCount = expectedFileCount - readyFileCount;
+        this.missingFileCount = missingFileCount;
+        this.checkErrorFileCount = checkErrorFileCount;
         if (firstSourceCheckedAt == null) {
             firstSourceCheckedAt = checkedAt;
         }
@@ -361,9 +385,16 @@ public class DailyMarketDataRun {
             return;
         }
 
+        if (missingFileCount == 0 && checkErrorFileCount > 0) {
+            status = DailyMarketDataRunStatus.WAITING_SOURCE;
+            errorMessage = "One or more Binance daily source checks failed and will be retried.";
+            nextSourceCheckAt = checkedAt.plus(retryInterval);
+            return;
+        }
+
         sourceCheckAttemptCount++;
 
-        if (missingFileCount == 0) {
+        if (missingFileCount == 0 && checkErrorFileCount == 0) {
             status = DailyMarketDataRunStatus.READY;
             sourceReadyAt = checkedAt;
             nextSourceCheckAt = null;
@@ -383,6 +414,17 @@ public class DailyMarketDataRun {
         }
         status = DailyMarketDataRunStatus.WAITING_SOURCE;
         nextSourceCheckAt = checkedAt.plus(retryInterval);
+    }
+
+    private void validateSourceFileCounts(
+        int readyFileCount,
+        int missingFileCount,
+        int checkErrorFileCount
+    ) {
+        if (readyFileCount < 0 || missingFileCount < 0 || checkErrorFileCount < 0
+            || readyFileCount + missingFileCount + checkErrorFileCount != expectedFileCount) {
+            throw new IllegalArgumentException("Source file counts must be non-negative and total expectedFileCount.");
+        }
     }
 
     public boolean claimPipeline(String executionToken, Instant claimedAt, Instant leaseUntil) {
@@ -556,9 +598,12 @@ public class DailyMarketDataRun {
         }
         failedAt = null;
         failureStage = null;
-        if (missingFileCount == 0 && activeSymbolCount > 0) {
+        if (missingFileCount == 0 && checkErrorFileCount == 0 && activeSymbolCount > 0) {
             status = DailyMarketDataRunStatus.READY;
             errorMessage = null;
+        } else if (missingFileCount == 0 && checkErrorFileCount > 0) {
+            status = DailyMarketDataRunStatus.WAITING_SOURCE;
+            errorMessage = "One or more Binance daily source checks failed and will be retried.";
         } else if (sourceCheckAttemptCount >= sourceDelayWarningAttempts) {
             status = DailyMarketDataRunStatus.SOURCE_NOT_READY;
             errorMessage = "One or more symbol source groups are delayed beyond the warning threshold.";

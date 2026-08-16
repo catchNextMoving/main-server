@@ -22,6 +22,14 @@ public interface MarketSymbolRepository extends JpaRepository<MarketSymbol, Long
 
     List<MarketSymbol> findAllByExchangeAndMarketType(String exchange, String marketType);
 
+    @Query("""
+        select min(ms.firstSeenAt)
+        from MarketSymbol ms
+        where ms.exchange = 'BINANCE'
+          and ms.marketType = :marketType
+        """)
+    Optional<Instant> findBinanceCatalogObservationStartedAt(@Param("marketType") String marketType);
+
     @Query(value = """
         with ordered_history as (
             select

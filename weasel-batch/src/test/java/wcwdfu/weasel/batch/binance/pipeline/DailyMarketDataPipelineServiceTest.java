@@ -80,7 +80,9 @@ class DailyMarketDataPipelineServiceTest {
             4,
             2,
             2,
-            List.of("SPOT:ETHUSDT:5m:MISSING_ZIP", "SPOT:ETHUSDT:1h:MISSING_ZIP")
+            0,
+            List.of("SPOT:ETHUSDT:5m:MISSING_ZIP", "SPOT:ETHUSDT:1h:MISSING_ZIP"),
+            List.of()
         ));
         DailySymbolPipelineTarget target = new DailySymbolPipelineTarget(100L, MarketType.SPOT, "BTCUSDT");
         when(symbolStateService.processableTargets(1L)).thenReturn(List.of(target));
@@ -130,7 +132,9 @@ class DailyMarketDataPipelineServiceTest {
                 2,
                 1,
                 1,
-                List.of("SPOT:BTCUSDT:1d:MISSING_ZIP")
+                0,
+                List.of("SPOT:BTCUSDT:1d:MISSING_ZIP"),
+                List.of()
             ));
         DailyMarketDataPipelineResult waiting = new DailyMarketDataPipelineResult(
             1L, DailyMarketDataRunStatus.WAITING_SOURCE, 2, 0, 0, 0, 0, 2, 2, 0, 0, 0, 0, 0, 0
@@ -161,6 +165,8 @@ class DailyMarketDataPipelineServiceTest {
                 6,
                 6,
                 0,
+                0,
+                List.of(),
                 List.of()
             ));
         when(symbolStateService.processableTargets(1L)).thenReturn(List.of(failed, next));
@@ -197,6 +203,8 @@ class DailyMarketDataPipelineServiceTest {
             3,
             3,
             0,
+            0,
+            List.of(),
             List.of()
         ));
         DailySymbolPipelineTarget target = new DailySymbolPipelineTarget(100L, MarketType.SPOT, "BTCUSDT");

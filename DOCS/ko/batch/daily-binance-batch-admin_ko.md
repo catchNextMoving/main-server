@@ -15,9 +15,9 @@ Binance 일일 자동화의 운영 상태를 로그 없이 확인할 수 있는 
 
 ### 날짜·심볼·파일 상태
 
-- 날짜 run은 기대/준비/누락/적재 성공/적재 실패 파일 수와 집계·feature 결과 합계를 제공한다.
+- 날짜 run은 기대/준비/누락/확인 오류/적재 성공/적재 실패 파일 수와 집계·feature 결과 합계를 제공한다.
 - 심볼 run은 현재 단계, 실패 단계와 오류 메시지를 제공한다.
-- expected file은 ZIP/CHECKSUM 공개 상태와 연결된 `market_data_file` 적재 상태를 제공한다.
+- expected file은 ZIP/CHECKSUM 공개 상태와 연결된 `market_data_file` 적재 상태를 제공한다. `CHECK_ERROR`와 `checkErrorMessage`는 HTTP timeout·5xx 같은 확인 실패이며 실제 미공개 상태가 아니다.
 
 시도 횟수는 의미가 다르므로 다음 세 값을 별도로 표시한다.
 
@@ -33,6 +33,7 @@ Binance 일일 자동화의 운영 상태를 로그 없이 확인할 수 있는 
 - `FAILED`: 적재·집계·feature 실행이 실패했지만 저장된 제한에 아직 도달하지 않아 다음 coordinator 실행에서 재시도할 수 있다.
 - `RETRY_EXHAUSTED`: 동일 pipeline 단계의 연속 실패가 저장된 제한에 도달한 최종 pipeline 실패다.
 - `STALE`: ZIP/CHECKSUM 공개가 stale 기준까지 완료되지 않은 최종 source 실패다. 모든 실패의 상위 또는 후속 상태가 아니다.
+- `CHECK_ERROR`: 파일이 없다고 확인한 상태가 아니라 확인 요청 자체가 실패한 expected-file 상태다. 공개 지연 횟수에 포함하지 않고 다음 외부 배치에서 다시 확인한다.
 
 날짜 run은 일부 심볼의 pipeline 실패로 먼저 `FAILED`였다가, 그 심볼이 회복되고 남은 미공개 심볼만 `STALE`이 되면 최종 집계 상태를 `STALE`로 바꾼다. 이때 과거 pipeline 실패의 `failedAt`과 `failureStage`는 제거하고 `errorMessage`는 stale 원인으로 교체한다. `pipelineAttemptCount` 같은 누적 시도 이력은 운영 이력이므로 유지한다.
 
@@ -82,7 +83,7 @@ Binance 일일 자동화의 운영 상태를 로그 없이 확인할 수 있는 
 - 페이지 진입, 필터 변경, 페이지 이동, 명시적 새로고침 버튼과 브라우저 새로고침 때만 API를 호출한다.
 - 일정 주기 polling은 사용하지 않는다.
 - 상단에서 UTC 배치 대상일과 KST 심볼 관측일을 분리해 표시한다.
-- 날짜 run 요약에는 심볼 전체/완료/실패/`RETRY_EXHAUSTED`/`STALE`/진행 건수와 파일 기대/준비/누락/적재 성공/실패 건수를 함께 표시한다.
+- 날짜 run 요약에는 심볼 전체/완료/실패/`RETRY_EXHAUSTED`/`STALE`/진행 건수와 파일 기대/준비/누락/확인 오류/적재 성공/실패 건수를 함께 표시한다.
 - 심볼 목록은 장애 상태를 먼저 확인할 수 있도록 상태 필터와 심볼 검색을 제공한다.
 - 상세 drawer 또는 panel에서 원인 메시지, 실패 단계, 세 종류의 시도 횟수, 파일별 상태를 표시한다.
 - 원시 오류 메시지는 운영 정보로 표시하되 HTML로 해석하지 않고 일반 텍스트로 렌더링한다.
@@ -103,11 +104,11 @@ web-frontend 저장소의 main에서 새 전용 브랜치를 만들고 Binance �
    credentials: 'include', cache: 'no-store'를 사용한다.
 4. 자동 polling은 구현하지 않는다. 최초 진입, 필터/페이지 변경, 사용자가 누르는 새로고침 버튼에서만 다시 조회한다.
 5. 상단에 UTC 배치 대상일과 KST 심볼 관측일을 명시적으로 구분한다.
-6. 날짜 run 목록과 선택한 run 요약을 제공한다. 심볼 상태별 건수와 기대/준비/누락/적재 성공/적재 실패 파일 수를 표시한다.
+6. 날짜 run 목록과 선택한 run 요약을 제공한다. 심볼 상태별 건수와 기대/준비/누락/확인 오류/적재 성공/적재 실패 파일 수를 표시한다. 확인 오류는 checkErrorFileCount로 실제 누락과 구분한다.
 7. 심볼 작업 표에는 시장, 심볼, 상태, 준비 파일 수, 실패 단계, 오류 이유,
    sourceCheckAttemptCount, pipelineAttemptCount, consecutivePipelineFailureCount/pipelineFailureLimit를
    표시하고 상태/시장/심볼 검색 필터를 제공한다. RETRY_EXHAUSTED에는 retryExhaustedAt도 표시한다.
-8. 심볼을 선택하면 상세 drawer 또는 panel에서 단계 timeline과 5m/1h/1d 파일별 상태,
+8. 심볼을 선택하면 상세 drawer 또는 panel에서 단계 timeline과 5m/1h/1d 파일별 상태 및 CHECK_ERROR의 checkErrorMessage,
    dataFile.attemptCount, rowCount/importedRowCount, lease, nextAttemptAt, errorMessage를 표시한다.
 9. 별도 생명주기 영역에서 ALL, NEW, ACTIVE, UNSUPPORTED_CANDIDATE, UNSUPPORTED_COMPLETED의 건수와 목록을 제공한다.
    모든 요청에 선택한 assetClass와 exchange를 전달한다. ACTIVE는 activeSymbolCount를 사용하며 선택 날짜의 NEW와 겹치지 않는다.

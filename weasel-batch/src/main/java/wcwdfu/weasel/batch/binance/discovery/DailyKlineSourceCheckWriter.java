@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,26 +21,18 @@ import wcwdfu.weasel.market.collection.infra.DailyMarketDataRunRepository;
 import wcwdfu.weasel.market.collection.infra.DailyMarketDataSymbolRunRepository;
 
 @Component
+@RequiredArgsConstructor
 public class DailyKlineSourceCheckWriter {
 
     private final DailyMarketDataRunRepository runRepository;
     private final DailyMarketDataExpectedFileRepository expectedFileRepository;
     private final DailyMarketDataSymbolRunRepository symbolRunRepository;
 
-    public DailyKlineSourceCheckWriter(
-        DailyMarketDataRunRepository runRepository,
-        DailyMarketDataExpectedFileRepository expectedFileRepository,
-        DailyMarketDataSymbolRunRepository symbolRunRepository
-    ) {
-        this.runRepository = runRepository;
-        this.expectedFileRepository = expectedFileRepository;
-        this.symbolRunRepository = symbolRunRepository;
-    }
-
     @Transactional
     public DailyKlineSourceCheckResult record(
         Long runId,
         Map<Long, BinanceKlineFileAvailability> availabilityByFileId,
+        Map<Long, String> checkErrorsByFileId,
         Instant checkedAt,
         Duration retryInterval
     ) {
@@ -58,15 +51,31 @@ public class DailyKlineSourceCheckWriter {
                     availability.checksumAvailable(),
                     checkedAt
                 );
+                continue;
+            }
+            String checkError = checkErrorsByFileId.get(expectedFile.getId());
+            if (checkError != null) {
+                expectedFile.recordCheckError(checkError, checkedAt);
             }
         }
 
         int readyCount = (int) expectedFiles.stream()
             .filter(file -> file.getStatus() == DailyMarketDataExpectedFileStatus.READY)
             .count();
+        int checkErrorCount = (int) expectedFiles.stream()
+            .filter(file -> file.getStatus() == DailyMarketDataExpectedFileStatus.CHECK_ERROR)
+            .count();
+        int missingCount = expectedFiles.size() - readyCount - checkErrorCount;
         boolean publicationDetected = availabilityByFileId.values().stream()
             .anyMatch(availability -> availability.zipAvailable() || availability.checksumAvailable());
-        run.recordSourceCheck(readyCount, publicationDetected, checkedAt, retryInterval);
+        run.recordSourceCheck(
+            readyCount,
+            missingCount,
+            checkErrorCount,
+            publicationDetected,
+            checkedAt,
+            retryInterval
+        );
         Map<DailyMarketDataSymbolRun, List<DailyMarketDataExpectedFile>> filesBySymbolRun = expectedFiles.stream()
             .collect(Collectors.groupingBy(DailyMarketDataExpectedFile::getSymbolRun));
         for (Map.Entry<DailyMarketDataSymbolRun, List<DailyMarketDataExpectedFile>> entry : filesBySymbolRun.entrySet()) {
@@ -77,8 +86,14 @@ public class DailyKlineSourceCheckWriter {
             int symbolReadyCount = (int) entry.getValue().stream()
                 .filter(file -> file.getStatus() == DailyMarketDataExpectedFileStatus.READY)
                 .count();
+            int symbolCheckErrorCount = (int) entry.getValue().stream()
+                .filter(file -> file.getStatus() == DailyMarketDataExpectedFileStatus.CHECK_ERROR)
+                .count();
+            int symbolMissingCount = entry.getValue().size() - symbolReadyCount - symbolCheckErrorCount;
             symbolRun.recordSourceCheck(
                 symbolReadyCount,
+                symbolMissingCount,
+                symbolCheckErrorCount,
                 run.getSourceCheckAttemptCount(),
                 run.getSourcePublicationStartedAt() != null,
                 run.getSourceDelayWarningAttempts(),
@@ -116,13 +131,24 @@ public class DailyKlineSourceCheckWriter {
         List<DailyMarketDataExpectedFile> expectedFiles
     ) {
         List<String> missingFiles = expectedFiles.stream()
-            .filter(file -> file.getStatus() != DailyMarketDataExpectedFileStatus.READY)
+            .filter(file -> file.getStatus() != DailyMarketDataExpectedFileStatus.READY
+                && file.getStatus() != DailyMarketDataExpectedFileStatus.CHECK_ERROR)
             .limit(100)
             .map(file -> "%s:%s:%s:%s".formatted(
                 file.getMarketSymbol().getMarketType().name(),
                 file.getMarketSymbol().getSymbol(),
                 file.getInterval(),
                 file.getStatus()
+            ))
+            .toList();
+        List<String> checkErrorFiles = expectedFiles.stream()
+            .filter(file -> file.getStatus() == DailyMarketDataExpectedFileStatus.CHECK_ERROR)
+            .limit(100)
+            .map(file -> "%s:%s:%s:%s".formatted(
+                file.getMarketSymbol().getMarketType().name(),
+                file.getMarketSymbol().getSymbol(),
+                file.getInterval(),
+                file.getCheckErrorMessage()
             ))
             .toList();
         return new DailyKlineSourceCheckResult(
@@ -134,7 +160,9 @@ public class DailyKlineSourceCheckWriter {
             run.getExpectedFileCount(),
             run.getReadyFileCount(),
             run.getMissingFileCount(),
-            missingFiles
+            run.getCheckErrorFileCount(),
+            missingFiles,
+            checkErrorFiles
         );
     }
 }

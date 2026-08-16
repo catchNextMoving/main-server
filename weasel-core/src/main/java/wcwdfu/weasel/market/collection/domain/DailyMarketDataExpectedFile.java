@@ -60,6 +60,9 @@ public class DailyMarketDataExpectedFile {
     @Column(name = "checked_at")
     private Instant checkedAt;
 
+    @Column(name = "check_error_message", columnDefinition = "text")
+    private String checkErrorMessage;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "market_data_file_id")
     private MarketDataFile marketDataFile;
@@ -123,6 +126,10 @@ public class DailyMarketDataExpectedFile {
         return checkedAt;
     }
 
+    public String getCheckErrorMessage() {
+        return checkErrorMessage;
+    }
+
     public MarketDataFile getMarketDataFile() {
         return marketDataFile;
     }
@@ -136,6 +143,7 @@ public class DailyMarketDataExpectedFile {
 
     public void recordAvailability(boolean zipAvailable, boolean checksumAvailable, Instant checkedAt) {
         this.checkedAt = checkedAt;
+        checkErrorMessage = null;
         if (!zipAvailable) {
             status = DailyMarketDataExpectedFileStatus.MISSING_ZIP;
         } else if (!checksumAvailable) {
@@ -143,6 +151,15 @@ public class DailyMarketDataExpectedFile {
         } else {
             status = DailyMarketDataExpectedFileStatus.READY;
         }
+    }
+
+    public void recordCheckError(String errorMessage, Instant checkedAt) {
+        if (errorMessage == null || errorMessage.isBlank()) {
+            throw new IllegalArgumentException("errorMessage must not be blank.");
+        }
+        this.checkedAt = checkedAt;
+        this.checkErrorMessage = errorMessage;
+        status = DailyMarketDataExpectedFileStatus.CHECK_ERROR;
     }
 
     @PrePersist

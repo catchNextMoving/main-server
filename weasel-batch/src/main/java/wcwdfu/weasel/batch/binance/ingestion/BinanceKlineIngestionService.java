@@ -3,6 +3,7 @@ package wcwdfu.weasel.batch.binance.ingestion;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -19,6 +20,7 @@ import wcwdfu.weasel.market.datafile.infra.MarketDataFileRepository;
 import wcwdfu.weasel.market.symbol.domain.MarketSymbol;
 
 @Service
+@RequiredArgsConstructor
 public class BinanceKlineIngestionService {
 
     private static final Logger log = LoggerFactory.getLogger(BinanceKlineIngestionService.class);
@@ -31,26 +33,6 @@ public class BinanceKlineIngestionService {
     private final BinanceMarketSymbolResolver marketSymbolResolver;
     private final KlineIntervalRepository intervalRepository;
     private final MarketDataFileRepository dataFileRepository;
-
-    public BinanceKlineIngestionService(
-        BinancePublicDataUrlBuilder urlBuilder,
-        BinanceZipDownloader downloader,
-        BinanceKlineZipParser parser,
-        BinanceKlineCandleValidator candleValidator,
-        BinanceKlineCandleWriter candleWriter,
-        BinanceMarketSymbolResolver marketSymbolResolver,
-        KlineIntervalRepository intervalRepository,
-        MarketDataFileRepository dataFileRepository
-    ) {
-        this.urlBuilder = urlBuilder;
-        this.downloader = downloader;
-        this.parser = parser;
-        this.candleValidator = candleValidator;
-        this.candleWriter = candleWriter;
-        this.marketSymbolResolver = marketSymbolResolver;
-        this.intervalRepository = intervalRepository;
-        this.dataFileRepository = dataFileRepository;
-    }
 
     public BinanceKlineIngestionResult ingest(BinanceKlineIngestionRequest request) {
         findInterval(request.interval());
@@ -88,7 +70,7 @@ public class BinanceKlineIngestionService {
         BinanceKlineIngestionRequest request = BinanceKlineIngestionRequest.from(dataFile);
         KlineInterval interval = findInterval(request.interval());
         String sourceUrl = dataFile.getSourceUrl();
-        log.info("Starting Binance kline ingestion. sourceUrl={}", sourceUrl);
+        log.debug("Starting Binance kline ingestion. sourceUrl={}", sourceUrl);
 
         try {
             dataFile = dataFileRepository.saveAndFlush(dataFile);
@@ -120,7 +102,7 @@ public class BinanceKlineIngestionService {
 
             dataFile.markImported(candles.size(), affectedRows);
             dataFileRepository.save(dataFile);
-            log.info(
+            log.debug(
                 "Completed Binance kline ingestion. sourceUrl={}, parsedRowCount={}, affectedRowCount={}",
                 sourceUrl,
                 candles.size(),

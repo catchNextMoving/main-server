@@ -193,7 +193,10 @@ CHECKSUM 검증을 통과한 ZIP에 대해 다음을 추가 확인한다.
 - ZIP과 CHECKSUM이 하나도 발견되지 않은 업로드 시작 전 확인은 시도 횟수를 증가시키지 않는다.
 - 기대 파일 객체 하나라도 발견된 확인부터 시도 횟수를 증가시킨다.
 - `next_source_check_at` 이전 재호출은 현재 상태만 반환하고 Binance public data를 다시 조회하지 않는다.
-- 네트워크 또는 Binance listing 조회 실패는 시도 횟수를 소비하지 않고 Job 자체를 실패시킨다.
+- 개별 파일의 HTTP timeout·5xx 같은 확인 실패는 `CHECK_ERROR`로 저장하고, 같은 확인에서 성공한 다른 파일 결과는 정상 반영한다.
+- `CHECK_ERROR`는 실제 객체 부재를 확인한 `MISSING_ZIP`/`MISSING_CHECKSUM`과 구분하며 소스 공개 지연 횟수를 소비하지 않는다.
+- 개별 파일 HTTP 확인은 즉시 재시도하지 않는다. 오류 파일만 `next_source_check_at` 이후 다음 외부 배치 실행에서 다시 확인한다.
+- `exchangeInfo` 동기화처럼 파일 단위로 격리할 수 없는 선행 조회 실패는 해당 날짜 실행을 실패시키고 다음 coordinator 실행에서 다시 시도한다.
 - 각 심볼의 기대 파일이 모두 `READY`가 되는 즉시 그 심볼 작업을 `READY`로 전환한다.
 - 다른 심볼이 `SOURCE_NOT_READY`여도 준비된 심볼의 적재·집계·feature 생성을 진행한다.
 - 지연 경고 임계치 이후 해당 심볼의 `SOURCE_NOT_READY`에서만 4시간 간격 자동 확인을 계속한다.
@@ -209,7 +212,7 @@ Binance `exchangeInfo`에 새 심볼이 나타나면 `market_symbol`에 자동 �
 
 신규 심볼은 상장 첫날의 일부 시간만 캔들이 존재할 수 있다. 따라서 모든 심볼에 고정적으로 `5m=288`, `1h=24`, `1d=1`을 요구하지 않는다. 상장 유효 시각 또는 최초 관측 시각과 Binance 메타데이터를 이용해 기대 범위를 계산해야 한다.
 
-USD-M은 `onboardDate`를 제공하지만 SPOT `exchangeInfo`는 상장 시각을 제공하지 않는다. 현재 구현은 누락 방지를 우선해 준비 확인 시점의 SPOT `TRADING` 심볼을 보수적으로 manifest에 포함한다. 오늘 새로 상장된 SPOT 심볼이 어제 파일 대상에 포함돼 해당 심볼 작업을 `SOURCE_NOT_READY`로 만들 가능성이 있지만, 다른 심볼 처리는 계속된다. 이 경우 누락 manifest를 확인해 수동 판정한다. 상태 관측 이력이 쌓인 뒤 최초 상장일 판정 정책을 별도로 개선한다.
+USD-M은 `onboardDate`를 `provider_listed_at`으로 저장하고 일일 manifest에서 실제 상장 시각으로 우선 사용한다. SPOT처럼 거래소가 상장 시각을 제공하지 않는 경우에는 `first_seen_at`을 사용하되, 해당 시장의 카탈로그 관측이 시작된 이후 날짜에만 상장 하한으로 신뢰한다. 따라서 오늘 처음 관측된 SPOT 심볼이나 대상일 뒤 상장한 USD-M 심볼이 어제 또는 과거 날짜의 기대 파일로 잘못 고정되지 않으며, 카탈로그 구축 이전 과거 날짜에서는 늦게 관측했다는 이유만으로 기존 SPOT 심볼을 제외하지 않는다. 이미 생성된 manifest는 재현성을 위해 변경하지 않으며 같은 scope의 재실행에서 그대로 재사용한다.
 
 ### 거래 지원 종료와 상장 폐지
 
@@ -254,6 +257,10 @@ CHECKSUM은 파일이 공식 archive와 바이트 단위로 같은지만 검증�
 ```
 
 다운로드 중에는 고유한 임시 파일을 사용하고, CHECKSUM 검증 후 최종 경로로 원자적 이동한다. 같은 최종 경로에 이미 파일이 있더라도 공식 CHECKSUM을 다시 읽어 로컬 SHA-256과 일치할 때만 재사용한다. 다운로드 결과의 저장 경로, 공식 checksum, `SHA-256`, 파일 크기는 `market_data_file`에 기록한다.
+
+Binance가 제공하는 중국어 등 Unicode 심볼도 동일한 경로 구조로 저장한다. 심볼 경로에는 Unicode 문자·숫자와 `_`, `-`만 허용하고 경로 구분자, 점 경로와 제어문자는 거부해 로컬 저장 루트 밖으로 벗어나는 것을 막는다.
+
+전체 실행의 운영 로그는 날짜 run과 심볼 실패 요약을 `INFO`/`WARN`에 남긴다. 정상 파일별 다운로드·적재와 파생 interval별 집계 상세는 `DEBUG`에서만 출력해 전체 심볼 실행의 로그량을 제한한다.
 
 일일 통합 파이프라인은 파일별 누적 `attempt_count`를 자동 재시도 제한으로 사용하지 않는다. 한 번의 외부 스케줄러 호출에서 각 파일을 최대 2회 즉시 시도하고(`--daily-ingestion-attempts-per-run`, 허용 범위 1~10), 두 번 모두 실패하면 해당 심볼을 `FAILED`로 기록한 뒤 다른 심볼 처리를 계속한다. 다음 외부 스케줄러 호출에서는 해당 파일에 다시 최대 2회의 기회를 부여한다. 동일 pipeline 단계의 연속 실패가 run의 `pipeline_failure_limit`에 도달하면 `RETRY_EXHAUSTED`로 전환해 자동 대상에서 제외한다. 기본 제한 3에서는 ingestion 단계의 파일별 실제 시도가 최대 6회일 수 있다. `attempt_count`는 운영 이력과 어드민 표시를 위한 실제 누적 선점 횟수로 보관하고, 자동 종료 판단은 심볼 run의 단계별 연속 실패 횟수로 수행한다.
 
@@ -355,7 +362,9 @@ lookup 인덱스만 제거하며 캔들 row와 기본키는 변경하지 않는�
 실패 횟수와 종료 시각을 추가한다. 진행 중인 소스 확인 run의 임계치는 `3회 경고/6회 STALE`로
 변경하고 완료·기존 `STALE` 이력은 그대로 둔다.
 
-`V22__harden_daily_batch_admin_and_retry_policy.sql`은 날짜 run에 `pipeline_failure_limit`을 추가하고 심볼 실패 횟수의 고정 상한 3을 제거한다. 또한 어드민 생명주기 분류의 scope·현재 상태·날짜별 상태 이력 조회 인덱스를 추가한다. 다음 신규 migration은 `V23`부터 시작한다.
+`V22__harden_daily_batch_admin_and_retry_policy.sql`은 날짜 run에 `pipeline_failure_limit`을 추가하고 심볼 실패 횟수의 고정 상한 3을 제거한다. 또한 어드민 생명주기 분류의 scope·현재 상태·날짜별 상태 이력 조회 인덱스를 추가한다.
+
+`V23__separate_daily_source_check_errors.sql`은 개별 파일 HTTP 확인 실패를 실제 미공개 상태와 분리한다. 날짜·심볼 run에 `check_error_file_count`, expected file에 `CHECK_ERROR`와 `check_error_message`를 추가하며, 파일 수 불변식을 `ready + missing + checkError = expected`로 확장한다.
 
 ## coordinator DB 실행 lock
 

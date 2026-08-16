@@ -36,6 +36,7 @@ public final class AdminBatchResponses {
         int expectedFileCount,
         int readyFileCount,
         int missingFileCount,
+        int checkErrorFileCount,
         int importedFileCount,
         int failedFileCount,
         int pipelineAttemptCount,
@@ -88,6 +89,7 @@ public final class AdminBatchResponses {
         int expectedFileCount,
         int readyFileCount,
         int missingFileCount,
+        int checkErrorFileCount,
         int pipelineAttemptCount,
         int consecutivePipelineFailureCount,
         int pipelineFailureLimit,
@@ -132,6 +134,7 @@ public final class AdminBatchResponses {
         String interval,
         String status,
         Instant checkedAt,
+        String checkErrorMessage,
         String sourceUrl,
         String checksumUrl,
         DataFile dataFile

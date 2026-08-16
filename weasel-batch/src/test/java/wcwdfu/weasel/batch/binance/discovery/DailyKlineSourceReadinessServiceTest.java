@@ -1,11 +1,9 @@
 package wcwdfu.weasel.batch.binance.discovery;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -42,6 +40,12 @@ class DailyKlineSourceReadinessServiceTest {
             "5m",
             LocalDate.parse("2026-08-13")
         )).thenReturn(new BinanceKlineFileAvailability(true, true));
+        when(fixture.publicDataClient().checkDailyKlineFile(
+            MarketType.SPOT,
+            "BTCUSDT",
+            "1h",
+            LocalDate.parse("2026-08-13")
+        )).thenReturn(new BinanceKlineFileAvailability(false, false));
         DailyKlineSourceCheckResult expected = new DailyKlineSourceCheckResult(
             1L,
             DailyMarketDataRunStatus.READY,
@@ -51,9 +55,11 @@ class DailyKlineSourceReadinessServiceTest {
             1,
             1,
             0,
+            0,
+            List.of(),
             List.of()
         );
-        when(fixture.checkWriter().record(anyLong(), any(), any(), any())).thenReturn(expected);
+        when(fixture.checkWriter().record(anyLong(), any(), any(), any(), any())).thenReturn(expected);
 
         DailyKlineSourceCheckResult result = fixture.service().check(fixture.request());
 
@@ -61,27 +67,66 @@ class DailyKlineSourceReadinessServiceTest {
         ArgumentCaptor<Map<Long, BinanceKlineFileAvailability>> availabilityCaptor = ArgumentCaptor.forClass(
             Map.class
         );
+        ArgumentCaptor<Map<Long, String>> errorCaptor = ArgumentCaptor.forClass(Map.class);
         verify(fixture.checkWriter()).record(
             org.mockito.ArgumentMatchers.eq(1L),
             availabilityCaptor.capture(),
+            errorCaptor.capture(),
             any(),
             org.mockito.ArgumentMatchers.eq(Duration.ofHours(1))
         );
         assertThat(availabilityCaptor.getValue().get(10L).ready()).isTrue();
+        assertThat(errorCaptor.getValue()).isEmpty();
     }
 
     @Test
-    void networkFailureDoesNotConsumeSourceCheckAttempt() {
+    @SuppressWarnings("unchecked")
+    void networkFailureIsRecordedSeparatelyWithoutDiscardingSuccessfulChecks() {
         Fixture fixture = fixture();
-        when(fixture.publicDataClient().checkDailyKlineFile(any(), any(), any(), any()))
-            .thenThrow(new IllegalStateException("temporary network failure"));
+        when(fixture.publicDataClient().checkDailyKlineFile(
+            MarketType.SPOT,
+            "BTCUSDT",
+            "5m",
+            LocalDate.parse("2026-08-13")
+        )).thenReturn(new BinanceKlineFileAvailability(true, true));
+        when(fixture.publicDataClient().checkDailyKlineFile(
+            MarketType.SPOT,
+            "BTCUSDT",
+            "1h",
+            LocalDate.parse("2026-08-13")
+        )).thenThrow(new IllegalStateException("temporary network failure"));
+        DailyKlineSourceCheckResult expected = new DailyKlineSourceCheckResult(
+            1L,
+            DailyMarketDataRunStatus.WAITING_SOURCE,
+            0,
+            6,
+            18,
+            2,
+            1,
+            0,
+            1,
+            List.of(),
+            List.of("SPOT:BTCUSDT:1h:IllegalStateException: temporary network failure")
+        );
+        when(fixture.checkWriter().record(anyLong(), any(), any(), any(), any())).thenReturn(expected);
 
-        assertThatThrownBy(() -> fixture.service().check(fixture.request()))
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessage("Failed to check Binance daily source readiness.")
-            .hasRootCauseMessage("temporary network failure");
+        DailyKlineSourceCheckResult result = fixture.service().check(fixture.request());
 
-        verify(fixture.checkWriter(), never()).record(anyLong(), any(), any(), any());
+        assertThat(result).isEqualTo(expected);
+        ArgumentCaptor<Map<Long, BinanceKlineFileAvailability>> availabilityCaptor = ArgumentCaptor.forClass(
+            Map.class
+        );
+        ArgumentCaptor<Map<Long, String>> errorCaptor = ArgumentCaptor.forClass(Map.class);
+        verify(fixture.checkWriter()).record(
+            org.mockito.ArgumentMatchers.eq(1L),
+            availabilityCaptor.capture(),
+            errorCaptor.capture(),
+            any(),
+            org.mockito.ArgumentMatchers.eq(Duration.ofHours(1))
+        );
+        assertThat(availabilityCaptor.getValue()).containsOnlyKeys(10L);
+        assertThat(errorCaptor.getValue())
+            .containsEntry(11L, "IllegalStateException: temporary network failure");
     }
 
     private Fixture fixture() {
@@ -100,7 +145,7 @@ class DailyKlineSourceReadinessServiceTest {
             List.of(MarketType.SPOT),
             List.of(),
             List.of("USDT"),
-            List.of("5m"),
+            List.of("5m", "1h"),
             6,
             18,
             3,
@@ -113,16 +158,19 @@ class DailyKlineSourceReadinessServiceTest {
             12,
             18,
             3,
-            1
+            2
         );
         ReflectionTestUtils.setField(run, "id", 1L);
-        DailyMarketDataExpectedFile file = file(run);
+        DailyMarketDataSymbolRun symbolRun = symbolRun(run);
+        DailyMarketDataExpectedFile fiveMinuteFile = file(symbolRun, 10L, "5m");
+        DailyMarketDataExpectedFile hourlyFile = file(symbolRun, 11L, "1h");
         when(manifestService.getOrCreate(request)).thenReturn(run);
-        when(fileRepository.findAllByDailyRunIdOrderByIdAsc(1L)).thenReturn(List.of(file));
+        when(fileRepository.findAllByDailyRunIdOrderByIdAsc(1L))
+            .thenReturn(List.of(fiveMinuteFile, hourlyFile));
         return new Fixture(service, request, publicDataClient, checkWriter);
     }
 
-    private DailyMarketDataExpectedFile file(DailyMarketDataRun run) {
+    private DailyMarketDataSymbolRun symbolRun(DailyMarketDataRun run) {
         MarketSymbol symbol = new MarketSymbol(
             Exchange.BINANCE,
             MarketType.SPOT,
@@ -131,13 +179,20 @@ class DailyKlineSourceReadinessServiceTest {
             "USDT",
             MarketSymbolStatus.TRADING
         );
-        DailyMarketDataSymbolRun symbolRun = new DailyMarketDataSymbolRun(run, symbol, 1);
+        return new DailyMarketDataSymbolRun(run, symbol, 2);
+    }
+
+    private DailyMarketDataExpectedFile file(
+        DailyMarketDataSymbolRun symbolRun,
+        Long id,
+        String interval
+    ) {
         DailyMarketDataExpectedFile file = new DailyMarketDataExpectedFile(
             symbolRun,
-            "5m",
-            "https://data.binance.vision/BTCUSDT-5m-2026-08-13.zip"
+            interval,
+            "https://data.binance.vision/BTCUSDT-" + interval + "-2026-08-13.zip"
         );
-        ReflectionTestUtils.setField(file, "id", 10L);
+        ReflectionTestUtils.setField(file, "id", id);
         return file;
     }
 

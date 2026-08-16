@@ -62,6 +62,17 @@ class DailyMarketDataPipelineMigrationTest {
             .contains("idx_market_symbol_status_history_admin_lifecycle");
     }
 
+    @Test
+    void sourceCheckErrorMigrationSeparatesTransportErrorsFromConfirmedMissingFiles() throws IOException {
+        String sql = migration("/db/migration/V23__separate_daily_source_check_errors.sql");
+
+        assertThat(sql)
+            .contains("check_error_file_count integer not null default 0")
+            .contains("check_error_message text")
+            .contains("ready_file_count + missing_file_count + check_error_file_count = expected_file_count")
+            .contains("'CHECK_ERROR'");
+    }
+
     private String migration(String path) throws IOException {
         try (var input = getClass().getResourceAsStream(path)) {
             assertThat(input).isNotNull();

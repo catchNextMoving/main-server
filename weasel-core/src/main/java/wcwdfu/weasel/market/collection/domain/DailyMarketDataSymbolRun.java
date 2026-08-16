@@ -56,6 +56,9 @@ public class DailyMarketDataSymbolRun {
     @Column(name = "missing_file_count", nullable = false)
     private int missingFileCount;
 
+    @Column(name = "check_error_file_count", nullable = false)
+    private int checkErrorFileCount;
+
     @Column(name = "last_source_checked_at")
     private Instant lastSourceCheckedAt;
 
@@ -188,6 +191,10 @@ public class DailyMarketDataSymbolRun {
         return missingFileCount;
     }
 
+    public int getCheckErrorFileCount() {
+        return checkErrorFileCount;
+    }
+
     public Instant getNextSourceCheckAt() {
         return nextSourceCheckAt;
     }
@@ -312,14 +319,40 @@ public class DailyMarketDataSymbolRun {
         Instant checkedAt,
         Instant nextCheckAt
     ) {
+        recordSourceCheck(
+            readyFileCount,
+            expectedFileCount - readyFileCount,
+            0,
+            sourceAttemptCount,
+            publicationStarted,
+            warningAttempts,
+            staleAttempts,
+            checkedAt,
+            nextCheckAt
+        );
+    }
+
+    public void recordSourceCheck(
+        int readyFileCount,
+        int missingFileCount,
+        int checkErrorFileCount,
+        int sourceAttemptCount,
+        boolean publicationStarted,
+        int warningAttempts,
+        int staleAttempts,
+        Instant checkedAt,
+        Instant nextCheckAt
+    ) {
         if (!canCheckSource(checkedAt)) {
             return;
         }
-        if (readyFileCount < 0 || readyFileCount > expectedFileCount) {
-            throw new IllegalArgumentException("readyFileCount must be within the expected file count.");
+        if (readyFileCount < 0 || missingFileCount < 0 || checkErrorFileCount < 0
+            || readyFileCount + missingFileCount + checkErrorFileCount != expectedFileCount) {
+            throw new IllegalArgumentException("Source file counts must be non-negative and total expectedFileCount.");
         }
         this.readyFileCount = readyFileCount;
-        missingFileCount = expectedFileCount - readyFileCount;
+        this.missingFileCount = missingFileCount;
+        this.checkErrorFileCount = checkErrorFileCount;
         lastSourceCheckedAt = checkedAt;
         errorMessage = null;
 
@@ -329,13 +362,21 @@ public class DailyMarketDataSymbolRun {
             return;
         }
 
-        sourceCheckAttemptCount = sourceAttemptCount;
-        if (missingFileCount == 0) {
+        if (missingFileCount == 0 && checkErrorFileCount == 0) {
+            sourceCheckAttemptCount = sourceAttemptCount;
             status = DailyMarketDataRunStatus.READY;
             sourceReadyAt = checkedAt;
             nextSourceCheckAt = null;
             return;
         }
+        if (missingFileCount == 0) {
+            status = DailyMarketDataRunStatus.WAITING_SOURCE;
+            errorMessage = "One or more source file checks failed and will be retried.";
+            nextSourceCheckAt = nextCheckAt;
+            return;
+        }
+
+        sourceCheckAttemptCount = sourceAttemptCount;
         if (sourceCheckAttemptCount >= staleAttempts) {
             status = DailyMarketDataRunStatus.STALE;
             errorMessage = "One or more symbol source files remained incomplete through the stale threshold.";

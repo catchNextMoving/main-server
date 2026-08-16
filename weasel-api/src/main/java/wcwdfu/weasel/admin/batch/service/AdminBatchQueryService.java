@@ -279,6 +279,7 @@ public class AdminBatchQueryService {
             run.getExpectedFileCount(),
             run.getReadyFileCount(),
             run.getMissingFileCount(),
+            run.getCheckErrorFileCount(),
             run.getImportedFileCount(),
             run.getFailedFileCount(),
             run.getPipelineAttemptCount(),
@@ -320,6 +321,7 @@ public class AdminBatchQueryService {
             symbolRun.getExpectedFileCount(),
             symbolRun.getReadyFileCount(),
             symbolRun.getMissingFileCount(),
+            symbolRun.getCheckErrorFileCount(),
             symbolRun.getPipelineAttemptCount(),
             symbolRun.getConsecutivePipelineFailureCount(),
             symbolRun.getPipelineFailureLimit(),
@@ -349,6 +351,7 @@ public class AdminBatchQueryService {
             expectedFile.getInterval(),
             expectedFile.getStatus().name(),
             expectedFile.getCheckedAt(),
+            expectedFile.getCheckErrorMessage(),
             expectedFile.getSourceUrl(),
             expectedFile.getChecksumUrl(),
             file == null ? null : new DataFile(

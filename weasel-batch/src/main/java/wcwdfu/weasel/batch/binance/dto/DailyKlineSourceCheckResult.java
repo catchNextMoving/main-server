@@ -12,6 +12,8 @@ public record DailyKlineSourceCheckResult(
     int expectedFileCount,
     int readyFileCount,
     int missingFileCount,
-    List<String> missingFiles
+    int checkErrorFileCount,
+    List<String> missingFiles,
+    List<String> checkErrorFiles
 ) {
 }

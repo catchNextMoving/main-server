@@ -165,6 +165,7 @@ class AdminBatchQueryServiceTest {
         ReflectionTestUtils.setField(symbolRun, "status", DailyMarketDataRunStatus.RETRY_EXHAUSTED);
         ReflectionTestUtils.setField(symbolRun, "failureStage", "INGESTING");
         ReflectionTestUtils.setField(symbolRun, "consecutivePipelineFailureCount", 3);
+        ReflectionTestUtils.setField(symbolRun, "checkErrorFileCount", 1);
         Instant retryExhaustedAt = Instant.parse("2026-08-15T04:00:00Z");
         ReflectionTestUtils.setField(symbolRun, "retryExhaustedAt", retryExhaustedAt);
         ReflectionTestUtils.setField(symbolRun, "errorMessage", "checksum mismatch");
@@ -175,7 +176,10 @@ class AdminBatchQueryServiceTest {
             "https://data.binance.test/BTCUSDT-5m.zip"
         );
         ReflectionTestUtils.setField(expectedFile, "id", 40L);
-        expectedFile.recordAvailability(true, true, Instant.parse("2026-08-15T01:00:00Z"));
+        expectedFile.recordCheckError(
+            "IllegalStateException: temporary network failure",
+            Instant.parse("2026-08-15T01:00:00Z")
+        );
         MarketDataFile dataFile = new MarketDataFile(
             symbol,
             MarketDataType.KLINES,
@@ -198,9 +202,14 @@ class AdminBatchQueryServiceTest {
         assertThat(result.symbolRun().pipelineAttemptCount()).isEqualTo(4);
         assertThat(result.symbolRun().consecutivePipelineFailureCount()).isEqualTo(3);
         assertThat(result.symbolRun().pipelineFailureLimit()).isEqualTo(3);
+        assertThat(result.symbolRun().checkErrorFileCount()).isEqualTo(1);
         assertThat(result.symbolRun().failureStage()).isEqualTo("INGESTING");
         assertThat(result.symbolRun().retryExhaustedAt()).isEqualTo(retryExhaustedAt);
         assertThat(result.expectedFiles()).singleElement().satisfies(file -> {
+            assertThat(file.status()).isEqualTo("CHECK_ERROR");
+            assertThat(file.checkErrorMessage()).isEqualTo(
+                "IllegalStateException: temporary network failure"
+            );
             assertThat(file.dataFile().attemptCount()).isEqualTo(1);
             assertThat(file.dataFile().errorMessage()).isEqualTo("checksum mismatch");
         });
