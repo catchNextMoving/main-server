@@ -39,6 +39,7 @@ public class DailyMarketDataCoordinatorService {
         int waitingCount = 0;
         int staleCount = 0;
         int failedCount = 0;
+        int retryExhaustedCount = 0;
         for (LocalDate targetDay : targetDays) {
             try {
                 DailyMarketDataPipelineResult result = pipelineService.run(
@@ -50,6 +51,8 @@ public class DailyMarketDataCoordinatorService {
                     staleCount++;
                 } else if (result.status() == DailyMarketDataRunStatus.FAILED) {
                     failedCount++;
+                } else if (result.status() == DailyMarketDataRunStatus.RETRY_EXHAUSTED) {
+                    retryExhaustedCount++;
                 } else {
                     waitingCount++;
                 }
@@ -69,6 +72,7 @@ public class DailyMarketDataCoordinatorService {
             waitingCount,
             staleCount,
             failedCount,
+            retryExhaustedCount,
             targetDays
         );
     }

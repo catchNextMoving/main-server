@@ -203,6 +203,34 @@ public class MarketDataFile {
         return attemptCount;
     }
 
+    public Integer getRowCount() {
+        return rowCount;
+    }
+
+    public Integer getImportedRowCount() {
+        return importedRowCount;
+    }
+
+    public String getErrorMessage() {
+        return errorMessage;
+    }
+
+    public Instant getDiscoveredAt() {
+        return discoveredAt;
+    }
+
+    public Instant getDownloadedAt() {
+        return downloadedAt;
+    }
+
+    public Instant getImportedAt() {
+        return importedAt;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
+    }
+
     public void markDownloaded(String storagePath, String checksum, String checksumAlgorithm, long fileSizeBytes) {
         this.storagePath = storagePath;
         this.checksum = checksum;

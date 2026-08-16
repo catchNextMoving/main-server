@@ -71,6 +71,7 @@ public class DailyKlineSourceManifestService {
             request.scopeKey(),
             request.sourceDelayWarningAttempts(),
             request.sourceStaleAttempts(),
+            request.pipelineFailureLimit(),
             expectedFileCount
         ));
         Map<Long, DailyMarketDataSymbolRun> symbolRunsBySymbolId = symbolRunRepository.saveAllAndFlush(

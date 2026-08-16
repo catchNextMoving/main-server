@@ -46,6 +46,9 @@ public class DailyMarketDataRun {
     @Column(name = "source_stale_attempts", nullable = false)
     private int sourceStaleAttempts;
 
+    @Column(name = "pipeline_failure_limit", nullable = false)
+    private int pipelineFailureLimit;
+
     @Column(name = "source_check_attempt_count", nullable = false)
     private int sourceCheckAttemptCount;
 
@@ -148,6 +151,7 @@ public class DailyMarketDataRun {
         String scopeKey,
         int sourceDelayWarningAttempts,
         int sourceStaleAttempts,
+        int pipelineFailureLimit,
         int expectedFileCount
     ) {
         if (sourceDelayWarningAttempts < 1) {
@@ -155,6 +159,9 @@ public class DailyMarketDataRun {
         }
         if (sourceStaleAttempts <= sourceDelayWarningAttempts) {
             throw new IllegalArgumentException("sourceStaleAttempts must be greater than sourceDelayWarningAttempts.");
+        }
+        if (pipelineFailureLimit < 1) {
+            throw new IllegalArgumentException("pipelineFailureLimit must be greater than zero.");
         }
         if (expectedFileCount < 1) {
             throw new IllegalArgumentException("expectedFileCount must be greater than zero.");
@@ -164,6 +171,7 @@ public class DailyMarketDataRun {
         this.status = DailyMarketDataRunStatus.PREPARING;
         this.sourceDelayWarningAttempts = sourceDelayWarningAttempts;
         this.sourceStaleAttempts = sourceStaleAttempts;
+        this.pipelineFailureLimit = pipelineFailureLimit;
         this.expectedFileCount = expectedFileCount;
         this.missingFileCount = expectedFileCount;
     }
@@ -190,6 +198,10 @@ public class DailyMarketDataRun {
 
     public int getSourceStaleAttempts() {
         return sourceStaleAttempts;
+    }
+
+    public int getPipelineFailureLimit() {
+        return pipelineFailureLimit;
     }
 
     public int getSourceCheckAttemptCount() {
@@ -244,12 +256,24 @@ public class DailyMarketDataRun {
         return pipelineAttemptCount;
     }
 
+    public Instant getIngestionStartedAt() {
+        return ingestionStartedAt;
+    }
+
     public Instant getIngestionCompletedAt() {
         return ingestionCompletedAt;
     }
 
+    public Instant getAggregationStartedAt() {
+        return aggregationStartedAt;
+    }
+
     public Instant getAggregationCompletedAt() {
         return aggregationCompletedAt;
+    }
+
+    public Instant getFeatureStartedAt() {
+        return featureStartedAt;
     }
 
     public Instant getFeatureCompletedAt() {
@@ -258,6 +282,10 @@ public class DailyMarketDataRun {
 
     public Instant getCompletedAt() {
         return completedAt;
+    }
+
+    public Instant getFailedAt() {
+        return failedAt;
     }
 
     public String getFailureStage() {
@@ -288,9 +316,18 @@ public class DailyMarketDataRun {
         return skippedFeatureCount;
     }
 
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
+    }
+
     public boolean canCheckSource(Instant now) {
         return status != DailyMarketDataRunStatus.COMPLETED
             && status != DailyMarketDataRunStatus.STALE
+            && status != DailyMarketDataRunStatus.RETRY_EXHAUSTED
             && missingFileCount > 0
             && (nextSourceCheckAt == null || !nextSourceCheckAt.isAfter(now));
     }
@@ -349,7 +386,8 @@ public class DailyMarketDataRun {
     }
 
     public boolean claimPipeline(String executionToken, Instant claimedAt, Instant leaseUntil) {
-        if (status == DailyMarketDataRunStatus.COMPLETED) {
+        if (status == DailyMarketDataRunStatus.COMPLETED
+            || status == DailyMarketDataRunStatus.RETRY_EXHAUSTED) {
             return false;
         }
         if (status != DailyMarketDataRunStatus.READY
@@ -458,33 +496,31 @@ public class DailyMarketDataRun {
     }
 
     public void summarizeSymbolRuns(
-        int symbolRunCount,
-        int completedSymbolCount,
-        int staleSymbolCount,
-        int failedSymbolCount,
-        int activeSymbolCount,
-        int importedFileCount,
-        int failedFileCount,
-        int aggregatedRowCount,
-        long generatedFeatureCount,
-        long affectedFeatureCount,
-        long skippedFeatureCount,
+        DailyMarketDataSymbolRunSummary summary,
         Instant summarizedAt
     ) {
+        int symbolRunCount = summary.symbolRunCount();
+        int completedSymbolCount = summary.completedSymbolCount();
+        int staleSymbolCount = summary.staleSymbolCount();
+        int failedSymbolCount = summary.failedSymbolCount();
+        int retryExhaustedSymbolCount = summary.retryExhaustedSymbolCount();
+        int activeSymbolCount = summary.activeSymbolCount();
         if (symbolRunCount < 1
             || completedSymbolCount < 0
             || staleSymbolCount < 0
             || failedSymbolCount < 0
+            || retryExhaustedSymbolCount < 0
             || activeSymbolCount < 0
-            || completedSymbolCount + staleSymbolCount + failedSymbolCount + activeSymbolCount > symbolRunCount) {
+            || completedSymbolCount + staleSymbolCount + failedSymbolCount
+                + retryExhaustedSymbolCount + activeSymbolCount > symbolRunCount) {
             throw new IllegalArgumentException("Invalid daily symbol run summary counts.");
         }
-        this.importedFileCount = importedFileCount;
-        this.failedFileCount = failedFileCount;
-        this.aggregatedRowCount = aggregatedRowCount;
-        this.generatedFeatureCount = generatedFeatureCount;
-        this.affectedFeatureCount = affectedFeatureCount;
-        this.skippedFeatureCount = skippedFeatureCount;
+        this.importedFileCount = summary.importedFileCount();
+        this.failedFileCount = summary.failedFileCount();
+        this.aggregatedRowCount = summary.aggregatedRowCount();
+        this.generatedFeatureCount = summary.generatedFeatureCount();
+        this.affectedFeatureCount = summary.affectedFeatureCount();
+        this.skippedFeatureCount = summary.skippedFeatureCount();
         pipelineExecutionToken = null;
         pipelineLeaseUntil = null;
 
@@ -503,8 +539,18 @@ public class DailyMarketDataRun {
             errorMessage = failedSymbolCount + " symbol pipeline(s) failed.";
             return;
         }
+        if (completedSymbolCount + staleSymbolCount + retryExhaustedSymbolCount == symbolRunCount
+            && retryExhaustedSymbolCount > 0) {
+            status = DailyMarketDataRunStatus.RETRY_EXHAUSTED;
+            failedAt = summarizedAt;
+            failureStage = "SYMBOL_PIPELINE";
+            errorMessage = retryExhaustedSymbolCount + " symbol pipeline(s) exhausted automatic retries.";
+            return;
+        }
         if (completedSymbolCount + staleSymbolCount == symbolRunCount) {
             status = DailyMarketDataRunStatus.STALE;
+            failedAt = null;
+            failureStage = null;
             errorMessage = staleSymbolCount + " symbol source group(s) reached the stale threshold.";
             return;
         }

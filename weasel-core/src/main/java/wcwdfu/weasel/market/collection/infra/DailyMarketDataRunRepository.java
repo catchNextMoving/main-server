@@ -8,10 +8,30 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataRun;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataRunStatus;
 
 public interface DailyMarketDataRunRepository extends JpaRepository<DailyMarketDataRun, Long> {
+
+    Page<DailyMarketDataRun> findAllByOrderByTargetDayDescIdDesc(Pageable pageable);
+
+    Page<DailyMarketDataRun> findAllByStatusOrderByTargetDayDescIdDesc(
+        DailyMarketDataRunStatus status,
+        Pageable pageable
+    );
+
+    Page<DailyMarketDataRun> findAllByTargetDayOrderByTargetDayDescIdDesc(
+        LocalDate targetDay,
+        Pageable pageable
+    );
+
+    Page<DailyMarketDataRun> findAllByTargetDayAndStatusOrderByTargetDayDescIdDesc(
+        LocalDate targetDay,
+        DailyMarketDataRunStatus status,
+        Pageable pageable
+    );
 
     Optional<DailyMarketDataRun> findByTargetDayAndScopeKey(LocalDate targetDay, String scopeKey);
 

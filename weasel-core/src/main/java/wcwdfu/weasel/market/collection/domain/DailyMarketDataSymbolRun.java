@@ -104,6 +104,12 @@ public class DailyMarketDataSymbolRun {
     @Column(name = "failure_stage", length = 40)
     private String failureStage;
 
+    @Column(name = "consecutive_pipeline_failure_count", nullable = false)
+    private int consecutivePipelineFailureCount;
+
+    @Column(name = "retry_exhausted_at")
+    private Instant retryExhaustedAt;
+
     @Column(name = "imported_file_count", nullable = false)
     private int importedFileCount;
 
@@ -210,6 +216,30 @@ public class DailyMarketDataSymbolRun {
         return pipelineAttemptCount;
     }
 
+    public Instant getIngestionStartedAt() {
+        return ingestionStartedAt;
+    }
+
+    public Instant getIngestionCompletedAt() {
+        return ingestionCompletedAt;
+    }
+
+    public Instant getAggregationStartedAt() {
+        return aggregationStartedAt;
+    }
+
+    public Instant getAggregationCompletedAt() {
+        return aggregationCompletedAt;
+    }
+
+    public Instant getFeatureStartedAt() {
+        return featureStartedAt;
+    }
+
+    public Instant getFeatureCompletedAt() {
+        return featureCompletedAt;
+    }
+
     public Instant getCompletedAt() {
         return completedAt;
     }
@@ -220,6 +250,18 @@ public class DailyMarketDataSymbolRun {
 
     public String getFailureStage() {
         return failureStage;
+    }
+
+    public int getConsecutivePipelineFailureCount() {
+        return consecutivePipelineFailureCount;
+    }
+
+    public int getPipelineFailureLimit() {
+        return dailyRun.getPipelineFailureLimit();
+    }
+
+    public Instant getRetryExhaustedAt() {
+        return retryExhaustedAt;
     }
 
     public int getImportedFileCount() {
@@ -244,6 +286,14 @@ public class DailyMarketDataSymbolRun {
 
     public long getSkippedFeatureCount() {
         return skippedFeatureCount;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
     }
 
     public boolean canCheckSource(Instant now) {
@@ -302,7 +352,8 @@ public class DailyMarketDataSymbolRun {
     }
 
     public boolean claimPipeline(String executionToken, Instant claimedAt, Instant leaseUntil) {
-        if (status == DailyMarketDataRunStatus.COMPLETED) {
+        if (status == DailyMarketDataRunStatus.COMPLETED
+            || status == DailyMarketDataRunStatus.RETRY_EXHAUSTED) {
             return false;
         }
         if (status != DailyMarketDataRunStatus.READY
@@ -324,9 +375,6 @@ public class DailyMarketDataSymbolRun {
         pipelineExecutionToken = executionToken;
         pipelineLeaseUntil = leaseUntil;
         pipelineAttemptCount++;
-        failedAt = null;
-        failureStage = null;
-        errorMessage = null;
         status = nextIncompleteStage();
         markStageStarted(status, claimedAt);
         return true;
@@ -355,6 +403,7 @@ public class DailyMarketDataSymbolRun {
         this.importedFileCount = importedFileCount;
         this.failedFileCount = failedFileCount;
         ingestionCompletedAt = completedAt;
+        clearPipelineFailure();
         status = DailyMarketDataRunStatus.AGGREGATING;
         aggregationStartedAt = completedAt;
         pipelineLeaseUntil = nextLeaseUntil;
@@ -372,6 +421,7 @@ public class DailyMarketDataSymbolRun {
         }
         this.aggregatedRowCount = aggregatedRowCount;
         aggregationCompletedAt = completedAt;
+        clearPipelineFailure();
         status = DailyMarketDataRunStatus.GENERATING_FEATURES;
         featureStartedAt = completedAt;
         pipelineLeaseUntil = nextLeaseUntil;
@@ -393,17 +443,36 @@ public class DailyMarketDataSymbolRun {
         this.skippedFeatureCount = skippedFeatureCount;
         featureCompletedAt = completedAt;
         this.completedAt = completedAt;
+        clearPipelineFailure();
         status = DailyMarketDataRunStatus.COMPLETED;
         releasePipelineLease();
     }
 
     public void failPipeline(String executionToken, String message, Instant failedAt) {
         requireExecutionToken(executionToken);
-        failureStage = status.name();
-        status = DailyMarketDataRunStatus.FAILED;
+        String failedStage = status.name();
+        consecutivePipelineFailureCount = failedStage.equals(failureStage)
+            ? consecutivePipelineFailureCount + 1
+            : 1;
+        failureStage = failedStage;
+        if (consecutivePipelineFailureCount >= dailyRun.getPipelineFailureLimit()) {
+            status = DailyMarketDataRunStatus.RETRY_EXHAUSTED;
+            retryExhaustedAt = failedAt;
+        } else {
+            status = DailyMarketDataRunStatus.FAILED;
+            retryExhaustedAt = null;
+        }
         errorMessage = message;
         this.failedAt = failedAt;
         releasePipelineLease();
+    }
+
+    private void clearPipelineFailure() {
+        consecutivePipelineFailureCount = 0;
+        failureStage = null;
+        errorMessage = null;
+        failedAt = null;
+        retryExhaustedAt = null;
     }
 
     private DailyMarketDataRunStatus nextIncompleteStage() {

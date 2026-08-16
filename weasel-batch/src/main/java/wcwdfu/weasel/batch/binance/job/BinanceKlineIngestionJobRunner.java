@@ -11,9 +11,14 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.ExitCodeGenerator;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import wcwdfu.weasel.batch.binance.pipeline.DailyMarketDataCoordinatorExecutionLock;
 
 @Component
 public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCodeGenerator {
+
+    private static final Logger log = LoggerFactory.getLogger(BinanceKlineIngestionJobRunner.class);
 
     private final JobOperator jobOperator;
     private final Job discoverMonthlyKlineJob;
@@ -28,6 +33,7 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
     private final Job runDailyMarketDataPipelineJob;
     private final Environment environment;
     private final BinanceJobParameterFactory parameterFactory;
+    private final DailyMarketDataCoordinatorExecutionLock coordinatorExecutionLock;
     private int exitCode;
 
     public BinanceKlineIngestionJobRunner(
@@ -43,7 +49,8 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
         @Qualifier("checkDailyKlineSourceJob") Job checkDailyKlineSourceJob,
         @Qualifier("runDailyMarketDataPipelineJob") Job runDailyMarketDataPipelineJob,
         Environment environment,
-        BinanceJobParameterFactory parameterFactory
+        BinanceJobParameterFactory parameterFactory,
+        DailyMarketDataCoordinatorExecutionLock coordinatorExecutionLock
     ) {
         this.jobOperator = jobOperator;
         this.discoverMonthlyKlineJob = discoverMonthlyKlineJob;
@@ -58,6 +65,7 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
         this.runDailyMarketDataPipelineJob = runDailyMarketDataPipelineJob;
         this.environment = environment;
         this.parameterFactory = parameterFactory;
+        this.coordinatorExecutionLock = coordinatorExecutionLock;
     }
 
     @Override
@@ -68,8 +76,11 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
 
         String requestedJob = requestedJob();
         JobParameters parameters = parameterFactory.build(requestedJob);
-        JobExecution execution = jobOperator.start(selectJob(requestedJob), parameters);
-        exitCode = execution.getStatus() == BatchStatus.COMPLETED ? 0 : 1;
+        if (isDailyPipelineJob(requestedJob)) {
+            runDailyPipelineWithLock(requestedJob, parameters);
+            return;
+        }
+        runSelectedJob(requestedJob, parameters);
     }
 
     @Override
@@ -86,6 +97,28 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
 
     private String requestedJob() {
         return BinanceJobProperties.get(environment, "job", "ingest-one");
+    }
+
+    private void runDailyPipelineWithLock(String requestedJob, JobParameters parameters) throws Exception {
+        var lockHandle = coordinatorExecutionLock.tryAcquire();
+        if (lockHandle.isEmpty()) {
+            log.warn("Daily Binance coordinator skipped: ALREADY_RUNNING");
+            exitCode = 0;
+            return;
+        }
+        try (var ignored = lockHandle.orElseThrow()) {
+            runSelectedJob(requestedJob, parameters);
+        }
+    }
+
+    private void runSelectedJob(String requestedJob, JobParameters parameters) throws Exception {
+        JobExecution execution = jobOperator.start(selectJob(requestedJob), parameters);
+        exitCode = execution.getStatus() == BatchStatus.COMPLETED ? 0 : 1;
+    }
+
+    private boolean isDailyPipelineJob(String requestedJob) {
+        return "run-daily-pipeline".equals(requestedJob)
+            || BinanceKlineIngestionJobConfig.RUN_DAILY_PIPELINE_JOB_NAME.equals(requestedJob);
     }
 
     private Job selectJob(String requestedJob) {

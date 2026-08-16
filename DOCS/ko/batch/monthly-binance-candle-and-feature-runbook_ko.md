@@ -364,7 +364,7 @@ order by feature_table, interval_code;
 
 ```text
 daily ZIP 공개 시각은 고정값으로 가정하지 않는다. 일별 자동화는 기대 파일 중 하나가 발견된 뒤에만 4시간 간격 확인 횟수를 계산한다.
-일별 실행의 6회 경고·18회 STALE·심볼별 독립 처리 정책은 daily-binance-candle-automation_ko.md를 따른다.
+일별 실행의 3회 경고·6회 STALE·run에 저장된 pipeline 실패 제한 도달 시 RETRY_EXHAUSTED·심볼별 독립 처리 정책은 daily-binance-candle-automation_ko.md를 따른다. pipeline 실패 제한의 기본값은 3이다.
 월별 ZIP은 Binance public data에 target month 파일이 올라온 뒤 실행한다.
 SPOT + USD_M_FUTURES 일별 처리는 시장 전체를 기다리지 않고 준비된 심볼부터 진행한다.
 ```

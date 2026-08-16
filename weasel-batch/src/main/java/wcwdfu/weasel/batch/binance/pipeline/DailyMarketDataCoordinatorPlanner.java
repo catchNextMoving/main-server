@@ -59,7 +59,8 @@ public class DailyMarketDataCoordinatorPlanner {
     }
 
     private boolean isDue(DailyMarketDataRun run, Instant now) {
-        if (run.getStatus() == DailyMarketDataRunStatus.STALE) {
+        if (run.getStatus() == DailyMarketDataRunStatus.STALE
+            || run.getStatus() == DailyMarketDataRunStatus.RETRY_EXHAUSTED) {
             return false;
         }
         if (run.getStatus() != DailyMarketDataRunStatus.PREPARING

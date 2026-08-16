@@ -97,7 +97,7 @@ class DailyMarketDataPipelineServiceTest {
         ChartWindowFeatureGenerationResult featureResult = new ChartWindowFeatureGenerationResult(1, 12, 12, 0);
         when(featureService.generate(any())).thenReturn(featureResult);
         DailyMarketDataPipelineResult partiallyCompleted = new DailyMarketDataPipelineResult(
-            1L, DailyMarketDataRunStatus.WAITING_SOURCE, 2, 1, 0, 0, 1, 4, 2, 0, 12, 12, 12, 0
+            1L, DailyMarketDataRunStatus.WAITING_SOURCE, 2, 1, 0, 0, 0, 1, 4, 2, 0, 12, 12, 12, 0
         );
         when(stateService.result(1L)).thenReturn(partiallyCompleted);
 
@@ -133,7 +133,7 @@ class DailyMarketDataPipelineServiceTest {
                 List.of("SPOT:BTCUSDT:1d:MISSING_ZIP")
             ));
         DailyMarketDataPipelineResult waiting = new DailyMarketDataPipelineResult(
-            1L, DailyMarketDataRunStatus.WAITING_SOURCE, 2, 0, 0, 0, 2, 2, 0, 0, 0, 0, 0, 0
+            1L, DailyMarketDataRunStatus.WAITING_SOURCE, 2, 0, 0, 0, 0, 2, 2, 0, 0, 0, 0, 0, 0
         );
         when(stateService.result(1L)).thenReturn(waiting);
         when(symbolStateService.processableTargets(1L)).thenReturn(List.of());
@@ -169,7 +169,7 @@ class DailyMarketDataPipelineServiceTest {
         when(fileService.registerExpectedFiles(100L)).thenThrow(new IllegalStateException("broken symbol"));
         when(symbolStateService.claim(eq(101L), any(), eq(Duration.ofHours(6)))).thenReturn(null);
         when(stateService.result(1L)).thenReturn(new DailyMarketDataPipelineResult(
-            1L, DailyMarketDataRunStatus.FAILED, 2, 0, 0, 1, 1, 6, 0, 0, 0, 0, 0, 0
+            1L, DailyMarketDataRunStatus.FAILED, 2, 0, 0, 1, 0, 1, 6, 0, 0, 0, 0, 0, 0
         ));
 
         DailyMarketDataPipelineResult result = service.run(request);
@@ -214,7 +214,7 @@ class DailyMarketDataPipelineServiceTest {
             .thenThrow(new IllegalStateException("temporary failure"));
         when(fileService.summarize(files.marketDataFileIds())).thenReturn(new DailyPipelineFileSummary(1, 0, 1));
         when(stateService.result(1L)).thenReturn(new DailyMarketDataPipelineResult(
-            1L, DailyMarketDataRunStatus.FAILED, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0
+            1L, DailyMarketDataRunStatus.FAILED, 1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0
         ));
 
         service.run(request);
@@ -237,6 +237,7 @@ class DailyMarketDataPipelineServiceTest {
                 List.of("5m", "1h", "1d"),
                 12,
                 18,
+                3,
                 Duration.ofHours(1),
                 4
             ),

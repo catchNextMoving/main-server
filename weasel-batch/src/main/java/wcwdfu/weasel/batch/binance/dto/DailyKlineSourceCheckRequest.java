@@ -18,6 +18,7 @@ public record DailyKlineSourceCheckRequest(
     List<String> intervals,
     int sourceDelayWarningAttempts,
     int sourceStaleAttempts,
+    int pipelineFailureLimit,
     Duration sourceCheckRetryInterval,
     int sourceCheckWorkerCount
 ) {
@@ -65,8 +66,9 @@ public record DailyKlineSourceCheckRequest(
             symbols,
             quoteAssets,
             intervals,
-            BinanceJobProperties.getInt(environment, "source-delay-warning-attempts", 6),
-            BinanceJobProperties.getInt(environment, "source-stale-attempts", 18),
+            BinanceJobProperties.getInt(environment, "source-delay-warning-attempts", 3),
+            BinanceJobProperties.getInt(environment, "source-stale-attempts", 6),
+            BinanceJobProperties.getInt(environment, "pipeline-failure-limit", 3),
             Duration.ofMinutes(BinanceJobProperties.getInt(environment, "source-check-retry-minutes", 240)),
             BinanceJobProperties.getInt(environment, "source-check-worker-count", 12)
         );
@@ -99,6 +101,7 @@ public record DailyKlineSourceCheckRequest(
             intervals,
             sourceDelayWarningAttempts,
             sourceStaleAttempts,
+            pipelineFailureLimit,
             sourceCheckRetryInterval,
             sourceCheckWorkerCount
         );
@@ -124,6 +127,9 @@ public record DailyKlineSourceCheckRequest(
             throw new IllegalArgumentException(
                 "source-stale-attempts must be greater than source-delay-warning-attempts."
             );
+        }
+        if (request.pipelineFailureLimit() < 1 || request.pipelineFailureLimit() > 100) {
+            throw new IllegalArgumentException("pipeline-failure-limit must be between 1 and 100.");
         }
         if (request.sourceCheckRetryInterval().isZero() || request.sourceCheckRetryInterval().isNegative()) {
             throw new IllegalArgumentException("source-check-retry-minutes must be greater than zero.");

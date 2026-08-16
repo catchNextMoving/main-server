@@ -14,6 +14,7 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import wcwdfu.weasel.auth.service.CustomOidcUserService;
 import wcwdfu.weasel.auth.service.CustomOAuth2UserService;
+import wcwdfu.weasel.admin.batch.api.AdminAuthenticationEntryPoint;
 import wcwdfu.weasel.community.api.CommunityAuthenticationEntryPoint;
 
 @Configuration
@@ -23,17 +24,20 @@ public class SecurityConfig {
     private final CustomOidcUserService customOidcUserService;
     private final FrontendProperties frontendProperties;
     private final CommunityAuthenticationEntryPoint communityAuthenticationEntryPoint;
+    private final AdminAuthenticationEntryPoint adminAuthenticationEntryPoint;
 
     public SecurityConfig(
         CustomOAuth2UserService customOAuth2UserService,
         CustomOidcUserService customOidcUserService,
         FrontendProperties frontendProperties,
-        CommunityAuthenticationEntryPoint communityAuthenticationEntryPoint
+        CommunityAuthenticationEntryPoint communityAuthenticationEntryPoint,
+        AdminAuthenticationEntryPoint adminAuthenticationEntryPoint
     ) {
         this.customOAuth2UserService = customOAuth2UserService;
         this.customOidcUserService = customOidcUserService;
         this.frontendProperties = frontendProperties;
         this.communityAuthenticationEntryPoint = communityAuthenticationEntryPoint;
+        this.adminAuthenticationEntryPoint = adminAuthenticationEntryPoint;
     }
 
     @Bean
@@ -48,14 +52,20 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/v1/market/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/community/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/payments/portone/webhook").permitAll()
+                .requestMatchers("/api/v1/admin/**").authenticated()
                 .requestMatchers("/api/v1/community/**").authenticated()
                 .requestMatchers("/api/v1/auth/**").authenticated()
                 .anyRequest().authenticated()
             )
-            .exceptionHandling(exceptions -> exceptions.defaultAuthenticationEntryPointFor(
-                communityAuthenticationEntryPoint,
-                request -> request.getRequestURI().startsWith("/api/v1/community/")
-            ))
+            .exceptionHandling(exceptions -> exceptions
+                .defaultAuthenticationEntryPointFor(
+                    communityAuthenticationEntryPoint,
+                    request -> request.getRequestURI().startsWith("/api/v1/community/")
+                )
+                .defaultAuthenticationEntryPointFor(
+                    adminAuthenticationEntryPoint,
+                    request -> request.getRequestURI().startsWith("/api/v1/admin/")
+                ))
             .oauth2Login(oauth2 -> oauth2
                 .defaultSuccessUrl(frontendProperties.baseUrl() + "/auth/callback", true)
                 .userInfoEndpoint(userInfo -> userInfo

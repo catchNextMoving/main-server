@@ -7,8 +7,8 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import wcwdfu.weasel.batch.binance.dto.DailyMarketDataPipelineResult;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataRun;
-import wcwdfu.weasel.market.collection.domain.DailyMarketDataRunStatus;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataSymbolRun;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataSymbolRunSummary;
 import wcwdfu.weasel.market.collection.infra.DailyMarketDataRunRepository;
 import wcwdfu.weasel.market.collection.infra.DailyMarketDataSymbolRunRepository;
 
@@ -31,29 +31,8 @@ public class DailyMarketDataRunStateService {
         DailyMarketDataRun run = lockedRun(runId);
         List<DailyMarketDataSymbolRun> symbolRuns = symbolRunRepository
             .findAllByDailyRunIdOrderByIdAsc(runId);
-        int completedCount = count(symbolRuns, DailyMarketDataRunStatus.COMPLETED);
-        int staleCount = count(symbolRuns, DailyMarketDataRunStatus.STALE);
-        int failedCount = count(symbolRuns, DailyMarketDataRunStatus.FAILED);
-        int activeCount = (int) symbolRuns.stream()
-            .filter(symbolRun -> symbolRun.getStatus() == DailyMarketDataRunStatus.READY
-                || symbolRun.getStatus() == DailyMarketDataRunStatus.INGESTING
-                || symbolRun.getStatus() == DailyMarketDataRunStatus.AGGREGATING
-                || symbolRun.getStatus() == DailyMarketDataRunStatus.GENERATING_FEATURES)
-            .count();
-        run.summarizeSymbolRuns(
-            symbolRuns.size(),
-            completedCount,
-            staleCount,
-            failedCount,
-            activeCount,
-            symbolRuns.stream().mapToInt(DailyMarketDataSymbolRun::getImportedFileCount).sum(),
-            symbolRuns.stream().mapToInt(DailyMarketDataSymbolRun::getFailedFileCount).sum(),
-            symbolRuns.stream().mapToInt(DailyMarketDataSymbolRun::getAggregatedRowCount).sum(),
-            symbolRuns.stream().mapToLong(DailyMarketDataSymbolRun::getGeneratedFeatureCount).sum(),
-            symbolRuns.stream().mapToLong(DailyMarketDataSymbolRun::getAffectedFeatureCount).sum(),
-            symbolRuns.stream().mapToLong(DailyMarketDataSymbolRun::getSkippedFeatureCount).sum(),
-            Instant.now()
-        );
+        DailyMarketDataSymbolRunSummary summary = DailyMarketDataSymbolRunSummary.from(symbolRuns);
+        run.summarizeSymbolRuns(summary, Instant.now());
         runRepository.saveAndFlush(run);
     }
 
@@ -63,17 +42,16 @@ public class DailyMarketDataRunStateService {
             .orElseThrow(() -> new IllegalArgumentException("Daily market data run not found: " + runId));
         List<DailyMarketDataSymbolRun> symbolRuns = symbolRunRepository
             .findAllByDailyRunIdOrderByIdAsc(runId);
-        int completedCount = count(symbolRuns, DailyMarketDataRunStatus.COMPLETED);
-        int staleCount = count(symbolRuns, DailyMarketDataRunStatus.STALE);
-        int failedCount = count(symbolRuns, DailyMarketDataRunStatus.FAILED);
+        DailyMarketDataSymbolRunSummary summary = DailyMarketDataSymbolRunSummary.from(symbolRuns);
         return new DailyMarketDataPipelineResult(
             run.getId(),
             run.getStatus(),
-            symbolRuns.size(),
-            completedCount,
-            staleCount,
-            failedCount,
-            symbolRuns.size() - completedCount - staleCount - failedCount,
+            summary.symbolRunCount(),
+            summary.completedSymbolCount(),
+            summary.staleSymbolCount(),
+            summary.failedSymbolCount(),
+            summary.retryExhaustedSymbolCount(),
+            summary.pendingSymbolCount(),
             run.getExpectedFileCount(),
             run.getImportedFileCount(),
             run.getFailedFileCount(),
@@ -89,7 +67,4 @@ public class DailyMarketDataRunStateService {
             .orElseThrow(() -> new IllegalArgumentException("Daily market data run not found: " + runId));
     }
 
-    private int count(List<DailyMarketDataSymbolRun> symbolRuns, DailyMarketDataRunStatus status) {
-        return (int) symbolRuns.stream().filter(symbolRun -> symbolRun.getStatus() == status).count();
-    }
 }

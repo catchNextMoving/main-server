@@ -103,6 +103,7 @@ class DailyKlineSourceReadinessServiceTest {
             List.of("5m"),
             6,
             18,
+            3,
             Duration.ofHours(1),
             2
         );
@@ -111,6 +112,7 @@ class DailyKlineSourceReadinessServiceTest {
             request.scopeKey(),
             12,
             18,
+            3,
             1
         );
         ReflectionTestUtils.setField(run, "id", 1L);

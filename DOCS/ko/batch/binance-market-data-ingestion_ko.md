@@ -87,10 +87,10 @@ Binance `exchangeInfo`의 SPOT/USD-M 전체 심볼 상태를 `market_symbol`에 
 .\gradlew.bat :weasel-batch:bootRun --args="--job=check-daily-source --target-day=2026-08-13 --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --intervals=TARGET"
 ```
 
-준비 상태는 날짜 전체가 아니라 `날짜 + 시장 + 심볼`의 `5m,1h,1d` 묶음별로 판정한다. 하나의 원격 ZIP 또는 CHECKSUM이라도 발견된 확인부터 4시간 간격 횟수를 계산하며, 6회째에는 `SOURCE_NOT_READY` 경고, 18회째에는 해당 심볼만 `STALE`로 전환한다. 준비된 다른 심볼의 ingestion은 즉시 진행할 수 있다.
+준비 상태는 날짜 전체가 아니라 `날짜 + 시장 + 심볼`의 `5m,1h,1d` 묶음별로 판정한다. 하나의 원격 ZIP 또는 CHECKSUM이라도 발견된 확인부터 4시간 간격 횟수를 계산하며, 3회째에는 `SOURCE_NOT_READY` 경고, 6회째에는 해당 심볼만 `STALE`로 전환한다. 준비된 다른 심볼의 ingestion은 즉시 진행할 수 있다.
 
 ### runDailyMarketDataPipelineJob
-어제 UTC와 같은 scope의 과거 미완료 날짜를 오래된 순서로 계획하고, 준비된 심볼을 독립적으로 `ingestion -> 파생봉 집계 -> fixed-window 생성`까지 처리한다. 기본 4개의 공유 worker thread를 사용하며 파일 ingestion은 한 실행에서 파일별 최대 2회 시도한다. 실패 파일은 다음 외부 실행에서 다시 2회의 기회를 얻는다. 상세 정책은 `daily-binance-candle-automation_ko.md`를 기준으로 한다.
+어제 UTC와 같은 scope의 과거 미완료 날짜를 오래된 순서로 계획하고, 준비된 심볼을 독립적으로 `ingestion -> 파생봉 집계 -> fixed-window 생성`까지 처리한다. 기본 4개의 공유 worker thread를 사용하며 파일 ingestion은 한 실행에서 파일별 최대 2회 시도한다. 동일 pipeline 단계가 run 생성 시 저장한 `pipeline_failure_limit`에 도달하면 `RETRY_EXHAUSTED`로 자동 대상에서 제외한다. 기본 제한은 3이며 `--pipeline-failure-limit`으로 1~100 사이에서 설정한다. Job 전체는 PostgreSQL advisory lock으로 단일 coordinator 실행만 허용한다. 상세 정책은 `daily-binance-candle-automation_ko.md`를 기준으로 한다.
 
 ```text
 .\gradlew.bat :weasel-batch:bootRun --args="--job=run-daily-pipeline --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --intervals=TARGET"

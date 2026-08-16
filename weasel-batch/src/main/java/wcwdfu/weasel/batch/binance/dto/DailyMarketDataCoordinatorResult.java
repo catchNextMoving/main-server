@@ -9,6 +9,7 @@ public record DailyMarketDataCoordinatorResult(
     int waitingRunCount,
     int staleRunCount,
     int failedRunCount,
+    int retryExhaustedRunCount,
     List<LocalDate> targetDays
 ) {
 }

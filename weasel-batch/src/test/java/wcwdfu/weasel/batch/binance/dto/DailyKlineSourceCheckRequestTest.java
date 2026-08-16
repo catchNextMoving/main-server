@@ -30,8 +30,9 @@ class DailyKlineSourceCheckRequestTest {
         assertThat(request.symbols()).isEmpty();
         assertThat(request.quoteAssets()).containsExactly("USDT");
         assertThat(request.intervals()).containsExactly("5m", "1h", "1d");
-        assertThat(request.sourceDelayWarningAttempts()).isEqualTo(6);
-        assertThat(request.sourceStaleAttempts()).isEqualTo(18);
+        assertThat(request.sourceDelayWarningAttempts()).isEqualTo(3);
+        assertThat(request.sourceStaleAttempts()).isEqualTo(6);
+        assertThat(request.pipelineFailureLimit()).isEqualTo(3);
         assertThat(request.sourceCheckRetryInterval()).isEqualTo(Duration.ofHours(4));
         assertThat(request.sourceCheckWorkerCount()).isEqualTo(12);
     }
@@ -72,6 +73,16 @@ class DailyKlineSourceCheckRequestTest {
         );
 
         assertThat(request.sourceCheckRetryInterval()).isEqualTo(Duration.ofMinutes(90));
+    }
+
+    @Test
+    void fromPersistsConfiguredPipelineFailureLimitInTheRequest() {
+        DailyKlineSourceCheckRequest request = DailyKlineSourceCheckRequest.from(
+            new MockEnvironment().withProperty("pipeline-failure-limit", "5"),
+            CLOCK
+        );
+
+        assertThat(request.pipelineFailureLimit()).isEqualTo(5);
     }
 
     @Test

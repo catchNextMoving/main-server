@@ -62,6 +62,27 @@ class DailyMarketDataCoordinatorPlannerTest {
         assertThat(result).containsExactly(LocalDate.parse("2026-08-13"));
     }
 
+    @Test
+    void excludesRetryExhaustedRunFromAutomaticRetry() {
+        DailyMarketDataRunRepository repository = mock(DailyMarketDataRunRepository.class);
+        DailyMarketDataCoordinatorPlanner planner = new DailyMarketDataCoordinatorPlanner(repository);
+        DailyMarketDataCoordinatorRequest request = request(3);
+        DailyMarketDataRun exhausted = run(
+            LocalDate.parse("2026-08-10"),
+            DailyMarketDataRunStatus.RETRY_EXHAUSTED
+        );
+        DailyMarketDataRun current = run(LocalDate.parse("2026-08-13"), DailyMarketDataRunStatus.WAITING_SOURCE);
+        when(repository.findIncompleteRuns(
+            request.pipelineRequest().sourceCheckRequest().scopeKey(),
+            LocalDate.parse("2026-08-13"),
+            DailyMarketDataRunStatus.COMPLETED
+        )).thenReturn(List.of(exhausted, current));
+
+        List<LocalDate> result = planner.plan(request, Instant.parse("2026-08-14T12:00:00Z"));
+
+        assertThat(result).containsExactly(LocalDate.parse("2026-08-13"));
+    }
+
     private DailyMarketDataRun run(LocalDate targetDay, DailyMarketDataRunStatus status) {
         DailyMarketDataRun run = mock(DailyMarketDataRun.class);
         when(run.getTargetDay()).thenReturn(targetDay);
@@ -79,6 +100,7 @@ class DailyMarketDataCoordinatorPlannerTest {
             List.of("5m", "1h", "1d"),
             6,
             18,
+            3,
             Duration.ofHours(4),
             4
         );

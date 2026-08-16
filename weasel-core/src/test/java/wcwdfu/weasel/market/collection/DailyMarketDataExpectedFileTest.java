@@ -37,6 +37,7 @@ class DailyMarketDataExpectedFileTest {
             "scope",
             12,
             18,
+            3,
             1
         );
         MarketSymbol symbol = new MarketSymbol(
