@@ -2,6 +2,7 @@ package wcwdfu.weasel.batch.binance.pipeline;
 
 import java.time.Instant;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,18 +14,11 @@ import wcwdfu.weasel.market.collection.infra.DailyMarketDataRunRepository;
 import wcwdfu.weasel.market.collection.infra.DailyMarketDataSymbolRunRepository;
 
 @Service
+@RequiredArgsConstructor
 public class DailyMarketDataRunStateService {
 
     private final DailyMarketDataRunRepository runRepository;
     private final DailyMarketDataSymbolRunRepository symbolRunRepository;
-
-    public DailyMarketDataRunStateService(
-        DailyMarketDataRunRepository runRepository,
-        DailyMarketDataSymbolRunRepository symbolRunRepository
-    ) {
-        this.runRepository = runRepository;
-        this.symbolRunRepository = symbolRunRepository;
-    }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void summarizeSymbols(Long runId) {

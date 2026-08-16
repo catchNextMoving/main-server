@@ -1,6 +1,7 @@
 package wcwdfu.weasel.batch.binance.ingestion;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -14,6 +15,7 @@ import wcwdfu.weasel.market.candle.infra.KlineIntervalRepository;
 import wcwdfu.weasel.market.datafile.domain.MarketDataFile;
 
 @Service
+@RequiredArgsConstructor
 public class BinancePendingIngestionService {
 
     private static final Logger log = LoggerFactory.getLogger(BinancePendingIngestionService.class);
@@ -21,16 +23,6 @@ public class BinancePendingIngestionService {
     private final BinancePendingFileClaimService fileClaimService;
     private final KlineIntervalRepository intervalRepository;
     private final BinanceKlineIngestionService ingestionService;
-
-    public BinancePendingIngestionService(
-        BinancePendingFileClaimService fileClaimService,
-        KlineIntervalRepository intervalRepository,
-        BinanceKlineIngestionService ingestionService
-    ) {
-        this.fileClaimService = fileClaimService;
-        this.intervalRepository = intervalRepository;
-        this.ingestionService = ingestionService;
-    }
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public BinancePendingIngestionResult ingest(BinancePendingIngestionRequest request) {

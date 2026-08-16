@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import wcwdfu.weasel.batch.binance.dto.BinanceSymbolCatalogSyncResult;
@@ -17,18 +18,11 @@ import wcwdfu.weasel.market.symbol.infra.MarketSymbolRepository;
 import wcwdfu.weasel.market.symbol.infra.MarketSymbolStatusHistoryRepository;
 
 @Component
+@RequiredArgsConstructor
 public class BinanceSymbolCatalogWriter {
 
     private final MarketSymbolRepository symbolRepository;
     private final MarketSymbolStatusHistoryRepository statusHistoryRepository;
-
-    public BinanceSymbolCatalogWriter(
-        MarketSymbolRepository symbolRepository,
-        MarketSymbolStatusHistoryRepository statusHistoryRepository
-    ) {
-        this.symbolRepository = symbolRepository;
-        this.statusHistoryRepository = statusHistoryRepository;
-    }
 
     @Transactional
     public BinanceSymbolCatalogSyncResult synchronize(

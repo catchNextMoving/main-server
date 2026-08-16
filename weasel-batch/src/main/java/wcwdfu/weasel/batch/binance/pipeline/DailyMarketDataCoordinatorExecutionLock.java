@@ -7,9 +7,12 @@ import java.sql.SQLException;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.sql.DataSource;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 @Component
+@RequiredArgsConstructor
 public class DailyMarketDataCoordinatorExecutionLock {
 
     private static final String LOCK_NAME = "weasel:binance:daily-market-data-coordinator";
@@ -19,10 +22,6 @@ public class DailyMarketDataCoordinatorExecutionLock {
         "select pg_advisory_unlock(hashtext(current_database()), hashtext(?))";
 
     private final DataSource dataSource;
-
-    public DailyMarketDataCoordinatorExecutionLock(DataSource dataSource) {
-        this.dataSource = dataSource;
-    }
 
     public Optional<LockHandle> tryAcquire() {
         Connection connection = null;
@@ -44,14 +43,11 @@ public class DailyMarketDataCoordinatorExecutionLock {
         }
     }
 
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     public static final class LockHandle implements AutoCloseable {
 
         private final Connection connection;
         private final AtomicBoolean closed = new AtomicBoolean();
-
-        private LockHandle(Connection connection) {
-            this.connection = connection;
-        }
 
         @Override
         public void close() {

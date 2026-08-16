@@ -1,12 +1,14 @@
 package wcwdfu.weasel.batch.binance.job;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.springframework.batch.core.job.parameters.JobParameters;
 import org.springframework.batch.core.job.parameters.JobParametersBuilder;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 @Component
+@RequiredArgsConstructor
 public class BinanceJobParameterFactory {
 
     private static final List<Option> OPTIONAL_OPTIONS = List.of(
@@ -56,10 +58,6 @@ public class BinanceJobParameterFactory {
     );
 
     private final Environment environment;
-
-    public BinanceJobParameterFactory(Environment environment) {
-        this.environment = environment;
-    }
 
     public JobParameters build(String requestedJob) {
         JobParametersBuilder builder = new JobParametersBuilder()

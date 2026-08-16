@@ -2,6 +2,7 @@ package wcwdfu.weasel.batch.binance.pipeline;
 
 import java.time.Instant;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,18 +17,11 @@ import wcwdfu.weasel.market.datafile.domain.MarketDataType;
 import wcwdfu.weasel.market.datafile.infra.MarketDataFileRepository;
 
 @Service
+@RequiredArgsConstructor
 public class DailyMarketDataFileService {
 
     private final DailyMarketDataExpectedFileRepository expectedFileRepository;
     private final MarketDataFileRepository dataFileRepository;
-
-    public DailyMarketDataFileService(
-        DailyMarketDataExpectedFileRepository expectedFileRepository,
-        MarketDataFileRepository dataFileRepository
-    ) {
-        this.expectedFileRepository = expectedFileRepository;
-        this.dataFileRepository = dataFileRepository;
-    }
 
     @Transactional
     public DailyPipelineFiles registerExpectedFiles(Long symbolRunId) {

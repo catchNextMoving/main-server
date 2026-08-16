@@ -2,6 +2,7 @@ package wcwdfu.weasel.batch.binance.discovery;
 
 import java.time.Instant;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -12,20 +13,13 @@ import wcwdfu.weasel.batch.binance.infra.BinanceExchangeInfoClient;
 import wcwdfu.weasel.market.symbol.domain.MarketType;
 
 @Service
+@RequiredArgsConstructor
 public class BinanceSymbolCatalogSyncService {
 
     private static final Logger log = LoggerFactory.getLogger(BinanceSymbolCatalogSyncService.class);
 
     private final BinanceExchangeInfoClient exchangeInfoClient;
     private final BinanceSymbolCatalogWriter catalogWriter;
-
-    public BinanceSymbolCatalogSyncService(
-        BinanceExchangeInfoClient exchangeInfoClient,
-        BinanceSymbolCatalogWriter catalogWriter
-    ) {
-        this.exchangeInfoClient = exchangeInfoClient;
-        this.catalogWriter = catalogWriter;
-    }
 
     public BinanceSymbolCatalogSyncResult synchronize(BinanceSymbolCatalogSyncRequest request) {
         BinanceSymbolCatalogSyncResult total = BinanceSymbolCatalogSyncResult.empty();

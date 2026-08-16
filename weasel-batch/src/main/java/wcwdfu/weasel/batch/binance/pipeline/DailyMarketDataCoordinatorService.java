@@ -3,6 +3,7 @@ package wcwdfu.weasel.batch.binance.pipeline;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -12,20 +13,13 @@ import wcwdfu.weasel.batch.binance.dto.DailyMarketDataPipelineResult;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataRunStatus;
 
 @Service
+@RequiredArgsConstructor
 public class DailyMarketDataCoordinatorService {
 
     private static final Logger log = LoggerFactory.getLogger(DailyMarketDataCoordinatorService.class);
 
     private final DailyMarketDataCoordinatorPlanner planner;
     private final DailyMarketDataPipelineService pipelineService;
-
-    public DailyMarketDataCoordinatorService(
-        DailyMarketDataCoordinatorPlanner planner,
-        DailyMarketDataPipelineService pipelineService
-    ) {
-        this.planner = planner;
-        this.pipelineService = pipelineService;
-    }
 
     public List<LocalDate> plan(DailyMarketDataCoordinatorRequest request) {
         return planner.plan(request, Instant.now());

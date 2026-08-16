@@ -1,7 +1,9 @@
 package wcwdfu.weasel.batch.binance.aggregation;
 
+import lombok.RequiredArgsConstructor;
 import wcwdfu.weasel.market.candle.domain.KlineInterval;
 
+@RequiredArgsConstructor
 enum KlineCandleAggregationBucketPolicy {
     EPOCH(
         "",
@@ -48,12 +50,6 @@ enum KlineCandleAggregationBucketPolicy {
     private final String anchorCtePrefix;
     private final String anchorJoin;
     private final String bucketExpression;
-
-    KlineCandleAggregationBucketPolicy(String anchorCtePrefix, String anchorJoin, String bucketExpression) {
-        this.anchorCtePrefix = anchorCtePrefix;
-        this.anchorJoin = anchorJoin;
-        this.bucketExpression = bucketExpression;
-    }
 
     static KlineCandleAggregationBucketPolicy from(KlineInterval sourceInterval, KlineInterval targetInterval) {
         if ("1d".equals(sourceInterval.getCode()) && "3d".equals(targetInterval.getCode())) {

@@ -3,6 +3,7 @@ package wcwdfu.weasel.batch.binance.pipeline;
 import java.time.YearMonth;
 import java.util.List;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -24,6 +25,7 @@ import wcwdfu.weasel.market.datafile.domain.MarketDataFile;
 import wcwdfu.weasel.market.datafile.domain.MarketDataPeriodType;
 
 @Service
+@RequiredArgsConstructor
 public class DailyMarketDataPipelineService {
 
     private static final Logger log = LoggerFactory.getLogger(DailyMarketDataPipelineService.class);
@@ -37,28 +39,6 @@ public class DailyMarketDataPipelineService {
     private final KlineCandleAggregationService aggregationService;
     private final ChartWindowFeatureGenerationService featureGenerationService;
     private final DailySymbolPipelineExecutor symbolPipelineExecutor;
-
-    public DailyMarketDataPipelineService(
-        DailyKlineSourceReadinessService sourceReadinessService,
-        DailyMarketDataRunStateService runStateService,
-        DailyMarketDataSymbolRunStateService symbolRunStateService,
-        DailyMarketDataFileService dataFileService,
-        BinanceKlineIngestionService ingestionService,
-        KlineCandlePartitionManager partitionManager,
-        KlineCandleAggregationService aggregationService,
-        ChartWindowFeatureGenerationService featureGenerationService,
-        DailySymbolPipelineExecutor symbolPipelineExecutor
-    ) {
-        this.sourceReadinessService = sourceReadinessService;
-        this.runStateService = runStateService;
-        this.symbolRunStateService = symbolRunStateService;
-        this.dataFileService = dataFileService;
-        this.ingestionService = ingestionService;
-        this.partitionManager = partitionManager;
-        this.aggregationService = aggregationService;
-        this.featureGenerationService = featureGenerationService;
-        this.symbolPipelineExecutor = symbolPipelineExecutor;
-    }
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public DailyMarketDataPipelineResult run(DailyMarketDataPipelineRequest request) {

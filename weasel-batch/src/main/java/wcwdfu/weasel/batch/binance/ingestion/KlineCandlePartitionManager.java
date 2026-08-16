@@ -1,21 +1,19 @@
 package wcwdfu.weasel.batch.binance.ingestion;
 
 import java.time.YearMonth;
+import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 @Component
+@RequiredArgsConstructor
 public class KlineCandlePartitionManager {
 
     private static final Logger log = LoggerFactory.getLogger(KlineCandlePartitionManager.class);
 
     private final JdbcTemplate jdbcTemplate;
-
-    public KlineCandlePartitionManager(JdbcTemplate jdbcTemplate) {
-        this.jdbcTemplate = jdbcTemplate;
-    }
 
     public int ensureMonthlyPartitions(YearMonth startMonth, YearMonth endMonth) {
         if (startMonth.isAfter(endMonth)) {
