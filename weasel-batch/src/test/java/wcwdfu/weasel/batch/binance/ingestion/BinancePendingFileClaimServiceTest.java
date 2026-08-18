@@ -6,10 +6,12 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.time.ZoneOffset;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import wcwdfu.weasel.batch.binance.dto.BinancePendingIngestionRequest;
@@ -27,7 +29,10 @@ import wcwdfu.weasel.market.symbol.domain.MarketType;
 class BinancePendingFileClaimServiceTest {
 
     private final MarketDataFileRepository dataFileRepository = mock(MarketDataFileRepository.class);
-    private final BinancePendingFileClaimService service = new BinancePendingFileClaimService(dataFileRepository);
+    private final BinancePendingFileClaimService service = new BinancePendingFileClaimService(
+        dataFileRepository,
+        Clock.fixed(Instant.parse("2026-08-17T00:00:00Z"), ZoneOffset.UTC)
+    );
 
     @Test
     void claimShouldPassMonthRangeToRepository() {

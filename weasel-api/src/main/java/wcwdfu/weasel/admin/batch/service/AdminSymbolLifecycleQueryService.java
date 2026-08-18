@@ -6,6 +6,7 @@ import static wcwdfu.weasel.admin.batch.service.AdminBatchQuerySupport.paginatio
 import static wcwdfu.weasel.admin.batch.service.AdminBatchQuerySupport.requiredLowercase;
 import static wcwdfu.weasel.admin.batch.service.AdminBatchQuerySupport.requiredUppercase;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -34,18 +35,21 @@ public class AdminSymbolLifecycleQueryService {
 
     private final AdminMarketSymbolLifecycleRepository lifecycleRepository;
     private final DailyMarketDataSymbolLifecycleEventRepository eventRepository;
+    private final Clock clock;
 
     public AdminSymbolLifecycleQueryService(
         AdminMarketSymbolLifecycleRepository lifecycleRepository,
-        DailyMarketDataSymbolLifecycleEventRepository eventRepository
+        DailyMarketDataSymbolLifecycleEventRepository eventRepository,
+        Clock clock
     ) {
         this.lifecycleRepository = lifecycleRepository;
         this.eventRepository = eventRepository;
+        this.clock = clock;
     }
 
     @Transactional(readOnly = true)
     public SymbolLifecycleSummary lifecycleSummary(String assetClass, String exchange) {
-        Instant asOf = Instant.now();
+        Instant asOf = Instant.now(clock);
         AdminMarketSymbolLifecycleRepository.LifecycleCounts counts = lifecycleRepository.countCurrentByCategory(
             requiredLowercase("assetClass", assetClass),
             requiredUppercase("exchange", exchange)
@@ -68,7 +72,7 @@ public class AdminSymbolLifecycleQueryService {
         int size
     ) {
         if (category == null) throw invalidRequest("category는 필수입니다.");
-        Instant asOf = Instant.now();
+        Instant asOf = Instant.now(clock);
         Page<AdminMarketSymbolLifecycleRepository.LifecycleItem> result = lifecycleRepository.findCurrent(
             requiredLowercase("assetClass", assetClass),
             requiredUppercase("exchange", exchange),

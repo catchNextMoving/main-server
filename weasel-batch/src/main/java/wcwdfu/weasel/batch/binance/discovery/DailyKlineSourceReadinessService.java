@@ -1,5 +1,6 @@
 package wcwdfu.weasel.batch.binance.discovery;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -35,10 +36,11 @@ public class DailyKlineSourceReadinessService {
     private final DailyMarketDataExpectedFileRepository expectedFileRepository;
     private final BinancePublicDataClient publicDataClient;
     private final DailyKlineSourceCheckWriter checkWriter;
+    private final Clock clock;
 
     public DailyKlineSourceCheckResult check(DailyKlineSourceCheckRequest request) {
         DailyMarketDataRun run = manifestService.getOrCreate(request);
-        Instant checkedAt = Instant.now();
+        Instant checkedAt = Instant.now(clock);
         if (!run.canCheckSource(checkedAt)) {
             return checkWriter.current(run.getId());
         }

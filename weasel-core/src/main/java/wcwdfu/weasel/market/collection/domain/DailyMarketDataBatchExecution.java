@@ -62,10 +62,10 @@ public class DailyMarketDataBatchExecution {
     private int completedTargetCount;
 
     @Column(name = "heartbeat_at", nullable = false)
-    private Instant heartbeatAt;
+    private Instant lastActivityAt;
 
     @Column(name = "lease_until", nullable = false)
-    private Instant leaseUntil;
+    private Instant visibleUntil;
 
     protected DailyMarketDataBatchExecution() {
     }
@@ -139,20 +139,20 @@ public class DailyMarketDataBatchExecution {
         return completedTargetCount;
     }
 
-    public Instant getHeartbeatAt() {
-        return heartbeatAt;
+    public Instant getLastActivityAt() {
+        return lastActivityAt;
     }
 
-    public Instant getLeaseUntil() {
-        return leaseUntil;
+    public Instant getVisibleUntil() {
+        return visibleUntil;
     }
 
-    public void heartbeat(Instant heartbeatAt, Duration leaseDuration) {
-        if (heartbeatAt == null || leaseDuration == null || leaseDuration.isNegative() || leaseDuration.isZero()) {
-            throw new IllegalArgumentException("A positive execution lease is required.");
+    public void refreshCurrentVisibility(Instant activityAt, Duration visibilityTtl) {
+        if (activityAt == null || visibilityTtl == null || visibilityTtl.isNegative() || visibilityTtl.isZero()) {
+            throw new IllegalArgumentException("A positive current-execution visibility TTL is required.");
         }
-        this.heartbeatAt = heartbeatAt;
-        this.leaseUntil = heartbeatAt.plus(leaseDuration);
+        this.lastActivityAt = activityAt;
+        this.visibleUntil = activityAt.plus(visibilityTtl);
     }
 
     public void planTargets(int plannedTargetCount, Instant plannedAt) {
@@ -188,8 +188,8 @@ public class DailyMarketDataBatchExecution {
         this.durationMs = Duration.between(startedAt, completedAt).toMillis();
         this.currentStage = null;
         this.currentTargetDay = null;
-        this.heartbeatAt = completedAt;
-        this.leaseUntil = completedAt;
+        this.lastActivityAt = completedAt;
+        this.visibleUntil = completedAt;
     }
 
     public void markOrphaned(Instant detectedAt) {

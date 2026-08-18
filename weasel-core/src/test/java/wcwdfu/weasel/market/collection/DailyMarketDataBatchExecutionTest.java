@@ -3,6 +3,7 @@ package wcwdfu.weasel.market.collection;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
@@ -15,6 +16,21 @@ import wcwdfu.weasel.market.collection.domain.DailyMarketDataRun;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataTargetSelectionReason;
 
 class DailyMarketDataBatchExecutionTest {
+
+    @Test
+    void currentVisibilityUsesMilestoneActivityWithoutPeriodicHeartbeat() {
+        Instant activityAt = Instant.parse("2026-08-17T00:00:00Z");
+        DailyMarketDataBatchExecution execution = new DailyMarketDataBatchExecution(
+            101L,
+            "scope",
+            activityAt
+        );
+
+        execution.refreshCurrentVisibility(activityAt, Duration.ofHours(2));
+
+        assertThat(execution.getLastActivityAt()).isEqualTo(activityAt);
+        assertThat(execution.getVisibleUntil()).isEqualTo(activityAt.plus(Duration.ofHours(2)));
+    }
 
     @Test
     void completionStoresWholeJobDuration() {

@@ -1,5 +1,6 @@
 package wcwdfu.weasel.batch.binance.pipeline;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +23,7 @@ public class DailyMarketDataFileService {
 
     private final DailyMarketDataExpectedFileRepository expectedFileRepository;
     private final MarketDataFileRepository dataFileRepository;
+    private final Clock clock;
 
     @Transactional
     public DailyPipelineFiles registerExpectedFiles(Long symbolRunId) {
@@ -72,7 +74,7 @@ public class DailyMarketDataFileService {
     public MarketDataFile claimForIngestion(Long dataFileId, DailyMarketDataPipelineRequest request) {
         MarketDataFile dataFile = dataFileRepository.findByIdForUpdate(dataFileId)
             .orElseThrow(() -> new IllegalArgumentException("Market data file not found: " + dataFileId));
-        Instant now = Instant.now();
+        Instant now = Instant.now(clock);
 
         if (dataFile.getStatus() == MarketDataFileStatus.IMPORTED
             || dataFile.getStatus() == MarketDataFileStatus.SKIPPED) {

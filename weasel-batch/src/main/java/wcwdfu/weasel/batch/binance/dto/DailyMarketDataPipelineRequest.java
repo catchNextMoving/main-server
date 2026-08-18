@@ -1,5 +1,6 @@
 package wcwdfu.weasel.batch.binance.dto;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -21,8 +22,12 @@ public record DailyMarketDataPipelineRequest(
 ) {
 
     public static DailyMarketDataPipelineRequest from(Environment environment) {
+        return from(environment, Clock.systemUTC());
+    }
+
+    public static DailyMarketDataPipelineRequest from(Environment environment, Clock clock) {
         DailyMarketDataPipelineRequest request = new DailyMarketDataPipelineRequest(
-            DailyKlineSourceCheckRequest.from(environment),
+            DailyKlineSourceCheckRequest.from(environment, clock),
             BinanceJobProperties.getInt(environment, "daily-ingestion-attempts-per-run", 2),
             Duration.ofMinutes(BinanceJobProperties.getInt(environment, "ingestion-lease-minutes", 10)),
             Duration.ofMinutes(BinanceJobProperties.getInt(environment, "daily-pipeline-lease-minutes", 10)),

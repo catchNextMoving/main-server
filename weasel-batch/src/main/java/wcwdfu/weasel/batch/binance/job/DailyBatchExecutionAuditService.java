@@ -26,7 +26,7 @@ import wcwdfu.weasel.market.collection.infra.DailyMarketDataRunRepository;
 @RequiredArgsConstructor
 public class DailyBatchExecutionAuditService {
 
-    private static final Duration EXECUTION_LEASE = Duration.ofHours(2);
+    private static final Duration CURRENT_EXECUTION_VISIBILITY_TTL = Duration.ofHours(2);
     private final DailyMarketDataBatchExecutionRepository executionRepository;
     private final DailyMarketDataBatchExecutionTargetRepository targetRepository;
     private final DailyMarketDataRunRepository runRepository;
@@ -47,7 +47,7 @@ public class DailyBatchExecutionAuditService {
             scopeKey,
             startedAt
         );
-        execution.heartbeat(startedAt, EXECUTION_LEASE);
+        execution.refreshCurrentVisibility(startedAt, CURRENT_EXECUTION_VISIBILITY_TTL);
         executionRepository.save(execution);
     }
 
@@ -89,7 +89,7 @@ public class DailyBatchExecutionAuditService {
         DailyMarketDataBatchExecution execution = requireExecution(springBatchExecutionId);
         DailyMarketDataBatchExecutionTarget target = requireTarget(execution.getId(), targetDay);
         execution.startTarget(targetDay);
-        execution.heartbeat(startedAt, EXECUTION_LEASE);
+        execution.refreshCurrentVisibility(startedAt, CURRENT_EXECUTION_VISIBILITY_TTL);
         target.start(startedAt);
     }
 
@@ -109,7 +109,7 @@ public class DailyBatchExecutionAuditService {
         }
         target.complete(run, DailyMarketDataBatchExecutionTargetStatus.from(status), completedAt);
         execution.completeTarget();
-        execution.heartbeat(completedAt, EXECUTION_LEASE);
+        execution.refreshCurrentVisibility(completedAt, CURRENT_EXECUTION_VISIBILITY_TTL);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)

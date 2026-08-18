@@ -8,8 +8,11 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import wcwdfu.weasel.batch.binance.dto.DailyKlineSourceCheckRequest;
@@ -31,7 +34,8 @@ class DailyMarketDataCoordinatorServiceTest {
         DailyMarketDataCoordinatorService service = new DailyMarketDataCoordinatorService(
             planner,
             pipelineService,
-            auditService
+            auditService,
+            Clock.fixed(Instant.parse("2026-08-17T00:00:00Z"), ZoneOffset.UTC)
         );
         DailyMarketDataCoordinatorRequest request = request();
         LocalDate failedDay = LocalDate.parse("2026-08-12");

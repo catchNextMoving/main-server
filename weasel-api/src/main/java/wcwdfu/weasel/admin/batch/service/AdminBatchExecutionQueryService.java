@@ -3,6 +3,7 @@ package wcwdfu.weasel.admin.batch.service;
 import static wcwdfu.weasel.admin.batch.service.AdminBatchQuerySupport.pageRequest;
 import static wcwdfu.weasel.admin.batch.service.AdminBatchQuerySupport.pagination;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -29,13 +30,16 @@ public class AdminBatchExecutionQueryService {
     private static final ZoneId EXECUTION_ZONE = ZoneId.of("Asia/Seoul");
     private final DailyMarketDataBatchExecutionRepository executionRepository;
     private final DailyMarketDataBatchExecutionTargetRepository targetRepository;
+    private final Clock clock;
 
     public AdminBatchExecutionQueryService(
         DailyMarketDataBatchExecutionRepository executionRepository,
-        DailyMarketDataBatchExecutionTargetRepository targetRepository
+        DailyMarketDataBatchExecutionTargetRepository targetRepository,
+        Clock clock
     ) {
         this.executionRepository = executionRepository;
         this.targetRepository = targetRepository;
+        this.clock = clock;
     }
 
     @Transactional(readOnly = true)
@@ -66,9 +70,9 @@ public class AdminBatchExecutionQueryService {
     @Transactional(readOnly = true)
     public CurrentBatchExecution currentExecution() {
         DailyMarketDataBatchExecution execution = executionRepository
-            .findFirstByStatusInAndLeaseUntilAfterOrderByStartedAtDescIdDesc(
+            .findFirstByStatusInAndVisibleUntilAfterOrderByStartedAtDescIdDesc(
                 DailyMarketDataBatchExecutionStatus.activeStatuses(),
-                Instant.now()
+                Instant.now(clock)
             )
             .orElse(null);
         if (execution == null) return new CurrentBatchExecution(null);

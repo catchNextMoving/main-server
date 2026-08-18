@@ -1,5 +1,6 @@
 package wcwdfu.weasel.batch.binance.pipeline;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -22,9 +23,10 @@ public class DailyMarketDataCoordinatorService {
     private final DailyMarketDataCoordinatorPlanner planner;
     private final DailyMarketDataPipelineService pipelineService;
     private final DailyBatchExecutionAuditService executionAuditService;
+    private final Clock clock;
 
     public List<LocalDate> plan(DailyMarketDataCoordinatorRequest request) {
-        return planner.plan(request, Instant.now());
+        return planner.plan(request, Instant.now(clock));
     }
 
     public DailyMarketDataCoordinatorResult coordinate(
@@ -38,7 +40,7 @@ public class DailyMarketDataCoordinatorService {
         int failedCount = 0;
         int retryExhaustedCount = 0;
         for (LocalDate targetDay : targetDays) {
-            Instant targetStartedAt = Instant.now();
+            Instant targetStartedAt = Instant.now(clock);
             Long targetRunId = null;
             DailyMarketDataRunStatus targetStatus = DailyMarketDataRunStatus.FAILED;
             executionAuditService.startTarget(springBatchExecutionId, targetDay, targetStartedAt);
@@ -73,7 +75,7 @@ public class DailyMarketDataCoordinatorService {
                     targetDay,
                     targetRunId,
                     targetStatus,
-                    Instant.now()
+                    Instant.now(clock)
                 );
             }
         }

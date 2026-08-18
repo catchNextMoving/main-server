@@ -1,5 +1,6 @@
 package wcwdfu.weasel.batch.binance.ingestion;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -17,10 +18,11 @@ import wcwdfu.weasel.market.symbol.domain.MarketType;
 public class BinancePendingFileClaimService {
 
     private final MarketDataFileRepository dataFileRepository;
+    private final Clock clock;
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public List<MarketDataFile> claim(BinancePendingIngestionRequest request, List<String> intervals, int claimLimit) {
-        Instant claimTime = Instant.now();
+        Instant claimTime = Instant.now(clock);
         boolean periodRangeEmpty = !request.periodFilter().hasRange();
         while (true) {
             List<Long> claimedIds = claimQueueIds(request, intervals, claimLimit, periodRangeEmpty, claimTime);

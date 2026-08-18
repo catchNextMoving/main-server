@@ -1,5 +1,6 @@
 package wcwdfu.weasel.batch.binance.discovery;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -16,6 +17,7 @@ import wcwdfu.weasel.market.symbol.domain.MarketType;
 public class BinanceSymbolCatalogObservationService {
 
     private final BinanceExchangeInfoClient exchangeInfoClient;
+    private final Clock clock;
 
     public List<BinanceSymbolCatalogObservation> observe(BinanceSymbolCatalogSyncRequest request) {
         List<BinanceSymbolCatalogObservation> observationsByMarket = new ArrayList<>();
@@ -33,7 +35,7 @@ public class BinanceSymbolCatalogObservationService {
             observationsByMarket.add(new BinanceSymbolCatalogObservation(
                 marketType,
                 observations,
-                Instant.now()
+                Instant.now(clock)
             ));
         }
         return List.copyOf(observationsByMarket);

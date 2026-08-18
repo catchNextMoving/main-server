@@ -55,8 +55,7 @@ public class DailyMarketDataPipelineService {
                 .<Runnable>map(target -> () -> processSymbol(target, request))
                 .toList());
         }
-        runStateService.summarizeSymbols(runId);
-        DailyMarketDataPipelineResult result = runStateService.result(runId);
+        DailyMarketDataPipelineResult result = runStateService.summarizeAndResult(runId);
         log.info(
             "Completed daily market data pipeline pass. runId={}, targetDay={}, status={}, processableSymbols={}, completedSymbols={}, staleSymbols={}, failedSymbols={}, retryExhaustedSymbols={}, pendingSymbols={}, expectedFiles={}, importedFiles={}, aggregatedRows={}, generatedFeatures={}, affectedFeatures={}, skippedFeatures={}",
             result.runId(),

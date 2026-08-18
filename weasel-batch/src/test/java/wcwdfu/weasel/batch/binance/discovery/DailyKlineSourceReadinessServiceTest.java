@@ -7,8 +7,11 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.Duration;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -138,7 +141,8 @@ class DailyKlineSourceReadinessServiceTest {
             manifestService,
             fileRepository,
             publicDataClient,
-            checkWriter
+            checkWriter,
+            Clock.fixed(Instant.parse("2026-08-17T00:00:00Z"), ZoneOffset.UTC)
         );
         DailyKlineSourceCheckRequest request = new DailyKlineSourceCheckRequest(
             LocalDate.parse("2026-08-13"),

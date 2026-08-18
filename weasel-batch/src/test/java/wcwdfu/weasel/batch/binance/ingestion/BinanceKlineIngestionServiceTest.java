@@ -10,9 +10,11 @@ import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Method;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -53,7 +55,8 @@ class BinanceKlineIngestionServiceTest {
         candleWriter,
         marketSymbolResolver,
         intervalRepository,
-        dataFileRepository
+        dataFileRepository,
+        Clock.fixed(Instant.parse("2026-08-17T00:00:00Z"), ZoneOffset.UTC)
     );
 
     @Test
@@ -76,7 +79,8 @@ class BinanceKlineIngestionServiceTest {
     @Test
     void pendingFailureShouldReleaseLeaseAndScheduleBoundedRetry() {
         MarketDataFile dataFile = dataFile();
-        dataFile.markClaimed(Instant.now(), Instant.now().plus(Duration.ofHours(1)));
+        Instant claimedAt = Instant.parse("2026-08-17T00:00:00Z");
+        dataFile.markClaimed(claimedAt, claimedAt.plus(Duration.ofHours(1)));
         when(intervalRepository.findById("1h")).thenReturn(java.util.Optional.of(interval()));
         when(dataFileRepository.saveAndFlush(any(MarketDataFile.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(dataFileRepository.save(any(MarketDataFile.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -88,7 +92,7 @@ class BinanceKlineIngestionServiceTest {
 
         assertThat(dataFile.getStatus()).isEqualTo(MarketDataFileStatus.FAILED);
         assertThat(dataFile.getLeaseUntil()).isNull();
-        assertThat(dataFile.getNextAttemptAt()).isAfter(Instant.now().plus(Duration.ofMinutes(29)));
+        assertThat(dataFile.getNextAttemptAt()).isEqualTo(claimedAt.plus(Duration.ofMinutes(30)));
         assertThat(dataFile.getAttemptCount()).isEqualTo(1);
     }
 

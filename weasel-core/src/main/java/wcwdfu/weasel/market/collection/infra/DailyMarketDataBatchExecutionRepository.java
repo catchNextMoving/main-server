@@ -20,7 +20,7 @@ public interface DailyMarketDataBatchExecutionRepository
 
     Page<DailyMarketDataBatchExecution> findAllByOrderByStartedAtDescIdDesc(Pageable pageable);
 
-    Optional<DailyMarketDataBatchExecution> findFirstByStatusInAndLeaseUntilAfterOrderByStartedAtDescIdDesc(
+    Optional<DailyMarketDataBatchExecution> findFirstByStatusInAndVisibleUntilAfterOrderByStartedAtDescIdDesc(
         Collection<DailyMarketDataBatchExecutionStatus> statuses,
         Instant now
     );

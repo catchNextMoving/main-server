@@ -29,8 +29,6 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
     private final Job ensureCandlePartitionsJob;
     private final Job aggregateKlineCandlesJob;
     private final Job generateChartWindowFeaturesJob;
-    private final Job syncBinanceSymbolCatalogJob;
-    private final Job checkDailyKlineSourceJob;
     private final Job runDailyMarketDataPipelineJob;
     private final Environment environment;
     private final BinanceJobParameterFactory parameterFactory;
@@ -46,8 +44,6 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
         @Qualifier("ensureCandlePartitionsJob") Job ensureCandlePartitionsJob,
         @Qualifier("aggregateKlineCandlesJob") Job aggregateKlineCandlesJob,
         @Qualifier("generateChartWindowFeaturesJob") Job generateChartWindowFeaturesJob,
-        @Qualifier("syncBinanceSymbolCatalogJob") Job syncBinanceSymbolCatalogJob,
-        @Qualifier("checkDailyKlineSourceJob") Job checkDailyKlineSourceJob,
         @Qualifier("runDailyMarketDataPipelineJob") Job runDailyMarketDataPipelineJob,
         Environment environment,
         BinanceJobParameterFactory parameterFactory,
@@ -61,8 +57,6 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
         this.ensureCandlePartitionsJob = ensureCandlePartitionsJob;
         this.aggregateKlineCandlesJob = aggregateKlineCandlesJob;
         this.generateChartWindowFeaturesJob = generateChartWindowFeaturesJob;
-        this.syncBinanceSymbolCatalogJob = syncBinanceSymbolCatalogJob;
-        this.checkDailyKlineSourceJob = checkDailyKlineSourceJob;
         this.runDailyMarketDataPipelineJob = runDailyMarketDataPipelineJob;
         this.environment = environment;
         this.parameterFactory = parameterFactory;
@@ -136,10 +130,6 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
                 aggregateKlineCandlesJob;
             case "generate-chart-window-features", BinanceKlineIngestionJobConfig.GENERATE_CHART_WINDOW_FEATURES_JOB_NAME ->
                 generateChartWindowFeaturesJob;
-            case "sync-symbols", BinanceKlineIngestionJobConfig.SYNC_SYMBOL_CATALOG_JOB_NAME ->
-                syncBinanceSymbolCatalogJob;
-            case "check-daily-source", BinanceKlineIngestionJobConfig.CHECK_DAILY_SOURCE_JOB_NAME ->
-                checkDailyKlineSourceJob;
             case "run-daily-pipeline", BinanceKlineIngestionJobConfig.RUN_DAILY_PIPELINE_JOB_NAME ->
                 runDailyMarketDataPipelineJob;
             default -> throw new IllegalArgumentException("Unsupported Binance ingestion job: " + requestedJob);

@@ -1,6 +1,7 @@
 package wcwdfu.weasel.batch.binance.job;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -83,6 +84,19 @@ class BinanceKlineIngestionJobRunnerTest {
         verify(jobOperator, never()).start(job, new JobParameters());
     }
 
+    @Test
+    void retiredStandaloneDailyPreparationJobsShouldBeRejected() {
+        for (String retiredJob : java.util.List.of("sync-symbols", "check-daily-source")) {
+            MockEnvironment environment = new MockEnvironment().withProperty("job", retiredJob);
+            when(parameterFactory.build(retiredJob)).thenReturn(new JobParameters());
+            BinanceKlineIngestionJobRunner runner = runner(environment);
+
+            assertThatThrownBy(() -> runner.run(mock(ApplicationArguments.class)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Unsupported Binance ingestion job: " + retiredJob);
+        }
+    }
+
     private BinanceKlineIngestionJobRunner runner(MockEnvironment environment) {
         return runner(environment, true);
     }
@@ -93,8 +107,6 @@ class BinanceKlineIngestionJobRunnerTest {
         );
         return new BinanceKlineIngestionJobRunner(
             jobOperator,
-            job,
-            job,
             job,
             job,
             job,

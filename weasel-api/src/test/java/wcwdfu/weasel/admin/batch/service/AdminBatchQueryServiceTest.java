@@ -7,9 +7,11 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -69,12 +71,14 @@ class AdminBatchQueryServiceTest {
     private final AdminBatchExecutionQueryService executionQueryService =
         new AdminBatchExecutionQueryService(
             batchExecutionRepository,
-            batchExecutionTargetRepository
+            batchExecutionTargetRepository,
+            Clock.fixed(Instant.parse("2026-08-17T00:00:00Z"), ZoneOffset.UTC)
         );
     private final AdminSymbolLifecycleQueryService lifecycleQueryService =
         new AdminSymbolLifecycleQueryService(
             lifecycleRepository,
-            lifecycleEventRepository
+            lifecycleEventRepository,
+            Clock.fixed(Instant.parse("2026-08-17T00:00:00Z"), ZoneOffset.UTC)
         );
 
     @Test
@@ -84,7 +88,7 @@ class AdminBatchQueryServiceTest {
 
         SymbolLifecycleSummary result = lifecycleQueryService.lifecycleSummary("CRYPTO", "binance");
 
-        assertThat(result.asOf()).isNotNull();
+        assertThat(result.asOf()).isEqualTo(Instant.parse("2026-08-17T00:00:00Z"));
         assertThat(result.observationZone()).isEqualTo("Asia/Seoul");
         assertThat(result.activeSymbolCount()).isEqualTo(10);
         assertThat(result.unsupportedCandidateCount()).isEqualTo(2);
@@ -324,13 +328,13 @@ class AdminBatchQueryServiceTest {
 
     @Test
     void currentExecutionReturnsExplicitNullWhenThereIsNoActiveExecution() {
-        when(batchExecutionRepository.findFirstByStatusInAndLeaseUntilAfterOrderByStartedAtDescIdDesc(
+        when(batchExecutionRepository.findFirstByStatusInAndVisibleUntilAfterOrderByStartedAtDescIdDesc(
             eq(List.of(
                 DailyMarketDataBatchExecutionStatus.STARTING,
                 DailyMarketDataBatchExecutionStatus.STARTED,
                 DailyMarketDataBatchExecutionStatus.STOPPING
             )),
-            any(Instant.class)
+            eq(Instant.parse("2026-08-17T00:00:00Z"))
         )).thenReturn(Optional.empty());
 
         assertThat(executionQueryService.currentExecution().execution()).isNull();

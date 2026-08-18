@@ -101,7 +101,7 @@ class DailyMarketDataPipelineServiceTest {
         DailyMarketDataPipelineResult partiallyCompleted = new DailyMarketDataPipelineResult(
             1L, DailyMarketDataRunStatus.WAITING_SOURCE, 2, 1, 0, 0, 0, 1, 4, 2, 0, 12, 12, 12, 0
         );
-        when(stateService.result(1L)).thenReturn(partiallyCompleted);
+        when(stateService.summarizeAndResult(1L)).thenReturn(partiallyCompleted);
 
         DailyMarketDataPipelineResult result = service.run(request);
 
@@ -116,7 +116,7 @@ class DailyMarketDataPipelineServiceTest {
         stages.verify(symbolStateService).completeAggregation(eq(100L), any(), eq(12), eq(Duration.ofHours(6)));
         stages.verify(featureService).generate(any());
         stages.verify(symbolStateService).completeFeatures(eq(100L), any(), eq(featureResult));
-        verify(stateService).summarizeSymbols(1L);
+        verify(stateService).summarizeAndResult(1L);
     }
 
     @Test
@@ -139,7 +139,7 @@ class DailyMarketDataPipelineServiceTest {
         DailyMarketDataPipelineResult waiting = new DailyMarketDataPipelineResult(
             1L, DailyMarketDataRunStatus.WAITING_SOURCE, 2, 0, 0, 0, 0, 2, 2, 0, 0, 0, 0, 0, 0
         );
-        when(stateService.result(1L)).thenReturn(waiting);
+        when(stateService.summarizeAndResult(1L)).thenReturn(waiting);
         when(symbolStateService.processableTargets(1L)).thenReturn(List.of());
 
         DailyMarketDataPipelineResult result = service.run(request);
@@ -147,7 +147,7 @@ class DailyMarketDataPipelineServiceTest {
         assertThat(result.status()).isEqualTo(DailyMarketDataRunStatus.WAITING_SOURCE);
         verify(symbolStateService, never()).claim(anyLong(), any(), any());
         verify(fileService, never()).registerExpectedFiles(anyLong());
-        verify(stateService).summarizeSymbols(1L);
+        verify(stateService).summarizeAndResult(1L);
     }
 
     @Test
@@ -174,7 +174,7 @@ class DailyMarketDataPipelineServiceTest {
             .thenReturn(DailyMarketDataRunStatus.INGESTING);
         when(fileService.registerExpectedFiles(100L)).thenThrow(new IllegalStateException("broken symbol"));
         when(symbolStateService.claim(eq(101L), any(), eq(Duration.ofHours(6)))).thenReturn(null);
-        when(stateService.result(1L)).thenReturn(new DailyMarketDataPipelineResult(
+        when(stateService.summarizeAndResult(1L)).thenReturn(new DailyMarketDataPipelineResult(
             1L, DailyMarketDataRunStatus.FAILED, 2, 0, 0, 1, 0, 1, 6, 0, 0, 0, 0, 0, 0
         ));
 
@@ -183,7 +183,7 @@ class DailyMarketDataPipelineServiceTest {
         assertThat(result.status()).isEqualTo(DailyMarketDataRunStatus.FAILED);
         verify(symbolStateService).failIfOwned(eq(100L), any(), any(RuntimeException.class));
         verify(symbolStateService).claim(eq(101L), any(), eq(Duration.ofHours(6)));
-        verify(stateService).summarizeSymbols(1L);
+        verify(stateService).summarizeAndResult(1L);
     }
 
     @Test
@@ -221,7 +221,7 @@ class DailyMarketDataPipelineServiceTest {
         when(ingestionService.ingest(any(MarketDataFile.class)))
             .thenThrow(new IllegalStateException("temporary failure"));
         when(fileService.summarize(files.marketDataFileIds())).thenReturn(new DailyPipelineFileSummary(1, 0, 1, 0));
-        when(stateService.result(1L)).thenReturn(new DailyMarketDataPipelineResult(
+        when(stateService.summarizeAndResult(1L)).thenReturn(new DailyMarketDataPipelineResult(
             1L, DailyMarketDataRunStatus.FAILED, 1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0
         ));
 

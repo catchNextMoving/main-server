@@ -1,5 +1,6 @@
 package wcwdfu.weasel.batch.binance.dto;
 
+import java.time.Clock;
 import org.springframework.core.env.Environment;
 import wcwdfu.weasel.batch.binance.job.BinanceJobProperties;
 
@@ -9,8 +10,12 @@ public record DailyMarketDataCoordinatorRequest(
 ) {
 
     public static DailyMarketDataCoordinatorRequest from(Environment environment) {
+        return from(environment, Clock.systemUTC());
+    }
+
+    public static DailyMarketDataCoordinatorRequest from(Environment environment, Clock clock) {
         DailyMarketDataCoordinatorRequest request = new DailyMarketDataCoordinatorRequest(
-            DailyMarketDataPipelineRequest.from(environment),
+            DailyMarketDataPipelineRequest.from(environment, clock),
             BinanceJobProperties.getInt(environment, "coordinator-max-runs", 3)
         );
         if (request.maxRunsPerExecution() < 2 || request.maxRunsPerExecution() > 31) {

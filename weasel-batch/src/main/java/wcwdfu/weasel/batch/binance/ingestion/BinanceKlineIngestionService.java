@@ -1,5 +1,6 @@
 package wcwdfu.weasel.batch.binance.ingestion;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -33,6 +34,7 @@ public class BinanceKlineIngestionService {
     private final BinanceMarketSymbolResolver marketSymbolResolver;
     private final KlineIntervalRepository intervalRepository;
     private final MarketDataFileRepository dataFileRepository;
+    private final Clock clock;
 
     public BinanceKlineIngestionResult ingest(BinanceKlineIngestionRequest request) {
         findInterval(request.interval());
@@ -125,7 +127,7 @@ public class BinanceKlineIngestionService {
             return new BinanceKlineIngestionResult(sourceUrl, parsedCandles.size(), affectedRows);
         } catch (RuntimeException e) {
             Instant nextAttemptAt = retryDelay != null && dataFile.getAttemptCount() < maxAttempts
-                ? Instant.now().plus(retryDelay)
+                ? Instant.now(clock).plus(retryDelay)
                 : null;
             String errorMessage = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             dataFile.markFailed(errorMessage, nextAttemptAt);

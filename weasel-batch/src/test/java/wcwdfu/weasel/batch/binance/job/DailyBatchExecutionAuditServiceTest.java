@@ -44,7 +44,7 @@ class DailyBatchExecutionAuditServiceTest {
             100L, "scope", previousStartedAt
         );
         ReflectionTestUtils.setField(orphan, "id", 9L);
-        orphan.heartbeat(previousStartedAt, java.time.Duration.ofHours(2));
+        orphan.refreshCurrentVisibility(previousStartedAt, java.time.Duration.ofHours(2));
         DailyMarketDataBatchExecutionTarget orphanTarget = new DailyMarketDataBatchExecutionTarget(
             orphan,
             LocalDate.of(2026, 8, 16),
@@ -72,7 +72,7 @@ class DailyBatchExecutionAuditServiceTest {
             ArgumentCaptor.forClass(DailyMarketDataBatchExecution.class);
         verify(executionRepository).save(captor.capture());
         assertThat(captor.getValue().getSpringBatchExecutionId()).isEqualTo(101L);
-        assertThat(captor.getValue().getLeaseUntil()).isAfter(detectedAt);
+        assertThat(captor.getValue().getVisibleUntil()).isAfter(detectedAt);
     }
 
     @Test

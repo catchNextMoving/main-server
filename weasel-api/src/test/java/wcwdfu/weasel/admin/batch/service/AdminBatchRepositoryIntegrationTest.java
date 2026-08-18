@@ -588,7 +588,7 @@ class AdminBatchRepositoryIntegrationTest {
             scopeKey,
             startedAt
         );
-        execution.heartbeat(startedAt, Duration.ofHours(2));
+        execution.refreshCurrentVisibility(startedAt, Duration.ofHours(2));
         return execution;
     }
 

@@ -1,5 +1,6 @@
 package wcwdfu.weasel.batch.binance.job;
 
+import java.time.Clock;
 import java.time.Instant;
 import lombok.RequiredArgsConstructor;
 import org.springframework.batch.core.job.JobExecution;
@@ -15,13 +16,14 @@ public class DailyBatchExecutionListener implements JobExecutionListener {
 
     private final DailyBatchExecutionAuditService auditService;
     private final Environment environment;
+    private final Clock clock;
 
     @Override
     public void beforeJob(JobExecution jobExecution) {
         auditService.start(
             jobExecution.getId(),
-            DailyMarketDataCoordinatorRequest.from(environment).pipelineRequest().sourceCheckRequest().scopeKey(),
-            Instant.now()
+            DailyMarketDataCoordinatorRequest.from(environment, clock).pipelineRequest().sourceCheckRequest().scopeKey(),
+            Instant.now(clock)
         );
     }
 
@@ -30,7 +32,7 @@ public class DailyBatchExecutionListener implements JobExecutionListener {
         auditService.complete(
             jobExecution.getId(),
             DailyMarketDataBatchExecutionStatus.valueOf(jobExecution.getStatus().name()),
-            Instant.now()
+            Instant.now(clock)
         );
     }
 }
