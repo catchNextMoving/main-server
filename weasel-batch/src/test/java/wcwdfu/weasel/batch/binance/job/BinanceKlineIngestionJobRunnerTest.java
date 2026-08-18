@@ -15,17 +15,18 @@ import org.springframework.batch.core.launch.JobOperator;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.mock.env.MockEnvironment;
 import java.util.Optional;
-import wcwdfu.weasel.batch.binance.pipeline.DailyMarketDataCoordinatorExecutionLock;
+import wcwdfu.weasel.batch.binance.pipeline.BinanceBatchAdvisoryLocks;
+import wcwdfu.weasel.batch.binance.pipeline.PostgresSessionAdvisoryLockManager;
 
 class BinanceKlineIngestionJobRunnerTest {
 
     private final JobOperator jobOperator = mock(JobOperator.class);
     private final Job job = mock(Job.class);
     private final BinanceJobParameterFactory parameterFactory = mock(BinanceJobParameterFactory.class);
-    private final DailyMarketDataCoordinatorExecutionLock coordinatorExecutionLock =
-        mock(DailyMarketDataCoordinatorExecutionLock.class);
-    private final DailyMarketDataCoordinatorExecutionLock.LockHandle lockHandle =
-        mock(DailyMarketDataCoordinatorExecutionLock.LockHandle.class);
+    private final PostgresSessionAdvisoryLockManager advisoryLockManager =
+        mock(PostgresSessionAdvisoryLockManager.class);
+    private final PostgresSessionAdvisoryLockManager.LockHandle lockHandle =
+        mock(PostgresSessionAdvisoryLockManager.LockHandle.class);
 
     @Test
     void completedJobShouldReturnSuccessfulProcessExitCode() throws Exception {
@@ -72,7 +73,8 @@ class BinanceKlineIngestionJobRunnerTest {
     void alreadyRunningDailyCoordinatorShouldExitSuccessfullyWithoutLaunchingAJob() throws Exception {
         MockEnvironment environment = new MockEnvironment().withProperty("job", "run-daily-pipeline");
         when(parameterFactory.build("run-daily-pipeline")).thenReturn(new JobParameters());
-        when(coordinatorExecutionLock.tryAcquire()).thenReturn(Optional.empty());
+        when(advisoryLockManager.tryAcquire(BinanceBatchAdvisoryLocks.DAILY_COORDINATOR))
+            .thenReturn(Optional.empty());
         BinanceKlineIngestionJobRunner runner = runner(environment, false);
 
         runner.run(mock(ApplicationArguments.class));
@@ -86,7 +88,7 @@ class BinanceKlineIngestionJobRunnerTest {
     }
 
     private BinanceKlineIngestionJobRunner runner(MockEnvironment environment, boolean lockAvailable) {
-        when(coordinatorExecutionLock.tryAcquire()).thenReturn(
+        when(advisoryLockManager.tryAcquire(BinanceBatchAdvisoryLocks.DAILY_COORDINATOR)).thenReturn(
             lockAvailable ? Optional.of(lockHandle) : Optional.empty()
         );
         return new BinanceKlineIngestionJobRunner(
@@ -103,7 +105,7 @@ class BinanceKlineIngestionJobRunnerTest {
             job,
             environment,
             parameterFactory,
-            coordinatorExecutionLock
+            advisoryLockManager
         );
     }
 }

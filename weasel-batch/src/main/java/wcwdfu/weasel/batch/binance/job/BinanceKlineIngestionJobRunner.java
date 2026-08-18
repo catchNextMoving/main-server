@@ -13,7 +13,8 @@ import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import wcwdfu.weasel.batch.binance.pipeline.DailyMarketDataCoordinatorExecutionLock;
+import wcwdfu.weasel.batch.binance.pipeline.BinanceBatchAdvisoryLocks;
+import wcwdfu.weasel.batch.binance.pipeline.PostgresSessionAdvisoryLockManager;
 
 @Component
 public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCodeGenerator {
@@ -33,7 +34,7 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
     private final Job runDailyMarketDataPipelineJob;
     private final Environment environment;
     private final BinanceJobParameterFactory parameterFactory;
-    private final DailyMarketDataCoordinatorExecutionLock coordinatorExecutionLock;
+    private final PostgresSessionAdvisoryLockManager advisoryLockManager;
     private int exitCode;
 
     public BinanceKlineIngestionJobRunner(
@@ -50,7 +51,7 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
         @Qualifier("runDailyMarketDataPipelineJob") Job runDailyMarketDataPipelineJob,
         Environment environment,
         BinanceJobParameterFactory parameterFactory,
-        DailyMarketDataCoordinatorExecutionLock coordinatorExecutionLock
+        PostgresSessionAdvisoryLockManager advisoryLockManager
     ) {
         this.jobOperator = jobOperator;
         this.discoverMonthlyKlineJob = discoverMonthlyKlineJob;
@@ -65,7 +66,7 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
         this.runDailyMarketDataPipelineJob = runDailyMarketDataPipelineJob;
         this.environment = environment;
         this.parameterFactory = parameterFactory;
-        this.coordinatorExecutionLock = coordinatorExecutionLock;
+        this.advisoryLockManager = advisoryLockManager;
     }
 
     @Override
@@ -100,7 +101,7 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
     }
 
     private void runDailyPipelineWithLock(String requestedJob, JobParameters parameters) throws Exception {
-        var lockHandle = coordinatorExecutionLock.tryAcquire();
+        var lockHandle = advisoryLockManager.tryAcquire(BinanceBatchAdvisoryLocks.DAILY_COORDINATOR);
         if (lockHandle.isEmpty()) {
             log.warn("Daily Binance coordinator skipped: ALREADY_RUNNING");
             exitCode = 0;

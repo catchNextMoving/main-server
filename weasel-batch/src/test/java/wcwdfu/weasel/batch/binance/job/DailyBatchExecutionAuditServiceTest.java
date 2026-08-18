@@ -43,18 +43,31 @@ class DailyBatchExecutionAuditServiceTest {
         DailyMarketDataBatchExecution orphan = new DailyMarketDataBatchExecution(
             100L, "scope", previousStartedAt
         );
+        ReflectionTestUtils.setField(orphan, "id", 9L);
         orphan.heartbeat(previousStartedAt, java.time.Duration.ofHours(2));
+        DailyMarketDataBatchExecutionTarget orphanTarget = new DailyMarketDataBatchExecutionTarget(
+            orphan,
+            LocalDate.of(2026, 8, 16),
+            null,
+            wcwdfu.weasel.market.collection.domain.DailyMarketDataTargetSelectionReason.REQUESTED
+        );
+        orphanTarget.start(previousStartedAt.plusSeconds(10));
         when(executionRepository.findBySpringBatchExecutionId(101L)).thenReturn(Optional.empty());
         when(executionRepository.findAllActiveForUpdate(List.of(
             DailyMarketDataBatchExecutionStatus.STARTING,
             DailyMarketDataBatchExecutionStatus.STARTED,
             DailyMarketDataBatchExecutionStatus.STOPPING
         ))).thenReturn(List.of(orphan));
+        when(targetRepository.findAllProcessingByBatchExecutionIdForUpdate(9L))
+            .thenReturn(List.of(orphanTarget));
 
         service.start(101L, "scope", detectedAt);
 
         assertThat(orphan.getStatus()).isEqualTo(DailyMarketDataBatchExecutionStatus.FAILED);
         assertThat(orphan.getCompletedAt()).isEqualTo(detectedAt);
+        assertThat(orphanTarget.getStatus()).isEqualTo(DailyMarketDataBatchExecutionTargetStatus.FAILED);
+        assertThat(orphanTarget.getCompletedAt()).isEqualTo(detectedAt);
+        assertThat(orphanTarget.getDurationMs()).isEqualTo(14_390_000L);
         ArgumentCaptor<DailyMarketDataBatchExecution> captor =
             ArgumentCaptor.forClass(DailyMarketDataBatchExecution.class);
         verify(executionRepository).save(captor.capture());

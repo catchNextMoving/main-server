@@ -10,6 +10,7 @@ import wcwdfu.weasel.market.collection.domain.DailyMarketDataBatchExecution;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataBatchExecutionStage;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataBatchExecutionStatus;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataBatchExecutionTarget;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataBatchExecutionTargetStatus;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataRun;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataTargetSelectionReason;
 
@@ -77,5 +78,30 @@ class DailyMarketDataBatchExecutionTest {
             DailyMarketDataTargetSelectionReason.REQUESTED
         )).isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("scope");
+    }
+
+    @Test
+    void interruptedProcessingTargetIsClosedAsFailed() {
+        Instant executionStartedAt = Instant.parse("2026-08-17T00:00:00Z");
+        Instant targetStartedAt = Instant.parse("2026-08-17T00:00:10Z");
+        Instant detectedAt = Instant.parse("2026-08-17T00:05:10Z");
+        DailyMarketDataBatchExecution execution = new DailyMarketDataBatchExecution(
+            101L,
+            "BINANCE:ALL",
+            executionStartedAt
+        );
+        DailyMarketDataBatchExecutionTarget target = new DailyMarketDataBatchExecutionTarget(
+            execution,
+            LocalDate.of(2026, 8, 16),
+            null,
+            DailyMarketDataTargetSelectionReason.REQUESTED
+        );
+        target.start(targetStartedAt);
+
+        target.failInterrupted(detectedAt);
+
+        assertThat(target.getStatus()).isEqualTo(DailyMarketDataBatchExecutionTargetStatus.FAILED);
+        assertThat(target.getCompletedAt()).isEqualTo(detectedAt);
+        assertThat(target.getDurationMs()).isEqualTo(300_000L);
     }
 }

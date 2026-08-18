@@ -28,6 +28,17 @@ public interface DailyMarketDataBatchExecutionTargetRepository
         @Param("targetDay") LocalDate targetDay
     );
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        select target
+        from DailyMarketDataBatchExecutionTarget target
+        where target.batchExecution.id = :batchExecutionId
+          and target.status = 'PROCESSING_TARGET'
+        """)
+    List<DailyMarketDataBatchExecutionTarget> findAllProcessingByBatchExecutionIdForUpdate(
+        @Param("batchExecutionId") Long batchExecutionId
+    );
+
     List<DailyMarketDataBatchExecutionTarget> findAllByBatchExecutionIdInOrderByTargetDayAsc(
         Collection<Long> batchExecutionIds
     );

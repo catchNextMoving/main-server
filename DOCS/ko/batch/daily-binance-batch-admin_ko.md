@@ -25,9 +25,12 @@
 
 `STARTING`, `STARTED`, `STOPPING` 중 lease가 유효한 가장 최근 실행만 `execution`에 반환한다.
 없거나 lease가 만료됐으면 명시적으로 `null`이다. 다음 배치가 시작될 때 남아 있는 활성 실행 row는
-비정상 종료된 이전 실행으로 판단해 `FAILED`와 감지 시각을 기록한다.
+비정상 종료된 이전 실행으로 판단해 `FAILED`와 감지 시각을 기록한다. 그 실행에서
+`PROCESSING_TARGET`이던 대상도 같은 트랜잭션에서 `FAILED`와 감지 시각·소요 시간을 기록한다.
 여기서 `heartbeatAt`은 별도 주기 작업이나 심볼 파이프라인 단계가 아니다. 실행 시작, 대상일 처리 시작,
 대상일 처리 완료 같은 execution 감사 상태 변경 시각이며, 각 변경 때 2시간짜리 조회 lease를 연장한다.
+이 lease는 작업 소유권이나 DB row lock이 아니라 `/executions/current`에서 현재 실행으로 인정하는
+유효기간(TTL)이다. 정상적인 10~15분 실행은 별도 주기 갱신 없이 각 상태 변경만으로 충분하다.
 
 ## 실행 이력
 
@@ -168,6 +171,9 @@ DB도 `(daily_run_id, target_day)` 복합 FK로 두 값이 같은 run을 가리�
 먼저 수집한 뒤, 같은 트랜잭션 경로로 catalog 반영, 해당 UTC 날짜 run 확보, 이벤트 저장을 수행한다.
 따라서 외부 HTTP 대기 중 DB 트랜잭션을 유지하지 않으며 DB 반영 세 단계는 함께 commit/rollback된다. backlog만 처리하는 실행은 현재 요청일의
 카탈로그 이벤트를 과거 backlog run에 연결하지 않는다. 같은 run·심볼·event type의 재실행은 중복 저장하지 않는다.
+세 Job의 동기화가 겹치지 않도록 `sync-symbols`, `check-daily-source`, `run-daily-pipeline` 준비 단계는
+공통 PostgreSQL session advisory lock을 사용한다. lock을 얻지 못한 실행은 외부 HTTP나 DB 갱신 전에
+`ALREADY_RUNNING`으로 실패하며, 캔들 적재·파생봉·Feature worker는 이 lock의 대상이 아니다.
 
 - `NEW`: 해당 run의 카탈로그 동기화에서 처음 생성된 심볼
 - `UNSUPPORTED_COMPLETED`: provider의 명시적 delist 또는 누락 관측 임계치 도달로 현재 미지원이 확정된 심볼

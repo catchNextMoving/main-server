@@ -3,8 +3,8 @@ package wcwdfu.weasel.batch.binance.pipeline;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.sql.Connection;
@@ -13,7 +13,9 @@ import java.sql.ResultSet;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 
-class DailyMarketDataCoordinatorExecutionLockTest {
+class PostgresSessionAdvisoryLockManagerTest {
+
+    private static final String LOCK_NAME = "test:lock";
 
     @Test
     void acquiredSessionLockIsReleasedBeforeReturningTheConnection() throws Exception {
@@ -32,11 +34,12 @@ class DailyMarketDataCoordinatorExecutionLockTest {
         when(unlockResult.next()).thenReturn(true);
         when(unlockResult.getBoolean(1)).thenReturn(true);
 
-        var handle = new DailyMarketDataCoordinatorExecutionLock(dataSource).tryAcquire();
+        var handle = new PostgresSessionAdvisoryLockManager(dataSource).tryAcquire(LOCK_NAME);
         assertThat(handle).isPresent();
         handle.orElseThrow().close();
 
-        verify(unlockStatement).executeQuery();
+        verify(tryStatement).setString(1, LOCK_NAME);
+        verify(unlockStatement).setString(1, LOCK_NAME);
         verify(connection, never()).abort(org.mockito.ArgumentMatchers.any());
         verify(connection).close();
     }
@@ -53,7 +56,7 @@ class DailyMarketDataCoordinatorExecutionLockTest {
         when(tryResult.next()).thenReturn(true);
         when(tryResult.getBoolean(1)).thenReturn(false);
 
-        var handle = new DailyMarketDataCoordinatorExecutionLock(dataSource).tryAcquire();
+        var handle = new PostgresSessionAdvisoryLockManager(dataSource).tryAcquire(LOCK_NAME);
 
         assertThat(handle).isEmpty();
         verify(connection).close();
@@ -74,7 +77,7 @@ class DailyMarketDataCoordinatorExecutionLockTest {
         when(tryResult.getBoolean(1)).thenReturn(true);
         when(unlockStatement.executeQuery()).thenReturn(unlockResult);
 
-        var handle = new DailyMarketDataCoordinatorExecutionLock(dataSource).tryAcquire();
+        var handle = new PostgresSessionAdvisoryLockManager(dataSource).tryAcquire(LOCK_NAME);
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> handle.orElseThrow().close())
             .isInstanceOf(IllegalStateException.class);

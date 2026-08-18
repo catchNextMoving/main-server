@@ -36,6 +36,10 @@ public class DailyBatchExecutionAuditService {
         if (executionRepository.findBySpringBatchExecutionId(springBatchExecutionId).isPresent()) return;
         for (DailyMarketDataBatchExecution active
             : executionRepository.findAllActiveForUpdate(DailyMarketDataBatchExecutionStatus.activeStatuses())) {
+            for (DailyMarketDataBatchExecutionTarget target
+                : targetRepository.findAllProcessingByBatchExecutionIdForUpdate(active.getId())) {
+                target.failInterrupted(startedAt);
+            }
             active.markOrphaned(startedAt);
         }
         DailyMarketDataBatchExecution execution = new DailyMarketDataBatchExecution(

@@ -136,6 +136,18 @@ public class DailyMarketDataBatchExecutionTarget {
         this.durationMs = Duration.between(startedAt, completedAt).toMillis();
     }
 
+    public void failInterrupted(Instant detectedAt) {
+        if (status != DailyMarketDataBatchExecutionTargetStatus.PROCESSING_TARGET) {
+            throw new IllegalStateException("Only a processing execution target can be interrupted.");
+        }
+        if (startedAt == null || detectedAt == null || detectedAt.isBefore(startedAt)) {
+            throw new IllegalArgumentException("A valid interruption time is required.");
+        }
+        status = DailyMarketDataBatchExecutionTargetStatus.FAILED;
+        completedAt = detectedAt;
+        durationMs = Duration.between(startedAt, detectedAt).toMillis();
+    }
+
     public void linkDailyRun(DailyMarketDataRun dailyRun) {
         if (!targetDay.equals(dailyRun.getTargetDay())) {
             throw new IllegalArgumentException("Daily run target day must match the execution target day.");

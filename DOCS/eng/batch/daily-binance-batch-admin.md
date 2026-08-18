@@ -21,8 +21,12 @@ A date run is long-lived accumulated state for `targetDay + scopeKey`. A batch e
 The current endpoint returns the most recent lease-valid `STARTING`, `STARTED`, or `STOPPING` execution as
 `{"execution": ExecutionSummary}`. It returns `{"execution": null}` when none exists. A later execution marks any
 remaining active audit row from a terminated process as `FAILED` at detection time.
+Any target left in `PROCESSING_TARGET` for that execution is closed as `FAILED` with its detected completion time and
+duration in the same transaction.
 `heartbeatAt` does not represent a periodic worker or a symbol-pipeline stage. It is an execution-audit milestone
 timestamp refreshed when an execution or target starts or a target completes; each refresh extends a two-hour query lease.
+The lease is only the TTL for treating a row as current in `/executions/current`; it is not work ownership or a row lock.
+Normal 10–15 minute executions need no periodic renewal beyond those milestone updates.
 
 `executedOn` is optional. When present, it selects executions whose `startedAt` falls within that Seoul calendar day.
 
@@ -143,6 +147,9 @@ Daily coordination and standalone catalog synchronization fetch Binance `exchang
 transaction. Catalog persistence, run acquisition, and lifecycle-event persistence then share one transaction, so HTTP
 latency does not hold a database transaction and all three database changes commit or roll back together. Re-execution
 does not duplicate the same run, symbol, and event type, and current-day catalog events are not attributed to backlog runs.
+`sync-symbols`, `check-daily-source`, and the `run-daily-pipeline` preparation step share a PostgreSQL session advisory
+lock for catalog synchronization. A contender fails with `ALREADY_RUNNING` before external HTTP or database writes;
+candle ingestion, aggregation, and feature workers do not use this lock.
 
 ## Frontend Rules
 

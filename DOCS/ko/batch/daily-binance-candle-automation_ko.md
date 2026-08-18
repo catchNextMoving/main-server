@@ -418,6 +418,11 @@ run id와 UTC 대상일을 복합 FK로 연결하며, 실제 event 필터 순서
 
 `run-daily-pipeline` Job은 실행 전에 PostgreSQL session advisory lock을 획득하고 Job 전체가 끝날 때까지 전용 DB connection으로 유지한다. 캔들·feature·사용자 테이블 row를 잠그지 않고 daily coordinator 실행권만 직렬화한다. 두 번째 프로세스가 lock을 얻지 못하면 `ALREADY_RUNNING`을 로그에 남기고 외부 API, 심볼 동기화와 pipeline 작업 없이 종료 코드 `0`으로 끝난다. 프로세스가 비정상 종료돼도 DB session이 닫히면 advisory lock은 자동 해제된다. 명시적 unlock이 실패하면 잠긴 세션이 connection pool로 돌아가지 않도록 해당 connection을 폐기한다.
 
+심볼 카탈로그 동기화는 coordinator lock과 별도의 session advisory lock을 사용한다. `sync-symbols`,
+`check-daily-source`, `run-daily-pipeline` 준비 단계가 같은 lock을 공유하며, lock 소유 구간은 Binance
+`exchangeInfo` 조회부터 catalog·run·생명주기 이벤트 저장 완료까지다. 외부 조회 중 DB 트랜잭션은 열지
+않으며, lock을 얻지 못한 실행은 `ALREADY_RUNNING`으로 실패한다.
+
 ## 온프레미스 서버 준비 후 작업
 
 다음 항목은 현재 구현 범위에서 제외하고 후속 작업으로 남긴다.
