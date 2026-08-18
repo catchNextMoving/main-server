@@ -24,8 +24,8 @@ public record DailyMarketDataPipelineRequest(
         DailyMarketDataPipelineRequest request = new DailyMarketDataPipelineRequest(
             DailyKlineSourceCheckRequest.from(environment),
             BinanceJobProperties.getInt(environment, "daily-ingestion-attempts-per-run", 2),
-            Duration.ofMinutes(BinanceJobProperties.getInt(environment, "ingestion-lease-minutes", 60)),
-            Duration.ofMinutes(BinanceJobProperties.getInt(environment, "daily-pipeline-lease-minutes", 360)),
+            Duration.ofMinutes(BinanceJobProperties.getInt(environment, "ingestion-lease-minutes", 10)),
+            Duration.ofMinutes(BinanceJobProperties.getInt(environment, "daily-pipeline-lease-minutes", 10)),
             BinanceJobProperties.getCsv(
                 environment,
                 "feature-intervals",
