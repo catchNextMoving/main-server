@@ -82,6 +82,24 @@ class DailyMarketDataFileServiceTest {
         assertThat(dataFile.getAttemptCount()).isEqualTo(4);
     }
 
+    @Test
+    void summarizeAddsImportedSourceCandleRowsAcrossFiles() {
+        MarketDataFile fiveMinuteFile = dataFile();
+        MarketDataFile hourlyFile = dataFile();
+        Instant now = Instant.parse("2026-08-17T00:00:00Z");
+        fiveMinuteFile.markClaimed(now, now.plus(Duration.ofMinutes(10)));
+        fiveMinuteFile.markImported(288, 288);
+        hourlyFile.markClaimed(now, now.plus(Duration.ofMinutes(10)));
+        hourlyFile.markImported(24, 24);
+        when(dataFileRepository.findAllById(List.of(1L, 2L)))
+            .thenReturn(List.of(fiveMinuteFile, hourlyFile));
+
+        DailyPipelineFileSummary summary = service.summarize(List.of(1L, 2L));
+
+        assertThat(summary.importedFileCount()).isEqualTo(2);
+        assertThat(summary.sourceCandleRowCount()).isEqualTo(312);
+    }
+
     private DailyMarketDataPipelineRequest request() {
         return new DailyMarketDataPipelineRequest(
             new DailyKlineSourceCheckRequest(

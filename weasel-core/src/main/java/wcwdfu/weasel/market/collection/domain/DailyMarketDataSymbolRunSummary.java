@@ -12,6 +12,7 @@ public record DailyMarketDataSymbolRunSummary(
     int activeSymbolCount,
     int importedFileCount,
     int failedFileCount,
+    long sourceCandleRowCount,
     int aggregatedRowCount,
     long generatedFeatureCount,
     long affectedFeatureCount,
@@ -35,6 +36,7 @@ public record DailyMarketDataSymbolRunSummary(
         int activeCount = 0;
         int importedFileCount = 0;
         int failedFileCount = 0;
+        long sourceCandleRowCount = 0;
         int aggregatedRowCount = 0;
         long generatedFeatureCount = 0;
         long affectedFeatureCount = 0;
@@ -55,6 +57,7 @@ public record DailyMarketDataSymbolRunSummary(
             }
             importedFileCount += symbolRun.getImportedFileCount();
             failedFileCount += symbolRun.getFailedFileCount();
+            sourceCandleRowCount += symbolRun.getSourceCandleRowCount();
             aggregatedRowCount += symbolRun.getAggregatedRowCount();
             generatedFeatureCount += symbolRun.getGeneratedFeatureCount();
             affectedFeatureCount += symbolRun.getAffectedFeatureCount();
@@ -70,6 +73,7 @@ public record DailyMarketDataSymbolRunSummary(
             activeCount,
             importedFileCount,
             failedFileCount,
+            sourceCandleRowCount,
             aggregatedRowCount,
             generatedFeatureCount,
             affectedFeatureCount,

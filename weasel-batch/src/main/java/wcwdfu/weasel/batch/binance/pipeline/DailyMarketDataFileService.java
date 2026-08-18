@@ -95,6 +95,20 @@ public class DailyMarketDataFileService {
         int failedCount = (int) files.stream()
             .filter(file -> file.getStatus() == MarketDataFileStatus.FAILED)
             .count();
-        return new DailyPipelineFileSummary(dataFileIds.size(), importedCount, failedCount);
+        long sourceCandleRowCount = files.stream()
+            .filter(file -> file.getStatus() == MarketDataFileStatus.IMPORTED)
+            .mapToLong(file -> {
+                if (file.getImportedRowCount() == null) {
+                    throw new IllegalStateException("Imported market data file has no imported row count: " + file.getId());
+                }
+                return file.getImportedRowCount();
+            })
+            .sum();
+        return new DailyPipelineFileSummary(
+            dataFileIds.size(),
+            importedCount,
+            failedCount,
+            sourceCandleRowCount
+        );
     }
 }

@@ -50,7 +50,8 @@ public class DailyMarketDataSymbolRunStateService {
         symbolRun.recordIngestionProgress(
             executionToken,
             summary.importedFileCount(),
-            summary.failedFileCount()
+            summary.failedFileCount(),
+            summary.sourceCandleRowCount()
         );
         symbolRunRepository.saveAndFlush(symbolRun);
     }
@@ -68,6 +69,7 @@ public class DailyMarketDataSymbolRunStateService {
             executionToken,
             summary.importedFileCount(),
             summary.failedFileCount(),
+            summary.sourceCandleRowCount(),
             now,
             now.plus(leaseDuration)
         );

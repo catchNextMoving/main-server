@@ -88,6 +88,7 @@ class DailyMarketDataSymbolRunTest {
             executionToken,
             3,
             0,
+            313,
             checkedAt.plusSeconds(1),
             checkedAt.plus(Duration.ofHours(6))
         );
@@ -169,12 +170,14 @@ class DailyMarketDataSymbolRunTest {
             "second-token",
             3,
             0,
+            313,
             startedAt.plusSeconds(3),
             startedAt.plus(Duration.ofHours(6))
         );
 
         assertThat(symbolRun.getConsecutivePipelineFailureCount()).isZero();
         assertThat(symbolRun.getFailureStage()).isNull();
+        assertThat(symbolRun.getSourceCandleRowCount()).isEqualTo(313);
 
         symbolRun.failPipeline("second-token", "aggregation failed", startedAt.plusSeconds(4));
 

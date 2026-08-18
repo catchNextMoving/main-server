@@ -1,5 +1,6 @@
 package wcwdfu.weasel.batch.binance.job;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
@@ -13,8 +14,8 @@ import org.springframework.core.env.Environment;
 import org.springframework.transaction.PlatformTransactionManager;
 import wcwdfu.weasel.batch.binance.aggregation.KlineCandleAggregationService;
 import wcwdfu.weasel.batch.binance.discovery.BinanceMonthlyDiscoveryService;
-import wcwdfu.weasel.batch.binance.discovery.BinanceSymbolCatalogSyncService;
 import wcwdfu.weasel.batch.binance.discovery.DailyKlineSourceReadinessService;
+import wcwdfu.weasel.batch.binance.discovery.DailySymbolCatalogSynchronizationService;
 import wcwdfu.weasel.batch.binance.dto.BinanceKlineIngestionRequest;
 import wcwdfu.weasel.batch.binance.dto.BinanceKlineIngestionResult;
 import wcwdfu.weasel.batch.binance.dto.BinanceMonthlyDiscoveryRequest;
@@ -196,12 +197,15 @@ public class BinanceKlineIngestionStepConfig {
         JobRepository jobRepository,
         PlatformTransactionManager transactionManager,
         Environment environment,
-        BinanceSymbolCatalogSyncService syncService
+        DailySymbolCatalogSynchronizationService dailyCatalogSyncService
     ) {
         return new StepBuilder("syncBinanceSymbolCatalogStep", jobRepository)
             .tasklet((contribution, chunkContext) -> {
                 BinanceSymbolCatalogSyncRequest request = BinanceSymbolCatalogSyncRequest.from(environment);
-                BinanceSymbolCatalogSyncResult result = syncService.synchronize(request);
+                BinanceSymbolCatalogSyncResult result = dailyCatalogSyncService.synchronize(
+                    request,
+                    DailyKlineSourceCheckRequest.from(environment)
+                );
                 contribution.getStepExecution()
                     .getExecutionContext()
                     .putInt("observedSymbolCount", result.observedSymbolCount());
@@ -231,27 +235,30 @@ public class BinanceKlineIngestionStepConfig {
         PlatformTransactionManager transactionManager,
         Environment environment,
         DailyMarketDataCoordinatorService coordinatorService,
-        BinanceSymbolCatalogSyncService syncService
+        DailySymbolCatalogSynchronizationService dailyCatalogSyncService,
+        DailyBatchExecutionAuditService executionAuditService
     ) {
         return new StepBuilder("prepareDailyMarketDataPipelineStep", jobRepository)
             .tasklet((contribution, chunkContext) -> {
                 DailyMarketDataCoordinatorRequest coordinatorRequest = DailyMarketDataCoordinatorRequest.from(
                     environment
                 );
-                List<LocalDate> targetDays = coordinatorService.plan(coordinatorRequest);
+                List<LocalDate> targetDays = executionAuditService.recordTargets(
+                    contribution.getStepExecution().getJobExecution().getId(),
+                    coordinatorService.plan(coordinatorRequest),
+                    coordinatorRequest.pipelineRequest().sourceCheckRequest().targetDay(),
+                    Instant.now()
+                );
                 contribution.getStepExecution().getJobExecution().getExecutionContext()
                     .putString("dailyCoordinatorTargetDays", targetDays.stream()
                         .map(LocalDate::toString)
                         .reduce((left, right) -> left + "," + right)
                         .orElse(""));
-                if (targetDays.isEmpty()) {
-                    contribution.getStepExecution().getExecutionContext()
-                        .put("dailyPipelineAlreadyCompleted", true);
-                    return RepeatStatus.FINISHED;
-                }
-
-                BinanceSymbolCatalogSyncResult result = syncService.synchronize(
-                    BinanceSymbolCatalogSyncRequest.from(environment)
+                DailyKlineSourceCheckRequest sourceRequest =
+                    coordinatorRequest.pipelineRequest().sourceCheckRequest();
+                BinanceSymbolCatalogSyncResult result = dailyCatalogSyncService.synchronize(
+                    BinanceSymbolCatalogSyncRequest.from(environment),
+                    sourceRequest
                 );
                 contribution.getStepExecution().getExecutionContext()
                     .putInt("observedSymbolCount", result.observedSymbolCount());
@@ -265,6 +272,10 @@ public class BinanceKlineIngestionStepConfig {
                     .putInt("missingSymbolCount", result.missingSymbolCount());
                 contribution.getStepExecution().getExecutionContext()
                     .putInt("delistedByAbsenceCount", result.delistedByAbsenceCount());
+                if (targetDays.isEmpty()) {
+                    contribution.getStepExecution().getExecutionContext()
+                        .put("dailyPipelineAlreadyCompleted", true);
+                }
                 return RepeatStatus.FINISHED;
             }, transactionManager)
             .build();
@@ -322,7 +333,8 @@ public class BinanceKlineIngestionStepConfig {
                     : Arrays.stream(targetDayValue.split(",")).map(LocalDate::parse).toList();
                 DailyMarketDataCoordinatorResult result = coordinatorService.coordinate(
                     DailyMarketDataCoordinatorRequest.from(environment),
-                    targetDays
+                    targetDays,
+                    contribution.getStepExecution().getJobExecution().getId()
                 );
                 contribution.getStepExecution().getExecutionContext()
                     .putInt("plannedRunCount", result.plannedRunCount());

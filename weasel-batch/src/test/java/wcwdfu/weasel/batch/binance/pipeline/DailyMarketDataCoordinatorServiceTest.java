@@ -1,7 +1,11 @@
 package wcwdfu.weasel.batch.binance.pipeline;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
@@ -13,6 +17,7 @@ import wcwdfu.weasel.batch.binance.dto.DailyMarketDataCoordinatorRequest;
 import wcwdfu.weasel.batch.binance.dto.DailyMarketDataCoordinatorResult;
 import wcwdfu.weasel.batch.binance.dto.DailyMarketDataPipelineRequest;
 import wcwdfu.weasel.batch.binance.dto.DailyMarketDataPipelineResult;
+import wcwdfu.weasel.batch.binance.job.DailyBatchExecutionAuditService;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataRunStatus;
 import wcwdfu.weasel.market.symbol.domain.MarketType;
 
@@ -22,7 +27,12 @@ class DailyMarketDataCoordinatorServiceTest {
     void oneTargetFailureDoesNotBlockRemainingTargets() {
         DailyMarketDataCoordinatorPlanner planner = mock(DailyMarketDataCoordinatorPlanner.class);
         DailyMarketDataPipelineService pipelineService = mock(DailyMarketDataPipelineService.class);
-        DailyMarketDataCoordinatorService service = new DailyMarketDataCoordinatorService(planner, pipelineService);
+        DailyBatchExecutionAuditService auditService = mock(DailyBatchExecutionAuditService.class);
+        DailyMarketDataCoordinatorService service = new DailyMarketDataCoordinatorService(
+            planner,
+            pipelineService,
+            auditService
+        );
         DailyMarketDataCoordinatorRequest request = request();
         LocalDate failedDay = LocalDate.parse("2026-08-12");
         LocalDate waitingDay = LocalDate.parse("2026-08-13");
@@ -49,7 +59,8 @@ class DailyMarketDataCoordinatorServiceTest {
 
         DailyMarketDataCoordinatorResult result = service.coordinate(
             request,
-            List.of(failedDay, waitingDay)
+            List.of(failedDay, waitingDay),
+            101L
         );
 
         assertThat(result.plannedRunCount()).isEqualTo(2);
@@ -57,6 +68,25 @@ class DailyMarketDataCoordinatorServiceTest {
         assertThat(result.waitingRunCount()).isEqualTo(1);
         assertThat(result.staleRunCount()).isZero();
         assertThat(result.retryExhaustedRunCount()).isZero();
+        verify(auditService).startTarget(
+            eq(101L),
+            eq(failedDay),
+            any()
+        );
+        verify(auditService).completeTarget(
+            eq(101L),
+            eq(failedDay),
+            isNull(),
+            eq(DailyMarketDataRunStatus.FAILED),
+            any()
+        );
+        verify(auditService).completeTarget(
+            eq(101L),
+            eq(waitingDay),
+            eq(2L),
+            eq(DailyMarketDataRunStatus.WAITING_SOURCE),
+            any()
+        );
     }
 
     private DailyMarketDataCoordinatorRequest request() {

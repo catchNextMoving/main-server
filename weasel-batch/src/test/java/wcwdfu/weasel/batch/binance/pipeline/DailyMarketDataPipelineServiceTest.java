@@ -93,7 +93,7 @@ class DailyMarketDataPipelineServiceTest {
         when(fileService.claimForIngestion(11L, request)).thenReturn(second);
         when(ingestionService.ingest(any(MarketDataFile.class)))
             .thenReturn(new BinanceKlineIngestionResult("source", 1, 1));
-        DailyPipelineFileSummary fileSummary = new DailyPipelineFileSummary(2, 2, 0);
+        DailyPipelineFileSummary fileSummary = new DailyPipelineFileSummary(2, 2, 0, 312);
         when(fileService.summarize(files.marketDataFileIds())).thenReturn(fileSummary);
         when(aggregationService.aggregate(any())).thenReturn(new KlineCandleAggregationResult(4));
         ChartWindowFeatureGenerationResult featureResult = new ChartWindowFeatureGenerationResult(1, 12, 12, 0);
@@ -220,7 +220,7 @@ class DailyMarketDataPipelineServiceTest {
         );
         when(ingestionService.ingest(any(MarketDataFile.class)))
             .thenThrow(new IllegalStateException("temporary failure"));
-        when(fileService.summarize(files.marketDataFileIds())).thenReturn(new DailyPipelineFileSummary(1, 0, 1));
+        when(fileService.summarize(files.marketDataFileIds())).thenReturn(new DailyPipelineFileSummary(1, 0, 1, 0));
         when(stateService.result(1L)).thenReturn(new DailyMarketDataPipelineResult(
             1L, DailyMarketDataRunStatus.FAILED, 1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0
         ));

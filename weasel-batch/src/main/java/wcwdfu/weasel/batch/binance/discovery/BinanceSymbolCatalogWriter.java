@@ -1,6 +1,7 @@
 package wcwdfu.weasel.batch.binance.discovery;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -8,7 +9,10 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import wcwdfu.weasel.batch.binance.dto.BinanceSymbolCatalogSyncResult;
+import wcwdfu.weasel.batch.binance.dto.BinanceSymbolLifecycleEventCandidate;
 import wcwdfu.weasel.batch.binance.dto.BinanceSymbolInfo;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataSymbolLifecycleEventType;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataSymbolLifecycleReasonCode;
 import wcwdfu.weasel.market.symbol.domain.Exchange;
 import wcwdfu.weasel.market.symbol.domain.MarketSymbol;
 import wcwdfu.weasel.market.symbol.domain.MarketSymbolStatus;
@@ -44,10 +48,12 @@ public class BinanceSymbolCatalogWriter {
         int createdCount = 0;
         int updatedCount = 0;
         int statusChangedCount = 0;
+        List<BinanceSymbolLifecycleEventCandidate> lifecycleEvents = new ArrayList<>();
 
         for (BinanceSymbolInfo observation : observations) {
             MarketSymbol symbol = existingBySymbol.remove(observation.symbol());
             boolean created = symbol == null;
+            MarketSymbolStatus previousStatus = created ? null : symbol.getStatus();
             if (created) {
                 symbol = new MarketSymbol(
                     Exchange.BINANCE,
@@ -72,6 +78,12 @@ public class BinanceSymbolCatalogWriter {
 
             if (created) {
                 createdCount++;
+                lifecycleEvents.add(new BinanceSymbolLifecycleEventCandidate(
+                    symbol.getId(),
+                    DailyMarketDataSymbolLifecycleEventType.NEW,
+                    observedAt,
+                    null
+                ));
             } else {
                 updatedCount++;
             }
@@ -83,6 +95,15 @@ public class BinanceSymbolCatalogWriter {
                     observedAt
                 ));
                 statusChangedCount++;
+            }
+            if (symbol.getStatus() == MarketSymbolStatus.DELISTED
+                && previousStatus != MarketSymbolStatus.DELISTED) {
+                lifecycleEvents.add(new BinanceSymbolLifecycleEventCandidate(
+                    symbol.getId(),
+                    DailyMarketDataSymbolLifecycleEventType.UNSUPPORTED_COMPLETED,
+                    observedAt,
+                    DailyMarketDataSymbolLifecycleReasonCode.PROVIDER_STATUS_DELISTED
+                ));
             }
         }
 
@@ -110,6 +131,12 @@ public class BinanceSymbolCatalogWriter {
                     missing.getProviderStatus(),
                     observedAt
                 ));
+                lifecycleEvents.add(new BinanceSymbolLifecycleEventCandidate(
+                    missing.getId(),
+                    DailyMarketDataSymbolLifecycleEventType.UNSUPPORTED_COMPLETED,
+                    observedAt,
+                    DailyMarketDataSymbolLifecycleReasonCode.MISSING_FROM_EXCHANGE_INFO_CONFIRMED
+                ));
             }
         }
 
@@ -119,7 +146,8 @@ public class BinanceSymbolCatalogWriter {
             updatedCount,
             statusChangedCount,
             missingCount,
-            delistedByAbsenceCount
+            delistedByAbsenceCount,
+            lifecycleEvents
         );
     }
 }

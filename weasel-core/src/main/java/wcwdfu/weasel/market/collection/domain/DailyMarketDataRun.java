@@ -124,6 +124,9 @@ public class DailyMarketDataRun {
     @Column(name = "failed_file_count", nullable = false)
     private int failedFileCount;
 
+    @Column(name = "source_candle_row_count", nullable = false)
+    private long sourceCandleRowCount;
+
     @Column(name = "aggregated_row_count", nullable = false)
     private int aggregatedRowCount;
 
@@ -307,6 +310,10 @@ public class DailyMarketDataRun {
         return failedFileCount;
     }
 
+    public long getSourceCandleRowCount() {
+        return sourceCandleRowCount;
+    }
+
     public int getAggregatedRowCount() {
         return aggregatedRowCount;
     }
@@ -321,6 +328,14 @@ public class DailyMarketDataRun {
 
     public long getSkippedFeatureCount() {
         return skippedFeatureCount;
+    }
+
+    public long getFeatureRowCount() {
+        return generatedFeatureCount + skippedFeatureCount;
+    }
+
+    public long getTotalProcessedRowCount() {
+        return sourceCandleRowCount + aggregatedRowCount + getFeatureRowCount();
     }
 
     public Instant getCreatedAt() {
@@ -559,6 +574,7 @@ public class DailyMarketDataRun {
         }
         this.importedFileCount = summary.importedFileCount();
         this.failedFileCount = summary.failedFileCount();
+        this.sourceCandleRowCount = summary.sourceCandleRowCount();
         this.aggregatedRowCount = summary.aggregatedRowCount();
         this.generatedFeatureCount = summary.generatedFeatureCount();
         this.affectedFeatureCount = summary.affectedFeatureCount();

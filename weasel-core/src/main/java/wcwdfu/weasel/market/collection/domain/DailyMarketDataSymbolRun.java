@@ -119,6 +119,9 @@ public class DailyMarketDataSymbolRun {
     @Column(name = "failed_file_count", nullable = false)
     private int failedFileCount;
 
+    @Column(name = "source_candle_row_count", nullable = false)
+    private long sourceCandleRowCount;
+
     @Column(name = "aggregated_row_count", nullable = false)
     private int aggregatedRowCount;
 
@@ -279,6 +282,10 @@ public class DailyMarketDataSymbolRun {
         return failedFileCount;
     }
 
+    public long getSourceCandleRowCount() {
+        return sourceCandleRowCount;
+    }
+
     public int getAggregatedRowCount() {
         return aggregatedRowCount;
     }
@@ -293,6 +300,14 @@ public class DailyMarketDataSymbolRun {
 
     public long getSkippedFeatureCount() {
         return skippedFeatureCount;
+    }
+
+    public long getFeatureRowCount() {
+        return generatedFeatureCount + skippedFeatureCount;
+    }
+
+    public long getTotalProcessedRowCount() {
+        return sourceCandleRowCount + aggregatedRowCount + getFeatureRowCount();
     }
 
     public Instant getCreatedAt() {
@@ -421,19 +436,29 @@ public class DailyMarketDataSymbolRun {
         return true;
     }
 
-    public void recordIngestionProgress(String executionToken, int importedFileCount, int failedFileCount) {
+    public void recordIngestionProgress(
+        String executionToken,
+        int importedFileCount,
+        int failedFileCount,
+        long sourceCandleRowCount
+    ) {
         requireOwnedStage(executionToken, DailyMarketDataRunStatus.INGESTING);
         if (importedFileCount < 0 || failedFileCount < 0 || importedFileCount + failedFileCount > expectedFileCount) {
             throw new IllegalArgumentException("Ingestion progress counts are outside the expected file count.");
         }
+        if (sourceCandleRowCount < 0) {
+            throw new IllegalArgumentException("sourceCandleRowCount must not be negative.");
+        }
         this.importedFileCount = importedFileCount;
         this.failedFileCount = failedFileCount;
+        this.sourceCandleRowCount = sourceCandleRowCount;
     }
 
     public void completeIngestion(
         String executionToken,
         int importedFileCount,
         int failedFileCount,
+        long sourceCandleRowCount,
         Instant completedAt,
         Instant nextLeaseUntil
     ) {
@@ -443,6 +468,10 @@ public class DailyMarketDataSymbolRun {
         }
         this.importedFileCount = importedFileCount;
         this.failedFileCount = failedFileCount;
+        if (sourceCandleRowCount < 0) {
+            throw new IllegalArgumentException("sourceCandleRowCount must not be negative.");
+        }
+        this.sourceCandleRowCount = sourceCandleRowCount;
         ingestionCompletedAt = completedAt;
         clearPipelineFailure();
         status = DailyMarketDataRunStatus.AGGREGATING;

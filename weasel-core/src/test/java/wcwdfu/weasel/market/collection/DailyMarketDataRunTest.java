@@ -190,16 +190,19 @@ class DailyMarketDataRunTest {
         run.recordSourceCheck(3, true, checkedAt, Duration.ofHours(4));
 
         run.summarizeSymbolRuns(
-            new DailyMarketDataSymbolRunSummary(2, 1, 0, 0, 0, 0, 3, 0, 10, 20, 20, 0),
+            new DailyMarketDataSymbolRunSummary(2, 1, 0, 0, 0, 0, 3, 0, 30, 10, 20, 20, 0),
             checkedAt
         );
 
         assertThat(run.getStatus()).isEqualTo(DailyMarketDataRunStatus.WAITING_SOURCE);
         assertThat(run.getImportedFileCount()).isEqualTo(3);
+        assertThat(run.getSourceCandleRowCount()).isEqualTo(30);
         assertThat(run.getAggregatedRowCount()).isEqualTo(10);
+        assertThat(run.getFeatureRowCount()).isEqualTo(20);
+        assertThat(run.getTotalProcessedRowCount()).isEqualTo(60);
 
         run.summarizeSymbolRuns(
-            new DailyMarketDataSymbolRunSummary(2, 1, 1, 0, 0, 0, 3, 0, 10, 20, 20, 0),
+            new DailyMarketDataSymbolRunSummary(2, 1, 1, 0, 0, 0, 3, 0, 30, 10, 20, 20, 0),
             checkedAt.plusSeconds(1)
         );
 
@@ -214,7 +217,7 @@ class DailyMarketDataRunTest {
         Instant summarizedAt = Instant.parse("2026-08-14T12:00:00Z");
 
         run.summarizeSymbolRuns(
-            new DailyMarketDataSymbolRunSummary(2, 1, 0, 0, 1, 0, 3, 0, 10, 20, 20, 0),
+            new DailyMarketDataSymbolRunSummary(2, 1, 0, 0, 1, 0, 3, 0, 30, 10, 20, 20, 0),
             summarizedAt
         );
 
@@ -227,13 +230,13 @@ class DailyMarketDataRunTest {
         DailyMarketDataRun run = run(3, 6, 6);
         Instant summarizedAt = Instant.parse("2026-08-14T12:00:00Z");
         run.summarizeSymbolRuns(
-            new DailyMarketDataSymbolRunSummary(2, 1, 0, 1, 0, 0, 3, 1, 10, 20, 20, 0),
+            new DailyMarketDataSymbolRunSummary(2, 1, 0, 1, 0, 0, 3, 1, 30, 10, 20, 20, 0),
             summarizedAt
         );
         assertThat(run.getStatus()).isEqualTo(DailyMarketDataRunStatus.FAILED);
 
         run.summarizeSymbolRuns(
-            new DailyMarketDataSymbolRunSummary(2, 1, 1, 0, 0, 0, 3, 0, 10, 20, 20, 0),
+            new DailyMarketDataSymbolRunSummary(2, 1, 1, 0, 0, 0, 3, 0, 30, 10, 20, 20, 0),
             summarizedAt.plusSeconds(1)
         );
 

@@ -33,83 +33,43 @@ public class AdminMarketSymbolLifecycleRepository {
             where scoped_symbol.asset_class = :assetClass
               and scoped_symbol.exchange = :exchange
               and history.status = 'DELISTED'
-              and history.observed_at >= :observedStart
-              and history.observed_at < :observedEnd
             order by history.market_symbol_id, history.observed_at desc, history.id desc
         ), classified_lifecycle as (
             select
                 symbol.id as symbol_id,
                 case
-                    when latest_delisted.market_symbol_id is not null then 'UNSUPPORTED_COMPLETED'
-                    when symbol.first_seen_at >= :observedStart
-                         and symbol.first_seen_at < :observedEnd then 'NEW'
-                    when symbol.status <> 'DELISTED'
-                         and symbol.missing_observation_count > 0 then 'UNSUPPORTED_CANDIDATE'
-                    when symbol.status <> 'DELISTED'
-                         and symbol.missing_observation_count = 0 then 'ACTIVE'
-                    else null
+                    when symbol.status = 'DELISTED' then 'UNSUPPORTED_COMPLETED'
+                    when symbol.missing_observation_count > 0 then 'UNSUPPORTED_CANDIDATE'
+                    else 'ACTIVE'
                 end as lifecycle_category,
                 symbol.exchange,
                 symbol.market_type,
                 symbol.symbol,
                 symbol.display_name,
-                case
-                    when latest_delisted.market_symbol_id is not null then latest_delisted.status
-                    else symbol.status
-                end as status,
-                case
-                    when latest_delisted.market_symbol_id is not null then latest_delisted.provider_status
-                    else symbol.provider_status
-                end as provider_status,
+                symbol.status,
+                symbol.provider_status,
                 symbol.missing_observation_count,
                 symbol.last_missing_observation_date,
                 symbol.first_seen_at,
                 symbol.last_seen_at,
                 latest_delisted.observed_at as status_observed_at,
                 case
-                    when latest_delisted.market_symbol_id is not null then 3
-                    when symbol.first_seen_at >= :observedStart
-                         and symbol.first_seen_at < :observedEnd then 0
-                    when symbol.status <> 'DELISTED'
-                         and symbol.missing_observation_count > 0 then 2
-                    else 1
+                    when symbol.status = 'DELISTED' then 2
+                    when symbol.missing_observation_count > 0 then 1
+                    else 0
                 end as category_order,
                 case
-                    when latest_delisted.market_symbol_id is not null then latest_delisted.observed_at
-                    when symbol.first_seen_at >= :observedStart
-                         and symbol.first_seen_at < :observedEnd then symbol.first_seen_at
+                    when symbol.status = 'DELISTED' then latest_delisted.observed_at
                     else symbol.last_seen_at
                 end as sort_at
             from market_symbol symbol
             left join latest_delisted on latest_delisted.market_symbol_id = symbol.id
             where symbol.asset_class = :assetClass
               and symbol.exchange = :exchange
-              and (
-                  :category in ('ALL', 'UNSUPPORTED_COMPLETED')
-                  or (
-                      :category = 'NEW'
-                      and symbol.first_seen_at >= :observedStart
-                      and symbol.first_seen_at < :observedEnd
-                  )
-                  or (
-                      :category = 'ACTIVE'
-                      and symbol.status <> 'DELISTED'
-                      and symbol.missing_observation_count = 0
-                      and not (
-                          symbol.first_seen_at >= :observedStart
-                          and symbol.first_seen_at < :observedEnd
-                      )
-                  )
-                  or (
-                      :category = 'UNSUPPORTED_CANDIDATE'
-                      and symbol.status <> 'DELISTED'
-                      and symbol.missing_observation_count > 0
-                      and not (
-                          symbol.first_seen_at >= :observedStart
-                          and symbol.first_seen_at < :observedEnd
-                      )
-                  )
-              )
+              and (:category = 'ALL'
+                   or (:category = 'ACTIVE' and symbol.status <> 'DELISTED' and symbol.missing_observation_count = 0)
+                   or (:category = 'UNSUPPORTED_CANDIDATE' and symbol.status <> 'DELISTED' and symbol.missing_observation_count > 0)
+                   or (:category = 'UNSUPPORTED_COMPLETED' and symbol.status = 'DELISTED'))
         )
         """;
 
@@ -155,19 +115,15 @@ public class AdminMarketSymbolLifecycleRepository {
         this.jdbcTemplate = jdbcTemplate;
     }
 
-    public Page<LifecycleItem> findAll(
+    public Page<LifecycleItem> findCurrent(
         String assetClass,
         String exchange,
         String category,
-        Instant observedStart,
-        Instant observedEnd,
         Pageable pageable
     ) {
         MapSqlParameterSource parameters = parameters(
             assetClass,
-            exchange,
-            observedStart,
-            observedEnd
+            exchange
         ).addValue("category", category)
             .addValue("limit", pageable.getPageSize())
             .addValue("offset", pageable.getOffset());
@@ -176,11 +132,9 @@ public class AdminMarketSymbolLifecycleRepository {
         return new PageImpl<>(items, pageable, total == null ? 0 : total);
     }
 
-    public LifecycleCounts countByCategory(
+    public LifecycleCounts countCurrentByCategory(
         String assetClass,
-        String exchange,
-        Instant observedStart,
-        Instant observedEnd
+        String exchange
     ) {
         Map<LifecycleCategory, Long> counts = new EnumMap<>(LifecycleCategory.class);
         for (LifecycleCategory category : LifecycleCategory.values()) {
@@ -188,14 +142,13 @@ public class AdminMarketSymbolLifecycleRepository {
         }
         jdbcTemplate.query(
             COUNT_CATEGORIES_SQL,
-            parameters(assetClass, exchange, observedStart, observedEnd),
+            parameters(assetClass, exchange),
             (RowCallbackHandler) resultSet -> counts.put(
                 LifecycleCategory.valueOf(resultSet.getString("lifecycle_category")),
                 resultSet.getLong("category_count")
             )
         );
         return new LifecycleCounts(
-            counts.get(LifecycleCategory.NEW),
             counts.get(LifecycleCategory.ACTIVE),
             counts.get(LifecycleCategory.UNSUPPORTED_CANDIDATE),
             counts.get(LifecycleCategory.UNSUPPORTED_COMPLETED)
@@ -204,16 +157,12 @@ public class AdminMarketSymbolLifecycleRepository {
 
     private MapSqlParameterSource parameters(
         String assetClass,
-        String exchange,
-        Instant observedStart,
-        Instant observedEnd
+        String exchange
     ) {
         return new MapSqlParameterSource()
             .addValue("assetClass", assetClass)
             .addValue("exchange", exchange)
-            .addValue("category", ALL)
-            .addValue("observedStart", Timestamp.from(observedStart))
-            .addValue("observedEnd", Timestamp.from(observedEnd));
+            .addValue("category", ALL);
     }
 
     private LifecycleItem lifecycleItem(ResultSet resultSet, int rowNumber) throws SQLException {
@@ -240,14 +189,12 @@ public class AdminMarketSymbolLifecycleRepository {
     }
 
     public enum LifecycleCategory {
-        NEW,
         ACTIVE,
         UNSUPPORTED_CANDIDATE,
         UNSUPPORTED_COMPLETED
     }
 
     public record LifecycleCounts(
-        long newSymbolCount,
         long activeSymbolCount,
         long unsupportedCandidateCount,
         long unsupportedCompletedCount

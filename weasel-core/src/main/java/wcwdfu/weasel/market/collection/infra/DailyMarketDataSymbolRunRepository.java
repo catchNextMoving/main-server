@@ -22,6 +22,10 @@ public interface DailyMarketDataSymbolRunRepository extends JpaRepository<DailyM
         join symbolRun.marketSymbol symbol
         where symbolRun.dailyRun.id = :runId
           and (:status is null or symbolRun.status = :status)
+          and (:statusGroup is null or (
+              :statusGroup = 'UNFINISHED'
+              and symbolRun.status <> wcwdfu.weasel.market.collection.domain.DailyMarketDataRunStatus.COMPLETED
+          ))
           and (:marketType is null or symbol.marketType = :marketType)
           and lower(symbol.symbol) like concat('%', lower(:query), '%')
         order by
@@ -38,6 +42,7 @@ public interface DailyMarketDataSymbolRunRepository extends JpaRepository<DailyM
     Page<DailyMarketDataSymbolRun> searchAdminRuns(
         @Param("runId") Long runId,
         @Param("status") DailyMarketDataRunStatus status,
+        @Param("statusGroup") String statusGroup,
         @Param("marketType") String marketType,
         @Param("query") String query,
         Pageable pageable

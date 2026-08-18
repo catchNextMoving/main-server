@@ -1,6 +1,7 @@
 package wcwdfu.weasel.market.collection.infra;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import jakarta.persistence.LockModeType;
@@ -34,6 +35,8 @@ public interface DailyMarketDataRunRepository extends JpaRepository<DailyMarketD
     );
 
     Optional<DailyMarketDataRun> findByTargetDayAndScopeKey(LocalDate targetDay, String scopeKey);
+
+    List<DailyMarketDataRun> findAllByTargetDayInAndScopeKey(Collection<LocalDate> targetDays, String scopeKey);
 
     @Query("""
         select run

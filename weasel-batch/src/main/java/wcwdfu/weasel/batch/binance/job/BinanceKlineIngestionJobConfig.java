@@ -120,9 +120,11 @@ public class BinanceKlineIngestionJobConfig {
     Job runDailyMarketDataPipelineJob(
         JobRepository jobRepository,
         @Qualifier("prepareDailyMarketDataPipelineStep") Step prepareDailyMarketDataPipelineStep,
-        @Qualifier("coordinateDailyMarketDataPipelinesStep") Step coordinateDailyMarketDataPipelinesStep
+        @Qualifier("coordinateDailyMarketDataPipelinesStep") Step coordinateDailyMarketDataPipelinesStep,
+        DailyBatchExecutionListener executionListener
     ) {
         return new JobBuilder(RUN_DAILY_PIPELINE_JOB_NAME, jobRepository)
+            .listener(executionListener)
             .start(prepareDailyMarketDataPipelineStep)
             .next(coordinateDailyMarketDataPipelinesStep)
             .build();

@@ -24,11 +24,49 @@ public final class AdminBatchResponses {
     ) {
     }
 
+    public record BatchExecutionPage(
+        List<BatchExecutionSummary> items,
+        Pagination pagination
+    ) {
+    }
+
+    public record CurrentBatchExecution(
+        BatchExecutionSummary execution
+    ) {
+    }
+
+    public record BatchExecutionSummary(
+        Long batchExecutionId,
+        String scopeKey,
+        String status,
+        String currentStage,
+        LocalDate currentTargetDay,
+        int plannedTargetCount,
+        int completedTargetCount,
+        Instant startedAt,
+        Instant completedAt,
+        Long durationMs,
+        List<BatchExecutionTargetSummary> targets
+    ) {
+    }
+
+    public record BatchExecutionTargetSummary(
+        LocalDate targetDay,
+        Long runId,
+        String status,
+        String selectionReason,
+        Instant startedAt,
+        Instant completedAt,
+        Long durationMs
+    ) {
+    }
+
     public record DailyRunSummary(
         Long id,
         LocalDate targetDay,
         String scopeKey,
         String status,
+        Long targetDurationMs,
         int sourceCheckAttemptCount,
         int sourceDelayWarningAttempts,
         int sourceStaleAttempts,
@@ -39,11 +77,14 @@ public final class AdminBatchResponses {
         int checkErrorFileCount,
         int importedFileCount,
         int failedFileCount,
+        long sourceCandleRowCount,
         int pipelineAttemptCount,
         int aggregatedRowCount,
         long generatedFeatureCount,
         long affectedFeatureCount,
         long skippedFeatureCount,
+        long featureRowCount,
+        long totalProcessedRowCount,
         String failureStage,
         String errorMessage,
         Instant firstSourceCheckedAt,
@@ -95,10 +136,13 @@ public final class AdminBatchResponses {
         int pipelineFailureLimit,
         int importedFileCount,
         int failedFileCount,
+        long sourceCandleRowCount,
         int aggregatedRowCount,
         long generatedFeatureCount,
         long affectedFeatureCount,
         long skippedFeatureCount,
+        long featureRowCount,
+        long totalProcessedRowCount,
         String failureStage,
         String errorMessage,
         Instant lastSourceCheckedAt,
@@ -147,6 +191,8 @@ public final class AdminBatchResponses {
         int attemptCount,
         Integer rowCount,
         Integer importedRowCount,
+        int deduplicatedRowCount,
+        String ingestionWarningMessage,
         String errorMessage,
         String storagePath,
         Long fileSizeBytes,
@@ -161,9 +207,8 @@ public final class AdminBatchResponses {
     }
 
     public record SymbolLifecycleSummary(
-        LocalDate observedOn,
+        Instant asOf,
         String observationZone,
-        long newSymbolCount,
         long activeSymbolCount,
         long unsupportedCandidateCount,
         long unsupportedCompletedCount
@@ -171,11 +216,41 @@ public final class AdminBatchResponses {
     }
 
     public record SymbolLifecyclePage(
-        String category,
-        LocalDate observedOn,
+        Instant asOf,
         String observationZone,
+        String category,
         List<SymbolLifecycleItem> items,
         Pagination pagination
+    ) {
+    }
+
+    public record SymbolLifecycleEventSummary(
+        LocalDate targetDay,
+        long newSymbolCount,
+        long unsupportedCompletedCount
+    ) {
+    }
+
+    public record SymbolLifecycleEventPage(
+        LocalDate targetDay,
+        String eventType,
+        List<SymbolLifecycleEventItem> items,
+        Pagination pagination
+    ) {
+    }
+
+    public record SymbolLifecycleEventItem(
+        Long eventId,
+        String eventType,
+        LocalDate targetDay,
+        Long runId,
+        Long symbolId,
+        String exchange,
+        String marketType,
+        String symbol,
+        String displayName,
+        Instant occurredAt,
+        String reasonCode
     ) {
     }
 

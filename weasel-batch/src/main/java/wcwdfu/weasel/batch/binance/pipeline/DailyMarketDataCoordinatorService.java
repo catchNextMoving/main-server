@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import wcwdfu.weasel.batch.binance.dto.DailyMarketDataCoordinatorRequest;
 import wcwdfu.weasel.batch.binance.dto.DailyMarketDataCoordinatorResult;
 import wcwdfu.weasel.batch.binance.dto.DailyMarketDataPipelineResult;
+import wcwdfu.weasel.batch.binance.job.DailyBatchExecutionAuditService;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataRunStatus;
 
 @Service
@@ -20,6 +21,7 @@ public class DailyMarketDataCoordinatorService {
 
     private final DailyMarketDataCoordinatorPlanner planner;
     private final DailyMarketDataPipelineService pipelineService;
+    private final DailyBatchExecutionAuditService executionAuditService;
 
     public List<LocalDate> plan(DailyMarketDataCoordinatorRequest request) {
         return planner.plan(request, Instant.now());
@@ -27,7 +29,8 @@ public class DailyMarketDataCoordinatorService {
 
     public DailyMarketDataCoordinatorResult coordinate(
         DailyMarketDataCoordinatorRequest request,
-        List<LocalDate> targetDays
+        List<LocalDate> targetDays,
+        Long springBatchExecutionId
     ) {
         int completedCount = 0;
         int waitingCount = 0;
@@ -35,10 +38,16 @@ public class DailyMarketDataCoordinatorService {
         int failedCount = 0;
         int retryExhaustedCount = 0;
         for (LocalDate targetDay : targetDays) {
+            Instant targetStartedAt = Instant.now();
+            Long targetRunId = null;
+            DailyMarketDataRunStatus targetStatus = DailyMarketDataRunStatus.FAILED;
+            executionAuditService.startTarget(springBatchExecutionId, targetDay, targetStartedAt);
             try {
                 DailyMarketDataPipelineResult result = pipelineService.run(
                     request.pipelineRequest().withTargetDay(targetDay)
                 );
+                targetRunId = result.runId();
+                targetStatus = result.status();
                 if (result.status() == DailyMarketDataRunStatus.COMPLETED) {
                     completedCount++;
                 } else if (result.status() == DailyMarketDataRunStatus.STALE) {
@@ -57,6 +66,14 @@ public class DailyMarketDataCoordinatorService {
                     targetDay,
                     failure.getMessage(),
                     failure
+                );
+            } finally {
+                executionAuditService.completeTarget(
+                    springBatchExecutionId,
+                    targetDay,
+                    targetRunId,
+                    targetStatus,
+                    Instant.now()
                 );
             }
         }

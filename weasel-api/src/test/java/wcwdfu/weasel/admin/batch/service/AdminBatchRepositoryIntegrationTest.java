@@ -2,7 +2,7 @@ package wcwdfu.weasel.admin.batch.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -17,9 +17,19 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataRun;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataBatchExecution;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataBatchExecutionTarget;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataBatchExecutionTargetStatus;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataSymbolRun;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataRunStatus;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataSymbolLifecycleEvent;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataSymbolLifecycleEventType;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataTargetSelectionReason;
+import wcwdfu.weasel.market.collection.infra.DailyMarketDataBatchExecutionRepository;
+import wcwdfu.weasel.market.collection.infra.DailyMarketDataBatchExecutionTargetRepository;
 import wcwdfu.weasel.market.collection.infra.DailyMarketDataRunRepository;
 import wcwdfu.weasel.market.collection.infra.DailyMarketDataSymbolRunRepository;
+import wcwdfu.weasel.market.collection.infra.DailyMarketDataSymbolLifecycleEventRepository;
 import wcwdfu.weasel.market.symbol.domain.MarketSymbol;
 import wcwdfu.weasel.market.symbol.domain.MarketSymbolStatus;
 import wcwdfu.weasel.market.symbol.domain.MarketSymbolStatusHistory;
@@ -33,6 +43,9 @@ class AdminBatchRepositoryIntegrationTest {
 
     private final DailyMarketDataRunRepository runRepository;
     private final DailyMarketDataSymbolRunRepository symbolRunRepository;
+    private final DailyMarketDataSymbolLifecycleEventRepository lifecycleEventRepository;
+    private final DailyMarketDataBatchExecutionRepository batchExecutionRepository;
+    private final DailyMarketDataBatchExecutionTargetRepository batchExecutionTargetRepository;
     private final MarketSymbolRepository symbolRepository;
     private final MarketSymbolStatusHistoryRepository statusHistoryRepository;
     private final AdminMarketSymbolLifecycleRepository lifecycleRepository;
@@ -43,6 +56,9 @@ class AdminBatchRepositoryIntegrationTest {
     AdminBatchRepositoryIntegrationTest(
         DailyMarketDataRunRepository runRepository,
         DailyMarketDataSymbolRunRepository symbolRunRepository,
+        DailyMarketDataSymbolLifecycleEventRepository lifecycleEventRepository,
+        DailyMarketDataBatchExecutionRepository batchExecutionRepository,
+        DailyMarketDataBatchExecutionTargetRepository batchExecutionTargetRepository,
         MarketSymbolRepository symbolRepository,
         MarketSymbolStatusHistoryRepository statusHistoryRepository,
         AdminMarketSymbolLifecycleRepository lifecycleRepository,
@@ -51,6 +67,9 @@ class AdminBatchRepositoryIntegrationTest {
     ) {
         this.runRepository = runRepository;
         this.symbolRunRepository = symbolRunRepository;
+        this.lifecycleEventRepository = lifecycleEventRepository;
+        this.batchExecutionRepository = batchExecutionRepository;
+        this.batchExecutionTargetRepository = batchExecutionTargetRepository;
         this.symbolRepository = symbolRepository;
         this.statusHistoryRepository = statusHistoryRepository;
         this.lifecycleRepository = lifecycleRepository;
@@ -85,21 +104,234 @@ class AdminBatchRepositoryIntegrationTest {
             run.getId(),
             null,
             null,
+            null,
             "",
             PageRequest.of(0, 20)
         );
 
         assertThat(result.getContent()).extracting(DailyMarketDataSymbolRun::getId)
             .containsExactly(symbolRun.getId());
+
+        var unfinished = symbolRunRepository.searchAdminRuns(
+            run.getId(), null, "UNFINISHED", null, "", PageRequest.of(0, 20)
+        );
+        assertThat(unfinished.getTotalElements()).isEqualTo(1);
+
+        ReflectionTestUtils.setField(symbolRun, "status", DailyMarketDataRunStatus.COMPLETED);
+        symbolRunRepository.flush();
+        var completedExcluded = symbolRunRepository.searchAdminRuns(
+            run.getId(), null, "UNFINISHED", null, "", PageRequest.of(0, 20)
+        );
+        assertThat(completedExcluded.getTotalElements()).isZero();
     }
 
     @Test
-    void activeSymbolsExcludeSelectedDayNewMissingCandidatesAndDelistedSymbols() {
+    void lifecycleEventUsesStoredTargetDayInsteadOfOccurredAtCalendarDate() {
+        String suffix = suffix();
+        LocalDate targetDay = LocalDate.of(2026, 8, 16);
+        DailyMarketDataRun run = runRepository.saveAndFlush(new DailyMarketDataRun(
+            targetDay, "admin-event-" + suffix, 3, 6, 3, 3
+        ));
+        MarketSymbol symbol = symbolRepository.saveAndFlush(symbol(
+            suffix, "event", "crypto", "BINANCE", MarketSymbolStatus.TRADING,
+            Instant.parse("2026-08-17T00:30:00Z")
+        ));
+        DailyMarketDataSymbolLifecycleEvent event = lifecycleEventRepository.saveAndFlush(
+            new DailyMarketDataSymbolLifecycleEvent(
+                DailyMarketDataSymbolLifecycleEventType.NEW,
+                run,
+                symbol,
+                Instant.parse("2026-08-17T00:30:00Z"),
+                null
+            )
+        );
+
+        var storedDayResult = lifecycleEventRepository.findAdminEvents(
+            targetDay, null, PageRequest.of(0, 20)
+        );
+        var occurredDayResult = lifecycleEventRepository.findAdminEvents(
+            LocalDate.of(2026, 8, 17), null, PageRequest.of(0, 20)
+        );
+
+        assertThat(storedDayResult.getContent())
+            .extracting(DailyMarketDataSymbolLifecycleEvent::getId)
+            .containsExactly(event.getId());
+        assertThat(occurredDayResult).isEmpty();
+        assertThat(event.getDailyRun().getId()).isEqualTo(run.getId());
+    }
+
+    @Test
+    void latestRunTargetDurationUsesTheMostRecentExecutionWithoutPerRunQueries() {
+        String suffix = suffix();
+        LocalDate targetDay = LocalDate.of(2026, 8, 16);
+        String scopeKey = "admin-duration-" + suffix;
+        DailyMarketDataRun run = runRepository.saveAndFlush(new DailyMarketDataRun(
+            targetDay, scopeKey, 3, 6, 3, 3
+        ));
+        DailyMarketDataBatchExecution olderExecution = execution(
+            8_000_000L + Math.abs(suffix.hashCode()),
+            scopeKey,
+            Instant.parse("2026-08-17T00:00:00Z")
+        );
+        DailyMarketDataBatchExecution latestExecution = execution(
+            9_000_000L + Math.abs(suffix.hashCode()),
+            scopeKey,
+            Instant.parse("2026-08-17T04:00:00Z")
+        );
+        olderExecution = batchExecutionRepository.saveAndFlush(olderExecution);
+        latestExecution = batchExecutionRepository.saveAndFlush(latestExecution);
+        batchExecutionTargetRepository.saveAndFlush(completedTarget(
+            olderExecution,
+            run,
+            Instant.parse("2026-08-17T00:01:00Z"),
+            Instant.parse("2026-08-17T00:11:00Z")
+        ));
+        batchExecutionTargetRepository.saveAndFlush(completedTarget(
+            latestExecution,
+            run,
+            Instant.parse("2026-08-17T04:01:00Z"),
+            Instant.parse("2026-08-17T04:12:45Z")
+        ));
+
+        var durations = batchExecutionTargetRepository.findLatestRunTargetDurations(List.of(run.getId()));
+
+        assertThat(durations).singleElement().satisfies(duration -> {
+            assertThat(duration.getRunId()).isEqualTo(run.getId());
+            assertThat(duration.getDurationMs()).isEqualTo(705_000L);
+        });
+    }
+
+    @Test
+    void lifecycleEventsCanBeQueriedAndCountedAcrossAllTargetDaysInLatestOrder() {
+        long beforeNewCount = eventCount(
+            lifecycleEventRepository.countAllByEventType(),
+            DailyMarketDataSymbolLifecycleEventType.NEW
+        );
+        String suffix = suffix();
+        DailyMarketDataRun olderRun = runRepository.saveAndFlush(new DailyMarketDataRun(
+            LocalDate.of(2026, 8, 15), "admin-global-old-" + suffix, 3, 6, 3, 3
+        ));
+        DailyMarketDataRun latestRun = runRepository.saveAndFlush(new DailyMarketDataRun(
+            LocalDate.of(2026, 8, 16), "admin-global-new-" + suffix, 3, 6, 3, 3
+        ));
+        MarketSymbol olderSymbol = symbolRepository.saveAndFlush(symbol(
+            suffix, "global-old", "crypto", "BINANCE", MarketSymbolStatus.TRADING,
+            Instant.parse("2026-08-17T00:30:00Z")
+        ));
+        MarketSymbol latestSymbol = symbolRepository.saveAndFlush(symbol(
+            suffix, "global-new", "crypto", "BINANCE", MarketSymbolStatus.TRADING,
+            Instant.parse("2026-08-17T00:30:00Z")
+        ));
+        DailyMarketDataSymbolLifecycleEvent olderEvent = lifecycleEventRepository.saveAndFlush(
+            new DailyMarketDataSymbolLifecycleEvent(
+                DailyMarketDataSymbolLifecycleEventType.NEW,
+                olderRun,
+                olderSymbol,
+                Instant.parse("2099-08-17T00:30:00Z"),
+                null
+            )
+        );
+        DailyMarketDataSymbolLifecycleEvent latestEvent = lifecycleEventRepository.saveAndFlush(
+            new DailyMarketDataSymbolLifecycleEvent(
+                DailyMarketDataSymbolLifecycleEventType.NEW,
+                latestRun,
+                latestSymbol,
+                Instant.parse("2099-08-17T01:30:00Z"),
+                null
+            )
+        );
+
+        var page = lifecycleEventRepository.findAllAdminEvents(
+            DailyMarketDataSymbolLifecycleEventType.NEW,
+            PageRequest.of(0, 20)
+        );
+        long afterNewCount = eventCount(
+            lifecycleEventRepository.countAllByEventType(),
+            DailyMarketDataSymbolLifecycleEventType.NEW
+        );
+
+        assertThat(page.getContent())
+            .extracting(DailyMarketDataSymbolLifecycleEvent::getId)
+            .startsWith(latestEvent.getId(), olderEvent.getId());
+        assertThat(afterNewCount).isEqualTo(beforeNewCount + 2);
+        assertThat(page.getContent().get(0).getTargetDay()).isEqualTo(LocalDate.of(2026, 8, 16));
+        assertThat(page.getContent().get(0).getDailyRun().getId()).isEqualTo(latestRun.getId());
+    }
+
+    @Test
+    void lifecycleEventIndexesMatchAllAndEventTypeAdminFilters() {
+        String suffix = suffix();
+        LocalDate targetDay = LocalDate.of(2026, 8, 16);
+        DailyMarketDataRun run = runRepository.saveAndFlush(new DailyMarketDataRun(
+            targetDay, "admin-event-plan-" + suffix, 3, 6, 3, 3
+        ));
+        MarketSymbol symbol = symbolRepository.saveAndFlush(symbol(
+            suffix, "event-plan", "crypto", "BINANCE", MarketSymbolStatus.TRADING,
+            Instant.parse("2026-08-17T00:30:00Z")
+        ));
+        lifecycleEventRepository.saveAndFlush(new DailyMarketDataSymbolLifecycleEvent(
+            DailyMarketDataSymbolLifecycleEventType.NEW,
+            run,
+            symbol,
+            Instant.parse("2026-08-17T00:30:00Z"),
+            null
+        ));
+
+        jdbcTemplate.execute("set local enable_seqscan = off");
+        String allPlan = explain(
+            """
+            select id
+            from daily_market_symbol_lifecycle_event
+            where target_day = ?
+            order by occurred_at desc, id desc
+            limit 20
+            """,
+            targetDay
+        );
+        String typedPlan = explain(
+            """
+            select id
+            from daily_market_symbol_lifecycle_event
+            where target_day = ? and event_type = 'NEW'
+            order by occurred_at desc, id desc
+            limit 20
+            """,
+            targetDay
+        );
+        String globalPlan = explain(
+            """
+            select id
+            from daily_market_symbol_lifecycle_event
+            order by occurred_at desc, id desc
+            limit 20
+            """
+        );
+        String globalTypedPlan = explain(
+            """
+            select id
+            from daily_market_symbol_lifecycle_event
+            where event_type = 'NEW'
+            order by occurred_at desc, id desc
+            limit 20
+            """
+        );
+
+        assertThat(allPlan).contains("idx_daily_market_symbol_lifecycle_event_target_occurred");
+        assertThat(typedPlan)
+            .containsAnyOf(
+                "idx_daily_market_symbol_lifecycle_event_target_type_occurred",
+                "idx_daily_market_symbol_lifecycle_event_type_occurred"
+            );
+        assertThat(globalPlan).contains("idx_daily_market_symbol_lifecycle_event_occurred");
+        assertThat(globalTypedPlan)
+            .contains("idx_daily_market_symbol_lifecycle_event_type_occurred");
+    }
+
+    @Test
+    void activeSymbolsIncludeAllCurrentHealthySymbolsAndExcludeOtherStates() {
         String suffix = suffix();
         String assetClass = "admin_test_" + suffix;
         String exchange = "ADMIN_EXCHANGE_" + suffix.toUpperCase();
-        Instant observedStart = Instant.parse("2026-08-14T15:00:00Z");
-        Instant observedEnd = Instant.parse("2026-08-15T15:00:00Z");
         MarketSymbol active = symbolRepository.save(symbol(
             suffix, "active", assetClass, exchange, MarketSymbolStatus.TRADING,
             Instant.parse("2026-08-13T00:00:00Z")
@@ -120,18 +352,16 @@ class AdminBatchRepositoryIntegrationTest {
         ));
         symbolRepository.flush();
 
-        var result = lifecycleRepository.findAll(
+        var result = lifecycleRepository.findCurrent(
             assetClass,
             exchange,
             "ACTIVE",
-            observedStart,
-            observedEnd,
             PageRequest.of(0, 20)
         );
 
         assertThat(result.getContent()).extracting(AdminMarketSymbolLifecycleRepository.LifecycleItem::symbolId)
-            .containsExactly(active.getId())
-            .doesNotContain(newlyObserved.getId(), missingCandidate.getId(), delisted.getId());
+            .containsExactlyInAnyOrder(active.getId(), newlyObserved.getId())
+            .doesNotContain(missingCandidate.getId(), delisted.getId());
     }
 
     @Test
@@ -139,8 +369,6 @@ class AdminBatchRepositoryIntegrationTest {
         String suffix = suffix();
         String assetClass = "admin_all_" + suffix;
         String exchange = "ADMIN_ALL_" + suffix.toUpperCase();
-        Instant observedStart = Instant.parse("2026-08-14T15:00:00Z");
-        Instant observedEnd = Instant.parse("2026-08-15T15:00:00Z");
         MarketSymbol newlyObserved = symbolRepository.save(symbol(
             suffix, "all-new", assetClass, exchange, MarketSymbolStatus.TRADING,
             Instant.parse("2026-08-15T00:00:00Z")
@@ -167,12 +395,10 @@ class AdminBatchRepositoryIntegrationTest {
             Instant.parse("2026-08-15T03:00:00Z")
         ));
 
-        var result = lifecycleRepository.findAll(
+        var result = lifecycleRepository.findCurrent(
             assetClass,
             exchange,
             "ALL",
-            observedStart,
-            observedEnd,
             PageRequest.of(0, 20)
         );
 
@@ -180,7 +406,7 @@ class AdminBatchRepositoryIntegrationTest {
         assertThat(result.getContent())
             .extracting(AdminMarketSymbolLifecycleRepository.LifecycleItem::lifecycleCategory)
             .containsExactly(
-                "NEW",
+                "ACTIVE",
                 "ACTIVE",
                 "UNSUPPORTED_CANDIDATE",
                 "UNSUPPORTED_COMPLETED"
@@ -202,8 +428,6 @@ class AdminBatchRepositoryIntegrationTest {
         String suffix = suffix();
         String assetClass = "admin_exclusive_" + suffix;
         String exchange = "ADMIN_EXCLUSIVE_" + suffix.toUpperCase();
-        Instant observedStart = Instant.parse("2026-08-14T15:00:00Z");
-        Instant observedEnd = Instant.parse("2026-08-15T15:00:00Z");
         MarketSymbol newCandidate = symbol(
             suffix, "new-candidate", assetClass, exchange, MarketSymbolStatus.TRADING,
             Instant.parse("2026-08-15T00:00:00Z")
@@ -222,12 +446,10 @@ class AdminBatchRepositoryIntegrationTest {
             Instant.parse("2026-08-15T03:00:00Z")
         ));
 
-        var result = lifecycleRepository.findAll(
+        var result = lifecycleRepository.findCurrent(
             assetClass,
             exchange,
             "ALL",
-            observedStart,
-            observedEnd,
             PageRequest.of(0, 20)
         );
 
@@ -238,27 +460,25 @@ class AdminBatchRepositoryIntegrationTest {
                 AdminMarketSymbolLifecycleRepository.LifecycleItem::lifecycleCategory
             )
             .containsExactlyInAnyOrder(
-                org.assertj.core.groups.Tuple.tuple(newCandidate.getId(), "NEW"),
+                org.assertj.core.groups.Tuple.tuple(newCandidate.getId(), "UNSUPPORTED_CANDIDATE"),
                 org.assertj.core.groups.Tuple.tuple(newCompleted.getId(), "UNSUPPORTED_COMPLETED")
             );
 
-        var candidates = lifecycleRepository.findAll(
+        var candidates = lifecycleRepository.findCurrent(
             assetClass,
             exchange,
             "UNSUPPORTED_CANDIDATE",
-            observedStart,
-            observedEnd,
             PageRequest.of(0, 20)
         );
-        var completed = lifecycleRepository.findAll(
+        var completed = lifecycleRepository.findCurrent(
             assetClass,
             exchange,
             "UNSUPPORTED_COMPLETED",
-            observedStart,
-            observedEnd,
             PageRequest.of(0, 20)
         );
-        assertThat(candidates).isEmpty();
+        assertThat(candidates.getContent())
+            .extracting(AdminMarketSymbolLifecycleRepository.LifecycleItem::symbolId)
+            .containsExactly(newCandidate.getId());
         assertThat(completed.getContent())
             .extracting(AdminMarketSymbolLifecycleRepository.LifecycleItem::symbolId)
             .containsExactly(newCompleted.getId());
@@ -269,8 +489,6 @@ class AdminBatchRepositoryIntegrationTest {
         String suffix = suffix();
         String assetClass = "admin_plan_" + suffix;
         String exchange = "ADMIN_PLAN_" + suffix.toUpperCase();
-        Instant observedStart = Instant.parse("2026-08-14T15:00:00Z");
-        Instant observedEnd = Instant.parse("2026-08-15T15:00:00Z");
         symbolRepository.save(symbol(
             suffix, "plan-active", assetClass, exchange, MarketSymbolStatus.TRADING,
             Instant.parse("2026-08-13T00:00:00Z")
@@ -288,20 +506,6 @@ class AdminBatchRepositoryIntegrationTest {
         ));
 
         jdbcTemplate.execute("set local enable_seqscan = off");
-        String newPlan = explain(
-            """
-            select id
-            from market_symbol
-            where asset_class = ?
-              and exchange = ?
-              and first_seen_at >= ?
-              and first_seen_at < ?
-            """,
-            assetClass,
-            exchange,
-            Timestamp.from(observedStart),
-            Timestamp.from(observedEnd)
-        );
         String activePlan = explain(
             """
             select id
@@ -322,32 +526,23 @@ class AdminBatchRepositoryIntegrationTest {
             where symbol.asset_class = ?
               and symbol.exchange = ?
               and history.status = 'DELISTED'
-              and history.observed_at >= ?
-              and history.observed_at < ?
             order by history.market_symbol_id, history.observed_at desc, history.id desc
             """,
             assetClass,
-            exchange,
-            Timestamp.from(observedStart),
-            Timestamp.from(observedEnd)
+            exchange
         );
 
-        assertThat(newPlan).contains("idx_market_symbol_admin_lifecycle_scope");
-        assertThat(activePlan).contains("idx_market_symbol_admin_lifecycle_current");
-        assertThat(completedPlan).contains("idx_market_symbol_status_history_admin_lifecycle");
+        assertThat(activePlan).contains("idx_market_symbol_admin_lifecycle");
+        assertThat(completedPlan).contains("idx_market_symbol_status_history");
 
-        String actualNewPlan = explainLifecycleQuery(
-            "NEW", assetClass, exchange, observedStart, observedEnd
-        );
         String actualActivePlan = explainLifecycleQuery(
-            "ACTIVE", assetClass, exchange, observedStart, observedEnd
+            "ACTIVE", assetClass, exchange
         );
         String actualCompletedPlan = explainLifecycleQuery(
-            "UNSUPPORTED_COMPLETED", assetClass, exchange, observedStart, observedEnd
+            "UNSUPPORTED_COMPLETED", assetClass, exchange
         );
-        assertThat(actualNewPlan).contains("idx_market_symbol_admin_lifecycle_scope");
-        assertThat(actualActivePlan).contains("idx_market_symbol_admin_lifecycle_current");
-        assertThat(actualCompletedPlan).contains("idx_market_symbol_status_history_admin_lifecycle");
+        assertThat(actualActivePlan).contains("idx_market_symbol_admin_lifecycle");
+        assertThat(actualCompletedPlan).contains("idx_market_symbol_status_history");
     }
 
     private String explain(String sql, Object... arguments) {
@@ -362,9 +557,7 @@ class AdminBatchRepositoryIntegrationTest {
     private String explainLifecycleQuery(
         String category,
         String assetClass,
-        String exchange,
-        Instant observedStart,
-        Instant observedEnd
+        String exchange
     ) {
         String sql = (String) ReflectionTestUtils.getField(
             AdminMarketSymbolLifecycleRepository.class,
@@ -374,8 +567,6 @@ class AdminBatchRepositoryIntegrationTest {
         MapSqlParameterSource parameters = new MapSqlParameterSource()
             .addValue("assetClass", assetClass)
             .addValue("exchange", exchange)
-            .addValue("observedStart", Timestamp.from(observedStart))
-            .addValue("observedEnd", Timestamp.from(observedEnd))
             .addValue("category", category)
             .addValue("limit", 20)
             .addValue("offset", 0);
@@ -385,6 +576,48 @@ class AdminBatchRepositoryIntegrationTest {
             (resultSet, rowNumber) -> resultSet.getString(1)
         );
         return String.join(System.lineSeparator(), plan);
+    }
+
+    private DailyMarketDataBatchExecution execution(
+        Long springBatchExecutionId,
+        String scopeKey,
+        Instant startedAt
+    ) {
+        DailyMarketDataBatchExecution execution = new DailyMarketDataBatchExecution(
+            springBatchExecutionId,
+            scopeKey,
+            startedAt
+        );
+        execution.heartbeat(startedAt, Duration.ofHours(2));
+        return execution;
+    }
+
+    private DailyMarketDataBatchExecutionTarget completedTarget(
+        DailyMarketDataBatchExecution execution,
+        DailyMarketDataRun run,
+        Instant startedAt,
+        Instant completedAt
+    ) {
+        DailyMarketDataBatchExecutionTarget target = new DailyMarketDataBatchExecutionTarget(
+            execution,
+            run.getTargetDay(),
+            run,
+            DailyMarketDataTargetSelectionReason.REQUESTED
+        );
+        target.start(startedAt);
+        target.complete(run, DailyMarketDataBatchExecutionTargetStatus.COMPLETED, completedAt);
+        return target;
+    }
+
+    private long eventCount(
+        List<DailyMarketDataSymbolLifecycleEventRepository.EventTypeCount> counts,
+        DailyMarketDataSymbolLifecycleEventType eventType
+    ) {
+        return counts.stream()
+            .filter(count -> count.getEventType() == eventType)
+            .mapToLong(DailyMarketDataSymbolLifecycleEventRepository.EventTypeCount::getCount)
+            .findFirst()
+            .orElse(0L);
     }
 
     private MarketSymbol symbol(

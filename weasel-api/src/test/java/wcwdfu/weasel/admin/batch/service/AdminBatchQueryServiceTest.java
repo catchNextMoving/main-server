@@ -1,6 +1,7 @@
 package wcwdfu.weasel.admin.batch.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -18,12 +19,22 @@ import org.springframework.test.util.ReflectionTestUtils;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.DailySymbolRunDetail;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.SymbolLifecycleSummary;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataExpectedFile;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataBatchExecution;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataBatchExecutionStatus;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataBatchExecutionTarget;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataBatchExecutionTargetStatus;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataRun;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataRunStatus;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataTargetSelectionReason;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataSymbolRun;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataSymbolLifecycleEvent;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataSymbolLifecycleEventType;
 import wcwdfu.weasel.market.collection.infra.DailyMarketDataExpectedFileRepository;
+import wcwdfu.weasel.market.collection.infra.DailyMarketDataBatchExecutionRepository;
+import wcwdfu.weasel.market.collection.infra.DailyMarketDataBatchExecutionTargetRepository;
 import wcwdfu.weasel.market.collection.infra.DailyMarketDataRunRepository;
 import wcwdfu.weasel.market.collection.infra.DailyMarketDataSymbolRunRepository;
+import wcwdfu.weasel.market.collection.infra.DailyMarketDataSymbolLifecycleEventRepository;
 import wcwdfu.weasel.market.datafile.domain.MarketDataFile;
 import wcwdfu.weasel.market.datafile.domain.MarketDataPeriodType;
 import wcwdfu.weasel.market.datafile.domain.MarketDataType;
@@ -38,55 +49,62 @@ class AdminBatchQueryServiceTest {
     private final DailyMarketDataRunRepository runRepository = mock(DailyMarketDataRunRepository.class);
     private final DailyMarketDataSymbolRunRepository symbolRunRepository =
         mock(DailyMarketDataSymbolRunRepository.class);
+    private final DailyMarketDataSymbolLifecycleEventRepository lifecycleEventRepository =
+        mock(DailyMarketDataSymbolLifecycleEventRepository.class);
     private final DailyMarketDataExpectedFileRepository expectedFileRepository =
         mock(DailyMarketDataExpectedFileRepository.class);
+    private final DailyMarketDataBatchExecutionRepository batchExecutionRepository =
+        mock(DailyMarketDataBatchExecutionRepository.class);
+    private final DailyMarketDataBatchExecutionTargetRepository batchExecutionTargetRepository =
+        mock(DailyMarketDataBatchExecutionTargetRepository.class);
     private final AdminMarketSymbolLifecycleRepository lifecycleRepository =
         mock(AdminMarketSymbolLifecycleRepository.class);
-    private final AdminBatchQueryService service = new AdminBatchQueryService(
+    private final AdminBatchQueryService runQueryService = new AdminBatchQueryService(
         runRepository,
         symbolRunRepository,
         expectedFileRepository,
-        lifecycleRepository
+        batchExecutionTargetRepository
     );
+    private final AdminBatchExecutionQueryService executionQueryService =
+        new AdminBatchExecutionQueryService(
+            batchExecutionRepository,
+            batchExecutionTargetRepository
+        );
+    private final AdminSymbolLifecycleQueryService lifecycleQueryService =
+        new AdminSymbolLifecycleQueryService(
+            lifecycleRepository,
+            lifecycleEventRepository
+        );
 
     @Test
-    void lifecycleSummaryUsesFiltersKstWindowAndDisjointActiveCount() {
-        LocalDate observedOn = LocalDate.of(2026, 8, 15);
-        Instant start = Instant.parse("2026-08-14T15:00:00Z");
-        Instant end = Instant.parse("2026-08-15T15:00:00Z");
-        when(lifecycleRepository.countByCategory("crypto", "BINANCE", start, end))
-            .thenReturn(new AdminMarketSymbolLifecycleRepository.LifecycleCounts(4, 10, 2, 1));
+    void lifecycleSummaryUsesCurrentDisjointCounts() {
+        when(lifecycleRepository.countCurrentByCategory("crypto", "BINANCE"))
+            .thenReturn(new AdminMarketSymbolLifecycleRepository.LifecycleCounts(10, 2, 1));
 
-        SymbolLifecycleSummary result = service.lifecycleSummary("CRYPTO", "binance", observedOn);
+        SymbolLifecycleSummary result = lifecycleQueryService.lifecycleSummary("CRYPTO", "binance");
 
+        assertThat(result.asOf()).isNotNull();
         assertThat(result.observationZone()).isEqualTo("Asia/Seoul");
-        assertThat(result.newSymbolCount()).isEqualTo(4);
         assertThat(result.activeSymbolCount()).isEqualTo(10);
         assertThat(result.unsupportedCandidateCount()).isEqualTo(2);
         assertThat(result.unsupportedCompletedCount()).isEqualTo(1);
     }
 
     @Test
-    void activeLifecycleUsesCurrentHealthySymbolsOutsideSelectedNewWindow() {
-        LocalDate observedOn = LocalDate.of(2026, 8, 15);
-        Instant start = Instant.parse("2026-08-14T15:00:00Z");
-        Instant end = Instant.parse("2026-08-15T15:00:00Z");
+    void activeLifecycleUsesCurrentHealthySymbols() {
         PageRequest request = PageRequest.of(0, 50);
         var activeItem = lifecycleItem("ACTIVE");
-        when(lifecycleRepository.findAll(
+        when(lifecycleRepository.findCurrent(
             "crypto",
             "BINANCE",
             "ACTIVE",
-            start,
-            end,
             request
         )).thenReturn(new PageImpl<>(List.of(activeItem), request, 1));
 
-        var result = service.lifecycle(
+        var result = lifecycleQueryService.lifecycle(
             "crypto",
             "BINANCE",
             AdminSymbolLifecycleCategory.ACTIVE,
-            observedOn,
             1,
             50
         );
@@ -97,32 +115,26 @@ class AdminBatchQueryServiceTest {
             assertThat(item.lifecycleCategory()).isEqualTo("ACTIVE");
             assertThat(item.reasonCode()).isEqualTo("ACTIVE");
         });
-        verify(lifecycleRepository).findAll(
+        verify(lifecycleRepository).findCurrent(
             "crypto",
             "BINANCE",
             "ACTIVE",
-            start,
-            end,
             request
         );
     }
 
     @Test
     void allLifecycleReturnsConcreteCategoryOnEveryItem() {
-        LocalDate observedOn = LocalDate.of(2026, 8, 15);
-        Instant start = Instant.parse("2026-08-14T15:00:00Z");
-        Instant end = Instant.parse("2026-08-15T15:00:00Z");
         PageRequest request = PageRequest.of(0, 50);
         var activeItem = lifecycleItem("ACTIVE");
-        when(lifecycleRepository.findAll(
-            "crypto", "BINANCE", "ALL", start, end, request
+        when(lifecycleRepository.findCurrent(
+            "crypto", "BINANCE", "ALL", request
         )).thenReturn(new PageImpl<>(List.of(activeItem), request, 1));
 
-        var result = service.lifecycle(
+        var result = lifecycleQueryService.lifecycle(
             "crypto",
             "BINANCE",
             AdminSymbolLifecycleCategory.ALL,
-            observedOn,
             1,
             50
         );
@@ -133,8 +145,8 @@ class AdminBatchQueryServiceTest {
             assertThat(item.lifecycleCategory()).isEqualTo("ACTIVE");
             assertThat(item.reasonCode()).isEqualTo("ACTIVE");
         });
-        verify(lifecycleRepository).findAll(
-            "crypto", "BINANCE", "ALL", start, end, request
+        verify(lifecycleRepository).findCurrent(
+            "crypto", "BINANCE", "ALL", request
         );
     }
 
@@ -196,7 +208,7 @@ class AdminBatchQueryServiceTest {
         when(symbolRunRepository.findById(30L)).thenReturn(Optional.of(symbolRun));
         when(expectedFileRepository.findAllBySymbolRunIdOrderByIdAsc(30L)).thenReturn(List.of(expectedFile));
 
-        DailySymbolRunDetail result = service.symbolRun(30L);
+        DailySymbolRunDetail result = runQueryService.symbolRun(30L);
 
         assertThat(result.symbolRun().sourceCheckAttemptCount()).isEqualTo(7);
         assertThat(result.symbolRun().pipelineAttemptCount()).isEqualTo(4);
@@ -225,11 +237,57 @@ class AdminBatchQueryServiceTest {
         when(runRepository.findAllByOrderByTargetDayDescIdDesc(request))
             .thenReturn(new PageImpl<>(List.of(run), request, 11));
 
-        var result = service.runs(null, null, 2, 10);
+        var result = runQueryService.runs(null, null, 2, 10);
 
         assertThat(result.pagination().page()).isEqualTo(2);
         assertThat(result.pagination().totalElements()).isEqualTo(11);
+        assertThat(result.items()).singleElement().satisfies(item ->
+            assertThat(item.id()).isEqualTo(1L)
+        );
         verify(runRepository).findAllByOrderByTargetDayDescIdDesc(eq(request));
+    }
+
+    @Test
+    void runListProjectsLatestExecutionTargetDurationWithOneBatchQuery() {
+        DailyMarketDataRun run = new DailyMarketDataRun(
+            LocalDate.of(2026, 8, 14), "scope", 3, 6, 3, 3
+        );
+        ReflectionTestUtils.setField(run, "id", 1L);
+        PageRequest request = PageRequest.of(0, 20);
+        DailyMarketDataBatchExecutionTargetRepository.LatestRunTargetDuration duration =
+            mock(DailyMarketDataBatchExecutionTargetRepository.LatestRunTargetDuration.class);
+        when(duration.getRunId()).thenReturn(1L);
+        when(duration.getDurationMs()).thenReturn(705_000L);
+        when(runRepository.findAllByOrderByTargetDayDescIdDesc(request))
+            .thenReturn(new PageImpl<>(List.of(run), request, 1));
+        when(batchExecutionTargetRepository.findLatestRunTargetDurations(List.of(1L)))
+            .thenReturn(List.of(duration));
+
+        var result = runQueryService.runs(null, null, 1, 20);
+
+        assertThat(result.items()).singleElement().satisfies(item ->
+            assertThat(item.targetDurationMs()).isEqualTo(705_000L)
+        );
+        verify(batchExecutionTargetRepository).findLatestRunTargetDurations(List.of(1L));
+    }
+
+    @Test
+    void runDetailProjectsLatestExecutionTargetDuration() {
+        DailyMarketDataRun run = new DailyMarketDataRun(
+            LocalDate.of(2026, 8, 14), "scope", 3, 6, 3, 3
+        );
+        ReflectionTestUtils.setField(run, "id", 1L);
+        DailyMarketDataBatchExecutionTargetRepository.LatestRunTargetDuration duration =
+            mock(DailyMarketDataBatchExecutionTargetRepository.LatestRunTargetDuration.class);
+        when(duration.getRunId()).thenReturn(1L);
+        when(duration.getDurationMs()).thenReturn(705_000L);
+        when(runRepository.findById(1L)).thenReturn(Optional.of(run));
+        when(batchExecutionTargetRepository.findLatestRunTargetDurations(List.of(1L)))
+            .thenReturn(List.of(duration));
+
+        var result = runQueryService.run(1L);
+
+        assertThat(result.run().targetDurationMs()).isEqualTo(705_000L);
     }
 
     @Test
@@ -239,7 +297,7 @@ class AdminBatchQueryServiceTest {
         when(runRepository.findAllByTargetDayOrderByTargetDayDescIdDesc(targetDay, request))
             .thenReturn(new PageImpl<>(List.of(), request, 0));
 
-        service.runs(targetDay, null, 1, 20);
+        runQueryService.runs(targetDay, null, 1, 20);
 
         verify(runRepository).findAllByTargetDayOrderByTargetDayDescIdDesc(targetDay, request);
     }
@@ -254,13 +312,216 @@ class AdminBatchQueryServiceTest {
             request
         )).thenReturn(new PageImpl<>(List.of(), request, 0));
 
-        service.runs(targetDay, DailyMarketDataRunStatus.RETRY_EXHAUSTED, 1, 20);
+        runQueryService.runs(targetDay, DailyMarketDataRunStatus.RETRY_EXHAUSTED, 1, 20);
 
         verify(runRepository).findAllByTargetDayAndStatusOrderByTargetDayDescIdDesc(
             targetDay,
             DailyMarketDataRunStatus.RETRY_EXHAUSTED,
             request
         );
+    }
+
+    @Test
+    void currentExecutionReturnsExplicitNullWhenThereIsNoActiveExecution() {
+        when(batchExecutionRepository.findFirstByStatusInAndLeaseUntilAfterOrderByStartedAtDescIdDesc(
+            eq(List.of(
+                DailyMarketDataBatchExecutionStatus.STARTING,
+                DailyMarketDataBatchExecutionStatus.STARTED,
+                DailyMarketDataBatchExecutionStatus.STOPPING
+            )),
+            any(Instant.class)
+        )).thenReturn(Optional.empty());
+
+        assertThat(executionQueryService.currentExecution().execution()).isNull();
+    }
+
+    @Test
+    void executionHistoryFiltersStartedAtBySeoulDayAndUsesTargetSnapshot() {
+        LocalDate executedOn = LocalDate.of(2026, 8, 15);
+        Instant executionStartedAt = Instant.parse("2026-08-14T16:00:00Z");
+        DailyMarketDataBatchExecution execution = new DailyMarketDataBatchExecution(
+            101L, "BINANCE:ALL", executionStartedAt
+        );
+        ReflectionTestUtils.setField(execution, "id", 11L);
+        execution.planTargets(1, executionStartedAt.plusSeconds(1));
+        DailyMarketDataRun run = new DailyMarketDataRun(
+            LocalDate.of(2026, 8, 13), "BINANCE:ALL", 3, 6, 3, 3
+        );
+        ReflectionTestUtils.setField(run, "id", 20L);
+        DailyMarketDataBatchExecutionTarget target = new DailyMarketDataBatchExecutionTarget(
+            execution,
+            run.getTargetDay(),
+            run,
+            DailyMarketDataTargetSelectionReason.BACKLOG
+        );
+        target.start(Instant.parse("2026-08-14T16:01:00Z"));
+        target.complete(
+            run,
+            DailyMarketDataBatchExecutionTargetStatus.COMPLETED,
+            Instant.parse("2026-08-14T16:11:15Z")
+        );
+        PageRequest request = PageRequest.of(0, 20);
+        when(batchExecutionRepository
+            .findAllByStartedAtGreaterThanEqualAndStartedAtLessThanOrderByStartedAtDescIdDesc(
+                Instant.parse("2026-08-14T15:00:00Z"),
+                Instant.parse("2026-08-15T15:00:00Z"),
+                request
+            )).thenReturn(new PageImpl<>(List.of(execution), request, 1));
+        when(batchExecutionTargetRepository.findAllByBatchExecutionIdInOrderByTargetDayAsc(List.of(11L)))
+            .thenReturn(List.of(target));
+
+        var result = executionQueryService.executions(executedOn, 1, 20);
+
+        assertThat(result.items()).singleElement().satisfies(item -> {
+            assertThat(item.batchExecutionId()).isEqualTo(101L);
+            assertThat(item.plannedTargetCount()).isEqualTo(1);
+            assertThat(item.targets()).singleElement().satisfies(targetItem -> {
+                assertThat(targetItem.runId()).isEqualTo(20L);
+                assertThat(targetItem.selectionReason()).isEqualTo("BACKLOG");
+                assertThat(targetItem.durationMs()).isEqualTo(615_000L);
+            });
+        });
+    }
+
+    @Test
+    void unfinishedSymbolGroupIsAppliedBeforePagination() {
+        DailyMarketDataRun run = new DailyMarketDataRun(
+            LocalDate.of(2026, 8, 16), "scope", 3, 6, 3, 3
+        );
+        ReflectionTestUtils.setField(run, "id", 10L);
+        PageRequest request = PageRequest.of(1, 5);
+        when(runRepository.findById(10L)).thenReturn(Optional.of(run));
+        when(symbolRunRepository.searchAdminRuns(10L, null, "UNFINISHED", null, "", request))
+            .thenReturn(new PageImpl<>(List.of(), request, 17));
+
+        var result = runQueryService.symbolRuns(
+            10L, null, AdminSymbolRunStatusGroup.UNFINISHED, null, null, 2, 5
+        );
+
+        assertThat(result.pagination().page()).isEqualTo(2);
+        assertThat(result.pagination().totalElements()).isEqualTo(17);
+        verify(symbolRunRepository).searchAdminRuns(10L, null, "UNFINISHED", null, "", request);
+    }
+
+    @Test
+    void lifecycleEventSummaryCountsStoredTargetDayEvents() {
+        LocalDate targetDay = LocalDate.of(2026, 8, 16);
+        DailyMarketDataSymbolLifecycleEventRepository.EventTypeCount newCount =
+            mock(DailyMarketDataSymbolLifecycleEventRepository.EventTypeCount.class);
+        DailyMarketDataSymbolLifecycleEventRepository.EventTypeCount completedCount =
+            mock(DailyMarketDataSymbolLifecycleEventRepository.EventTypeCount.class);
+        when(newCount.getEventType()).thenReturn(DailyMarketDataSymbolLifecycleEventType.NEW);
+        when(newCount.getCount()).thenReturn(2L);
+        when(completedCount.getEventType())
+            .thenReturn(DailyMarketDataSymbolLifecycleEventType.UNSUPPORTED_COMPLETED);
+        when(completedCount.getCount()).thenReturn(1L);
+        when(lifecycleEventRepository.countByTargetDay(targetDay))
+            .thenReturn(List.of(newCount, completedCount));
+
+        var result = lifecycleQueryService.lifecycleEventSummary(targetDay);
+
+        assertThat(result.targetDay()).isEqualTo(targetDay);
+        assertThat(result.newSymbolCount()).isEqualTo(2);
+        assertThat(result.unsupportedCompletedCount()).isEqualTo(1);
+    }
+
+    @Test
+    void lifecycleEventSummaryCountsAllTargetDaysWhenTargetDayIsMissing() {
+        DailyMarketDataSymbolLifecycleEventRepository.EventTypeCount newCount =
+            mock(DailyMarketDataSymbolLifecycleEventRepository.EventTypeCount.class);
+        DailyMarketDataSymbolLifecycleEventRepository.EventTypeCount completedCount =
+            mock(DailyMarketDataSymbolLifecycleEventRepository.EventTypeCount.class);
+        when(newCount.getEventType()).thenReturn(DailyMarketDataSymbolLifecycleEventType.NEW);
+        when(newCount.getCount()).thenReturn(5L);
+        when(completedCount.getEventType())
+            .thenReturn(DailyMarketDataSymbolLifecycleEventType.UNSUPPORTED_COMPLETED);
+        when(completedCount.getCount()).thenReturn(2L);
+        when(lifecycleEventRepository.countAllByEventType())
+            .thenReturn(List.of(newCount, completedCount));
+
+        var result = lifecycleQueryService.lifecycleEventSummary(null);
+
+        assertThat(result.targetDay()).isNull();
+        assertThat(result.newSymbolCount()).isEqualTo(5);
+        assertThat(result.unsupportedCompletedCount()).isEqualTo(2);
+        verify(lifecycleEventRepository).countAllByEventType();
+    }
+
+    @Test
+    void lifecycleEventListReturnsStoredRunAndTargetDay() {
+        LocalDate targetDay = LocalDate.of(2026, 8, 16);
+        DailyMarketDataRun run = new DailyMarketDataRun(targetDay, "scope", 3, 6, 3, 3);
+        ReflectionTestUtils.setField(run, "id", 10L);
+        MarketSymbol symbol = new MarketSymbol(
+            Exchange.BINANCE,
+            MarketType.SPOT,
+            "BTCUSDT",
+            "BTC",
+            "USDT",
+            MarketSymbolStatus.TRADING
+        );
+        ReflectionTestUtils.setField(symbol, "id", 100L);
+        DailyMarketDataSymbolLifecycleEvent event = new DailyMarketDataSymbolLifecycleEvent(
+            DailyMarketDataSymbolLifecycleEventType.NEW,
+            run,
+            symbol,
+            Instant.parse("2026-08-17T00:30:00Z"),
+            null
+        );
+        ReflectionTestUtils.setField(event, "id", 1L);
+        PageRequest request = PageRequest.of(0, 20);
+        when(lifecycleEventRepository.findAdminEvents(targetDay, null, request))
+            .thenReturn(new PageImpl<>(List.of(event), request, 1));
+
+        var result = lifecycleQueryService.lifecycleEvents(
+            targetDay, AdminSymbolLifecycleEventType.ALL, 1, 20
+        );
+
+        assertThat(result.items()).singleElement().satisfies(item -> {
+            assertThat(item.eventId()).isEqualTo(1L);
+            assertThat(item.targetDay()).isEqualTo(targetDay);
+            assertThat(item.runId()).isEqualTo(10L);
+            assertThat(item.symbolId()).isEqualTo(100L);
+            assertThat(item.eventType()).isEqualTo("NEW");
+        });
+    }
+
+    @Test
+    void lifecycleEventListQueriesAllTargetDaysInLatestOrderWhenTargetDayIsMissing() {
+        LocalDate storedTargetDay = LocalDate.of(2026, 8, 16);
+        DailyMarketDataRun run = new DailyMarketDataRun(storedTargetDay, "scope", 3, 6, 3, 3);
+        ReflectionTestUtils.setField(run, "id", 10L);
+        MarketSymbol symbol = new MarketSymbol(
+            Exchange.BINANCE,
+            MarketType.SPOT,
+            "BTCUSDT",
+            "BTC",
+            "USDT",
+            MarketSymbolStatus.TRADING
+        );
+        ReflectionTestUtils.setField(symbol, "id", 100L);
+        DailyMarketDataSymbolLifecycleEvent event = new DailyMarketDataSymbolLifecycleEvent(
+            DailyMarketDataSymbolLifecycleEventType.NEW,
+            run,
+            symbol,
+            Instant.parse("2026-08-17T00:30:00Z"),
+            null
+        );
+        ReflectionTestUtils.setField(event, "id", 1L);
+        PageRequest request = PageRequest.of(0, 20);
+        when(lifecycleEventRepository.findAllAdminEvents(null, request))
+            .thenReturn(new PageImpl<>(List.of(event), request, 1));
+
+        var result = lifecycleQueryService.lifecycleEvents(
+            null, AdminSymbolLifecycleEventType.ALL, 1, 20
+        );
+
+        assertThat(result.targetDay()).isNull();
+        assertThat(result.items()).singleElement().satisfies(item -> {
+            assertThat(item.targetDay()).isEqualTo(storedTargetDay);
+            assertThat(item.runId()).isEqualTo(10L);
+        });
+        verify(lifecycleEventRepository).findAllAdminEvents(null, request);
     }
 
     private AdminMarketSymbolLifecycleRepository.LifecycleItem lifecycleItem(String category) {
