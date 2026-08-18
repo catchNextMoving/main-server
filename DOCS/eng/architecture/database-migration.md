@@ -49,6 +49,7 @@ V32__harden_daily_batch_admin_model.sql
 V33__enforce_daily_batch_execution_snapshot_integrity.sql
 V34__persist_daily_batch_target_plan_completion.sql
 V35__index_global_daily_symbol_lifecycle_events.sql
+V36__remove_legacy_daily_run_pipeline_state.sql
 ```
 
 `V1` creates the user account, credit, and identity verification tables.
@@ -77,6 +78,7 @@ The foundational Binance daily automation schema is grouped into V17-V19. Later 
 - `V33`: execution-target timing integrity and target-day-safe run references
 - `V34`: persisted completion of initial target planning and snapshot reuse on restart
 - `V35`: newest-first and event-type indexes for all-date symbol lifecycle event queries
+- `V36`: removal of unused date-run pipeline tokens, leases, attempts, and stage timestamps now owned by symbol runs
 
 The local database contained successful V20-V26 records from before consolidation. Because this is a
 pre-release project using one development database, on 2026-08-15 its schema and `flyway_schema_history`

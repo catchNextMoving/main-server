@@ -358,7 +358,7 @@ monthly ZIP을 발견했다고 기존 데이터를 검증 없이 무조건 덮�
 - `V18__add_market_data_file_ingestion_lease.sql`: 수집 파일 claim·lease·독립 시도 횟수·재시도 시각
 - `V19__create_daily_market_data_pipeline.sql`: 날짜 coordinator, 심볼 run, expected-file manifest와 pipeline 진행 상태
 
-신규 DB는 현재 V1~V35를 순서대로 적용한다. 통합 전 V20~V26까지 적용했던 로컬 DB는
+신규 DB는 현재 V1~V36을 순서대로 적용한다. 통합 전 V20~V26까지 적용했던 로컬 DB는
 `flyway_schema_history`와 schema-only 백업 후 V17~V19를 `repair`하고 구형 V20~V26
 이력 7행을 제거했다. 캔들 및 애플리케이션 테이블 데이터와 물리 스키마는 다시 쓰지 않았다.
 새 `V20__drop_redundant_kline_candle_lookup_index.sql`은 캔들 기본키와 같은 컬럼의 중복
@@ -409,6 +409,10 @@ run id와 UTC 대상일을 복합 FK로 연결하며, 실제 event 필터 순서
 
 `V35__index_global_daily_symbol_lifecycle_events.sql`은 UTC 대상일을 생략한 심볼 변경 이벤트 전체 조회가
 최신 이벤트순 및 event type 필터에서 전용 인덱스를 사용하도록 보강한다.
+
+`V36__remove_legacy_daily_run_pipeline_state.sql`은 실제 실행 책임이 심볼 run으로 이동한 뒤 사용되지 않던
+날짜 run의 pipeline token·lease·시도 횟수와 적재·집계·Feature 단계 시각을 제거한다. 심볼 run의 실행
+소유권, 재시도 횟수, 단계 시각은 그대로 유지한다.
 
 ## coordinator DB 실행 lock
 

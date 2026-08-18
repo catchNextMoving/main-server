@@ -21,6 +21,8 @@ A date run is long-lived accumulated state for `targetDay + scopeKey`. A batch e
 The current endpoint returns the most recent lease-valid `STARTING`, `STARTED`, or `STOPPING` execution as
 `{"execution": ExecutionSummary}`. It returns `{"execution": null}` when none exists. A later execution marks any
 remaining active audit row from a terminated process as `FAILED` at detection time.
+`heartbeatAt` does not represent a periodic worker or a symbol-pipeline stage. It is an execution-audit milestone
+timestamp refreshed when an execution or target starts or a target completes; each refresh extends a two-hour query lease.
 
 `executedOn` is optional. When present, it selects executions whose `startedAt` falls within that Seoul calendar day.
 
@@ -86,8 +88,8 @@ pagination. If both `status` and `statusGroup` are supplied, both conditions app
 Execution timing is not duplicated in the date-run table. Execution and target snapshots are the sources of truth for
 whole-Job and per-target durations. `DailyRunSummary` does not expose `targetStartedAt`, `targetCompletedAt`, or
 `batchExecutionId`.
-Legacy aggregate stage timestamps may still appear on a date run and may be null. Never use them to calculate Job or
-target duration. Use only the `timeline` from `/symbol-runs/{symbolRunId}` for per-symbol stage timestamps.
+A date run does not own per-symbol pipeline timestamps, execution tokens, or leases. Use only the `timeline` from
+`/symbol-runs/{symbolRunId}` for per-symbol stage timestamps.
 
 ## Current Symbol Lifecycle
 
@@ -137,7 +139,9 @@ calendar date of `occurredAt`. A composite foreign key guarantees that both valu
 - Explicit provider delist reason: `PROVIDER_STATUS_DELISTED`
 - Confirmed missing-observation reason: `MISSING_FROM_EXCHANGE_INFO_CONFIRMED`
 
-Daily coordination and standalone catalog synchronization share one transactional event-recording path. Re-execution
+Daily coordination and standalone catalog synchronization fetch Binance `exchangeInfo` before opening a database
+transaction. Catalog persistence, run acquisition, and lifecycle-event persistence then share one transaction, so HTTP
+latency does not hold a database transaction and all three database changes commit or roll back together. Re-execution
 does not duplicate the same run, symbol, and event type, and current-day catalog events are not attributed to backlog runs.
 
 ## Frontend Rules

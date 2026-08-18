@@ -49,6 +49,7 @@ V32__harden_daily_batch_admin_model.sql
 V33__enforce_daily_batch_execution_snapshot_integrity.sql
 V34__persist_daily_batch_target_plan_completion.sql
 V35__index_global_daily_symbol_lifecycle_events.sql
+V36__remove_legacy_daily_run_pipeline_state.sql
 ```
 
 `V1`은 사용자 계정, 토큰, 본인인증 테이블을 생성한다.
@@ -77,6 +78,7 @@ Binance 일별 자동화의 기반 스키마는 응집도 기준으로 V17~V19�
 - `V33`: execution target과 run의 대상일 및 실행시간 무결성 강화
 - `V34`: 최초 target 계획 완료 시각 저장과 재시작 시 snapshot 재사용
 - `V35`: 날짜 미지정 심볼 변경 이벤트 전체 목록의 최신순·event type 필터 인덱스
+- `V36`: 실제 심볼 run으로 책임이 이동한 날짜 run의 미사용 pipeline token·lease·단계 시각 제거
 
 로컬 DB에는 통합 전 `V20~V26` 성공 이력이 존재했지만 아직 단일 개발 DB만 사용하는
 출시 전 단계이므로, 2026-08-15에 `flyway_schema_history`와 schema-only 백업을 만든 뒤

@@ -200,6 +200,5 @@ WebSocket 기반 실시간 수집은 현재 구현·운영 계획에 포함하�
    `CHECK_ERROR`, `deduplicatedRowCount`, `ingestionWarningMessage`를 표시
 3. 어드민 배치 실행·`STALE`·`RETRY_EXHAUSTED` 수동 재개 기능
 4. 서버 준비 후 systemd와 단일 실행 정책 구성
-5. 현재 심볼 run 경로에서 쓰지 않는 날짜 run의 legacy 단계별 집계 시각·도메인 메서드를 별도 전진 migration으로 정리할지 검토
-6. `COIN_M_FUTURES symbols=ALL` 지원
-7. 필요 시 ZIP 내부 CSV row 단위 chunk 처리로 import 구조 개선
+5. `COIN_M_FUTURES symbols=ALL` 지원
+6. 필요 시 ZIP 내부 CSV row 단위 chunk 처리로 import 구조 개선

@@ -26,6 +26,8 @@
 `STARTING`, `STARTED`, `STOPPING` 중 lease가 유효한 가장 최근 실행만 `execution`에 반환한다.
 없거나 lease가 만료됐으면 명시적으로 `null`이다. 다음 배치가 시작될 때 남아 있는 활성 실행 row는
 비정상 종료된 이전 실행으로 판단해 `FAILED`와 감지 시각을 기록한다.
+여기서 `heartbeatAt`은 별도 주기 작업이나 심볼 파이프라인 단계가 아니다. 실행 시작, 대상일 처리 시작,
+대상일 처리 완료 같은 execution 감사 상태 변경 시각이며, 각 변경 때 2시간짜리 조회 lease를 연장한다.
 
 ## 실행 이력
 
@@ -80,7 +82,7 @@
 
 - `GET /runs?targetDay=&status=&page=1&size=20`
 - `GET /runs/{runId}`
-- `GET /runs/{runId}/symbols?status=&marketType=&query=&page=1&size=50`
+- `GET /runs/{runId}/symbols?status=&statusGroup=&marketType=&query=&page=1&size=50`
 - `GET /symbol-runs/{symbolRunId}`
 
 날짜 run은 기대/준비/누락/확인 오류/적재 성공/실패 파일 수와 원본 캔들, 파생봉, Feature 처리량을 제공한다.
@@ -93,15 +95,15 @@ target id 순으로 가장 최신인 target을 선택한다. 최신 target이 �
 실행 시간은 날짜 run 테이블에 중복 저장하지 않는다. 전체 Job 시간과 UTC 대상일별 시간의 단일 원천은
 각각 execution과 그 `targets` 스냅샷이다. `DailyRunSummary`에는 `targetStartedAt`, `targetCompletedAt`,
 `batchExecutionId`를 제공하지 않는다.
-날짜 run에 남아 있는 단계별 집계 시각은 legacy 상태이며 `null`일 수 있으므로 Job 또는 대상일 소요시간을
-계산하는 데 사용하지 않는다. 심볼별 단계 시각은 `/symbol-runs/{symbolRunId}`의 `timeline`만 사용한다.
+날짜 run은 심볼별 파이프라인 단계 시각·실행 token·lease를 소유하지 않는다. 심볼별 단계 시각은
+`/symbol-runs/{symbolRunId}`의 `timeline`만 사용한다.
 
 심볼 목록은 `statusGroup=UNFINISHED`를 지원한다. `UNFINISHED`는 `status <> COMPLETED`를 의미하며
 상태 그룹 조건을 DB 페이지 쿼리에 먼저 적용한 뒤 `totalElements`, `totalPages`, 현재 페이지 items를 계산한다.
 개별 `status`와 함께 전달하면 두 조건을 모두 만족하는 항목만 반환한다.
 
 - `sourceCheckAttemptCount`: ZIP/CHECKSUM 공개 확인 횟수
-- `pipelineAttemptCount`: 심볼 적재·집계·Feature 파이프라인 실행 횟수
+- 심볼 응답의 `pipelineAttemptCount`: 해당 심볼의 적재·집계·Feature 파이프라인 실행 횟수
 - `consecutivePipelineFailureCount / pipelineFailureLimit`: 같은 실패 단계의 연속 실패와 run 생성 시 저장된 종료 기준
 - `dataFile.attemptCount`: 개별 파일 적재 claim 횟수
 
@@ -162,8 +164,9 @@ target id 순으로 가장 최신인 target을 선택한다. 최신 target이 �
 이벤트 생성 시점에 별도 컬럼과 FK로 저장한다. `occurredAt`의 UTC/KST 달력 날짜로 대상일을 역산하지 않는다.
 DB도 `(daily_run_id, target_day)` 복합 FK로 두 값이 같은 run을 가리키도록 보장한다.
 
-일일 coordinator와 독립 심볼 카탈로그 동기화 Job은 같은 트랜잭션 경로를 사용해 catalog 반영,
-해당 UTC 날짜 run 확보, 이벤트 저장을 순서대로 수행한다. backlog만 처리하는 실행은 현재 요청일의
+일일 coordinator와 독립 심볼 카탈로그 동기화 Job은 Binance `exchangeInfo` 응답을 DB 트랜잭션 밖에서
+먼저 수집한 뒤, 같은 트랜잭션 경로로 catalog 반영, 해당 UTC 날짜 run 확보, 이벤트 저장을 수행한다.
+따라서 외부 HTTP 대기 중 DB 트랜잭션을 유지하지 않으며 DB 반영 세 단계는 함께 commit/rollback된다. backlog만 처리하는 실행은 현재 요청일의
 카탈로그 이벤트를 과거 backlog run에 연결하지 않는다. 같은 run·심볼·event type의 재실행은 중복 저장하지 않는다.
 
 - `NEW`: 해당 run의 카탈로그 동기화에서 처음 생성된 심볼

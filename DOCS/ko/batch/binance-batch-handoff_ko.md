@@ -324,7 +324,7 @@ monthly ZIP 기반 수집만 끝난 상태에서는 최신 며칠/몇 시간 데
 백엔드는 현재 시각 기준이 아니라 DB에 저장된 가장 최신 candle 기준으로 N개를 반환한다.
 
 ## 현재 검증된 내용
-- `gradlew test`로 API·batch·core 전체 테스트와 V35까지의 Flyway 적용 성공.
+- `gradlew test`로 API·batch·core 전체 테스트와 V36까지의 Flyway 적용 성공.
 - PostgreSQL `EXPLAIN ANALYZE`에서 현재 lifecycle과 날짜별 lifecycle event의 `ALL`/type 필터가
   전용 인덱스를 사용하는 것을 확인.
 - `assemble -x test` 성공.
@@ -348,14 +348,13 @@ SPOT BTCUSDT 2020-01
 2. smoke 완료 후 남은 실패 주입·단계 재개·중복 실행 방어 E2E 검증
 3. 구현된 일별 어드민 조회 화면에 배치 실행과 `STALE`·`RETRY_EXHAUSTED` 수동 재개 기능 추가
 4. 서버 준비 후 systemd timer, 단일 실행 보장, 로그·알림 구성
-5. 현재 심볼 run 경로에서 쓰지 않는 날짜 run의 legacy 단계별 집계 시각·도메인 메서드를 별도 전진 migration으로 정리할지 검토
-6. `COIN_M_FUTURES symbols=ALL` 지원
-7. 배포 DB 용량/비용 전략 재검토 후 로컬 과거 캔들 이전 재개
+5. `COIN_M_FUTURES symbols=ALL` 지원
+6. 배포 DB 용량/비용 전략 재검토 후 로컬 과거 캔들 이전 재개
 
 ## 작업 시 주의
 - 마이그레이션 스크립트는 사용자가 명시하지 않는 한 건드리지 않는다.
 - 일별 자동화 migration은 V17~V19로 통합됐고 기존 로컬 DB의 구형 V20~V26 이력도 백업 후 제거했다.
-  이후 전진 migration은 V35까지 적용되어 있으므로 다음 신규 migration은 V36을 사용한다.
+  이후 전진 migration은 V36까지 적용되어 있으므로 다음 신규 migration은 V37을 사용한다.
 - API supported interval 목록과 batch target interval 목록은 다르다.
 - batch target은 `5m,1h,1d`이고, API/schema는 더 많은 interval을 지원한다.
 - 기존 일반 handoff 문서는 건드리지 않는다.
