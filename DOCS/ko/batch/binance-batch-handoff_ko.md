@@ -160,28 +160,30 @@ SKIPPED    : 스킵 처리용 상태
 예: 현물 USDT 1h.
 
 ```powershell
-.\gradlew.bat :weasel-batch:bootRun --args="--job=ingest-pending --market-types=SPOT --quote-assets=USDT --intervals=1h --statuses=DISCOVERED --limit=50000 --claim-size=500"
+.\gradlew.bat :weasel-batch:bootRun --args="--job=ingest-pending --market-types=SPOT --quote-assets=USDT --intervals=1h --statuses=DISCOVERED --limit=50000 --claim-size=1"
 ```
 
 예: 현물 USDT 5m.
 
 ```powershell
-.\gradlew.bat :weasel-batch:bootRun --args="--job=ingest-pending --market-types=SPOT --quote-assets=USDT --intervals=5m --statuses=DISCOVERED --limit=50000 --claim-size=500"
+.\gradlew.bat :weasel-batch:bootRun --args="--job=ingest-pending --market-types=SPOT --quote-assets=USDT --intervals=5m --statuses=DISCOVERED --limit=50000 --claim-size=1"
 ```
 
 멀티 프로세스로 돌릴 때는 같은 명령어를 여러 터미널에서 실행한다.
 
-`claim-size=500`은 한 번에 최대 500개 `market_data_file` row를 선점한다는 뜻이다.
+`claim-size=1`은 파일 하나를 선점해 완료한 뒤 다음 파일을 가져온다는 뜻이다. 현재 기본 10분 lease에서는
+동기 worker가 처리 전 대기 row를 만들지 않는 이 값이 안전하다. 여러 프로세스는 `FOR UPDATE SKIP LOCKED`로
+각자 다른 파일을 하나씩 반복 선점한다.
 
 `limit=50000`은 해당 프로세스가 이번 실행에서 처리할 최대 ZIP 파일 수다.
 
 ### FAILED 재시도
 ```powershell
-.\gradlew.bat :weasel-batch:bootRun --args="--job=ingest-pending --market-types=SPOT --quote-assets=USDT --intervals=1h --statuses=FAILED --limit=50000 --claim-size=500"
+.\gradlew.bat :weasel-batch:bootRun --args="--job=ingest-pending --market-types=SPOT --quote-assets=USDT --intervals=1h --statuses=FAILED --limit=50000 --claim-size=1"
 ```
 
 ### IMPORTING lease 만료 복구
-worker가 비정상 종료해 `IMPORTING`으로 남은 row는 `lease_until`이 지난 뒤 다음 `ingest-pending` 실행에서 자동 재선점한다. 활성 worker와의 중복 처리를 막기 위해 `--statuses=IMPORTING` 직접 선택은 허용하지 않는다. 기본 lease는 60분이며, 누적 최대 시도 횟수를 소진한 row는 `FAILED`로 유지한다.
+worker가 비정상 종료해 `IMPORTING`으로 남은 row는 `lease_until`이 지난 뒤 다음 `ingest-pending` 실행에서 자동 재선점한다. 활성 worker와의 중복 처리를 막기 위해 `--statuses=IMPORTING` 직접 선택은 허용하지 않는다. 기본 lease는 10분이며, 누적 최대 시도 횟수를 소진한 row는 `FAILED`로 유지한다.
 
 ### 5m에서 15m, 30m 생성
 ```powershell
@@ -322,6 +324,9 @@ monthly ZIP 기반 수집만 끝난 상태에서는 최신 며칠/몇 시간 데
 백엔드는 현재 시각 기준이 아니라 DB에 저장된 가장 최신 candle 기준으로 N개를 반환한다.
 
 ## 현재 검증된 내용
+- `gradlew test`로 API·batch·core 전체 테스트와 V35까지의 Flyway 적용 성공.
+- PostgreSQL `EXPLAIN ANALYZE`에서 현재 lifecycle과 날짜별 lifecycle event의 `ALL`/type 필터가
+  전용 인덱스를 사용하는 것을 확인.
 - `assemble -x test` 성공.
 - `ensure-candle-partitions --start-month=2020-01 --end-month=2020-02` 실행 성공.
 - `aggregate-candles` 테스트:
@@ -341,15 +346,16 @@ SPOT BTCUSDT 2020-01
 
 1. 백엔드 candles API에 latest-limit 조회 추가
 2. smoke 완료 후 남은 실패 주입·단계 재개·중복 실행 방어 E2E 검증
-3. 일별 run·심볼·누락 파일을 조회하고 `STALE`을 재개하는 어드민 기능
+3. 구현된 일별 어드민 조회 화면에 배치 실행과 `STALE`·`RETRY_EXHAUSTED` 수동 재개 기능 추가
 4. 서버 준비 후 systemd timer, 단일 실행 보장, 로그·알림 구성
-5. 심볼 분리 전 날짜 run의 legacy pipeline 컬럼·도메인 메서드 제거 여부를 향후 전진 migration으로 별도 검토
+5. 현재 심볼 run 경로에서 쓰지 않는 날짜 run의 legacy 단계별 집계 시각·도메인 메서드를 별도 전진 migration으로 정리할지 검토
 6. `COIN_M_FUTURES symbols=ALL` 지원
 7. 배포 DB 용량/비용 전략 재검토 후 로컬 과거 캔들 이전 재개
 
 ## 작업 시 주의
 - 마이그레이션 스크립트는 사용자가 명시하지 않는 한 건드리지 않는다.
-- 일별 자동화 migration은 V17~V19로 통합됐고 기존 로컬 DB의 구형 V20~V26 이력도 백업 후 제거했다. 새 V20은 중복 캔들 lookup 인덱스를 제거하므로 다음 버전은 V21부터 사용한다.
+- 일별 자동화 migration은 V17~V19로 통합됐고 기존 로컬 DB의 구형 V20~V26 이력도 백업 후 제거했다.
+  이후 전진 migration은 V35까지 적용되어 있으므로 다음 신규 migration은 V36을 사용한다.
 - API supported interval 목록과 batch target interval 목록은 다르다.
 - batch target은 `5m,1h,1d`이고, API/schema는 더 많은 interval을 지원한다.
 - 기존 일반 handoff 문서는 건드리지 않는다.

@@ -134,11 +134,12 @@ Binance `exchangeInfo`의 SPOT/USD-M 전체 심볼 상태를 `market_symbol`에 
 대량 discovery 전에는 `--max-symbols=1` 같은 제한으로 exchangeInfo와 listing 경로를 먼저 검증할 수 있다.
 
 ### ingestPendingKlineJob
-`market_data_file.status = DISCOVERED`인 row를 `limit`만큼 조회해 파일 단위로 처리한다.
+설정한 `statuses`에 해당하고 재시도 조건을 만족하는 `market_data_file` row를 `limit`만큼 조회해 파일 단위로 처리한다.
 
 해당 기간의 데이터를 적재하기 전에는 `ensureCandlePartitionsJob`으로 필요한 월별 `kline_candle` 파티션을 먼저 준비한다. ingestion은 파일 import 중 파티션을 생성하지 않으므로, 멀티 프로세스 worker끼리 파티션 DDL에서 충돌하지 않는다.
 
-`statuses`를 지정하지 않으면 기본값은 `DISCOVERED`다. 즉 기존 실행 방식은 그대로 일반 pending 파일만 처리한다.
+`statuses`를 지정하지 않으면 기본값은 `DISCOVERED,FAILED`다. `FAILED` 중에서는 재시도 시각이 지났고
+최대 시도 횟수를 소진하지 않은 파일만 선점한다. 특정 상태만 처리하려면 `--statuses`를 명시한다.
 
 파일 하나의 처리 흐름:
 
@@ -146,8 +147,12 @@ Binance `exchangeInfo`의 SPOT/USD-M 전체 심볼 상태를 `market_symbol`에 
 1. ZIP 다운로드
 2. market_data_file DOWNLOADED 기록
 3. CSV 파싱
-4. JDBC batch upsert
-5. 성공 시 IMPORTED, 실패 시 FAILED 기록
+4. 같은 open time의 완전히 동일한 행은 하나로 축약하고 경고 이력 기록
+5. JDBC batch upsert
+6. 성공 시 IMPORTED, 실패 시 FAILED 기록
+
+중복 행의 값이 하나라도 다르면 데이터 충돌로 보고 파일을 실패 처리한다. 완전히 동일한 행만
+안전하게 축약하며, 원본 행 수와 축약 후 적재 행 수는 `market_data_file`에 각각 보존한다.
 ```
 
 예시:
@@ -172,12 +177,14 @@ Binance `exchangeInfo`의 SPOT/USD-M 전체 심볼 상태를 `market_symbol`에 
 
 `ingestPendingKlineJob`은 `FOR UPDATE SKIP LOCKED` 기반 claim을 사용한다. 같은 명령어를 여러 프로세스에서 동시에 실행해도 각 프로세스는 잠긴 row를 건너뛰고 다른 작업을 가져간다.
 
-`limit`은 해당 프로세스가 전체 실행 동안 처리할 최대 파일 수이고, `claim-size`는 한 번에 선점하는 파일 수다. `claim-size` 기본값은 `min(limit, 500)`이다. 멀티 프로세스로 돌릴 때 `limit`을 크게 주더라도 작은 claim 묶음으로 반복 선점하므로 worker들이 작업을 나눠 가져갈 수 있다.
+`limit`은 해당 프로세스가 전체 실행 동안 처리할 최대 파일 수이고, `claim-size`는 한 번에 선점하는 파일 수다.
+기본값과 현재 권장값은 `1`이다. 현재 worker는 선점한 묶음을 한 파일씩 동기 처리하므로 `claim-size`를 크게
+잡으면 뒤쪽 파일의 10분 lease가 처리 시작 전에 만료될 수 있다. 여러 프로세스는 파일 하나씩 반복 선점하며 작업을 나눈다.
 
 예시:
 
 ```text
-.\gradlew.bat :weasel-batch:bootRun --args="--job=ingest-pending --market-types=SPOT --quote-assets=USDT --intervals=TARGET --statuses=DISCOVERED --limit=5000 --claim-size=500"
+.\gradlew.bat :weasel-batch:bootRun --args="--job=ingest-pending --market-types=SPOT --quote-assets=USDT --intervals=TARGET --statuses=DISCOVERED --limit=5000 --claim-size=1"
 ```
 
 대량 수집에서는 먼저 `discover-monthly`로 작업 큐를 만든 뒤, 위 `ingest-pending` 명령을 여러 터미널이나 여러 서버 프로세스에서 동시에 실행한다.
@@ -306,7 +313,7 @@ wcwdfu.weasel.batch.binance.dto
   Job request/result record, discovery 결과 record
 
 wcwdfu.weasel.batch.binance.discovery
-  Binance monthly ZIP discovery 로직
+  Binance monthly ZIP discovery, 심볼 catalog 동기화와 UTC 대상일 lifecycle event 기록
 
 wcwdfu.weasel.batch.binance.ingestion
   ZIP import, pending queue 처리, CSV parsing, candle upsert, partition 준비
@@ -327,10 +334,11 @@ wcwdfu.weasel.batch.search.feature
 - `kline_candle`은 `open_time` 기준 월별 range partition table이다.
 - 필요한 월별 파티션은 ingestion worker 실행 전에 `ensureCandlePartitionsJob`으로 준비한다.
 - 파생 interval은 `aggregateKlineCandlesJob`으로 기본 interval에서 생성한다. 기본 데이터가 있으면 파생 interval을 다시 다른 파생 interval의 재료로 사용하지 않는다.
-- 다운로드한 ZIP은 DB에 저장하지 않는다. DB에는 source URL, storage path, checksum, status, row count만 저장한다.
+- 다운로드한 ZIP은 DB에 저장하지 않는다. DB에는 source URL, storage path, checksum, status, 원본·적재·축약 row count와 ingestion warning을 저장한다.
 
 ## 현재 구현 한계
-- `ingestPendingKlineJob`은 `statuses`로 처리할 파일 상태를 선택할 수 있다. 기본값은 `DISCOVERED`다.
+- `ingestPendingKlineJob`은 `statuses`로 처리할 파일 상태를 선택할 수 있다. 기본값은 `DISCOVERED,FAILED`이며,
+  재시도 가능한 `FAILED`만 자동 선점한다.
 - 실패 파일 재시도는 별도 Job이 아니라 `--statuses=FAILED` 방식으로 처리한다.
 - `symbols=ALL`은 `SPOT`, `USD_M_FUTURES`만 지원한다. `COIN_M_FUTURES`는 아직 없다.
 - `intervals=TARGET`은 지원하며 배치 수집 대상인 `5m,1h,1d`로 해석한다. Binance 전체 interval을 뜻하는 `intervals=ALL`은 사용하지 않는다.
@@ -340,5 +348,5 @@ wcwdfu.weasel.batch.search.feature
 
 ## 다음 개선
 1. `COIN_M_FUTURES symbols=ALL` 지원
-2. 일별 pipeline 상태 조회·복구 어드민 기능
+2. 일별 어드민의 배치 실행·수동 복구 기능
 3. 필요 시 ZIP 내부 CSV row 단위 chunk 처리로 import step 개선
