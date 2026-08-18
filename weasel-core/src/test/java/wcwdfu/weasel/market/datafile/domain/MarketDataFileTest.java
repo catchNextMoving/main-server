@@ -58,6 +58,18 @@ class MarketDataFileTest {
         assertThat(dataFile.getAttemptCount()).isEqualTo(2);
     }
 
+    @Test
+    void successfulImportShouldRetainDeduplicationWarning() {
+        MarketDataFile dataFile = dataFile();
+
+        dataFile.markImported(2, 1, 1, "Collapsed 1 exact duplicate Binance kline row.");
+
+        assertThat(dataFile.getRowCount()).isEqualTo(2);
+        assertThat(dataFile.getImportedRowCount()).isEqualTo(1);
+        assertThat(dataFile.getDeduplicatedRowCount()).isEqualTo(1);
+        assertThat(dataFile.getIngestionWarningMessage()).contains("exact duplicate");
+    }
+
     private MarketDataFile dataFile() {
         MarketSymbol symbol = new MarketSymbol(
             Exchange.BINANCE,

@@ -87,6 +87,12 @@ public class MarketDataFile {
     @Column(name = "error_message", columnDefinition = "text")
     private String errorMessage;
 
+    @Column(name = "deduplicated_row_count", nullable = false)
+    private int deduplicatedRowCount;
+
+    @Column(name = "ingestion_warning_message", columnDefinition = "text")
+    private String ingestionWarningMessage;
+
     @Column(name = "discovered_at", nullable = false)
     private Instant discoveredAt;
 
@@ -215,6 +221,14 @@ public class MarketDataFile {
         return errorMessage;
     }
 
+    public int getDeduplicatedRowCount() {
+        return deduplicatedRowCount;
+    }
+
+    public String getIngestionWarningMessage() {
+        return ingestionWarningMessage;
+    }
+
     public Instant getDiscoveredAt() {
         return discoveredAt;
     }
@@ -259,8 +273,31 @@ public class MarketDataFile {
     }
 
     public void markImported(int rowCount, int importedRowCount) {
+        markImported(rowCount, importedRowCount, 0, null);
+    }
+
+    public void markImported(
+        int rowCount,
+        int importedRowCount,
+        int deduplicatedRowCount,
+        String ingestionWarningMessage
+    ) {
+        if (rowCount < 0 || importedRowCount < 0 || deduplicatedRowCount < 0) {
+            throw new IllegalArgumentException("Import row counts must not be negative.");
+        }
+        if (importedRowCount + deduplicatedRowCount != rowCount) {
+            throw new IllegalArgumentException("Imported and deduplicated row counts must match the source row count.");
+        }
+        if ((deduplicatedRowCount == 0) != (ingestionWarningMessage == null)) {
+            throw new IllegalArgumentException("Ingestion warning must exist exactly when rows were deduplicated.");
+        }
+        if (ingestionWarningMessage != null && ingestionWarningMessage.isBlank()) {
+            throw new IllegalArgumentException("Ingestion warning must not be blank.");
+        }
         this.rowCount = rowCount;
         this.importedRowCount = importedRowCount;
+        this.deduplicatedRowCount = deduplicatedRowCount;
+        this.ingestionWarningMessage = ingestionWarningMessage;
         this.status = MarketDataFileStatus.IMPORTED;
         this.importedAt = Instant.now();
         this.leaseUntil = null;
