@@ -43,8 +43,6 @@ CLI alias:
 --job=ensure-candle-partitions
 --job=aggregate-candles
 --job=generate-chart-window-features
---job=sync-symbols
---job=check-daily-source
 --job=run-daily-pipeline
 ```
 

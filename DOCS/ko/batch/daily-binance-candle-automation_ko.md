@@ -224,11 +224,7 @@ USD-M은 `onboardDate`를 `provider_listed_at`으로 저장하고 일일 manifes
 
 과거 캔들과 `market_symbol` row는 삭제하지 않는다. 상태만 `HALT`, `BREAK`, `DELISTED` 등으로 갱신하고, 신규 daily 수집 대상에서 제외한다.
 
-`sync-symbols` Job은 전체 심볼 상태를 읽어 신규 심볼, Binance 원문 상태, 최초/마지막 관측 시각과 상태 변경 이력을 동기화한다.
-
-```powershell
-.\gradlew.bat :weasel-batch:bootRun --args="--job=sync-symbols --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT"
-```
+심볼 카탈로그 동기화는 `run-daily-pipeline`의 준비 단계에서만 수행한다. 별도 `sync-symbols` Job은 제공하지 않는다. 준비 단계는 전체 심볼 상태를 읽어 신규 심볼, Binance 원문 상태, 최초/마지막 관측 시각과 상태 변경 이력을 동기화한다.
 
 상태 처리 기준:
 
@@ -397,7 +393,8 @@ V29의 실행 target snapshot으로 책임을 옮긴 뒤 V32에서 제거한다.
 `UNSUPPORTED_COMPLETED` 이벤트를 저장한다. 이벤트는 발생시킨 `daily_run_id`와 UTC `target_day`를
 동시에 저장하며 `occurred_at`에서 대상일을 계산하지 않는다.
 
-`V32__harden_daily_batch_admin_model.sql`은 실행 heartbeat/lease와 enum 상태 제약을 추가하고,
+`V32__harden_daily_batch_admin_model.sql`은 실행의 마지막 활동 시각과 현재 실행 표시 만료 시각을 저장하는
+기존 DB 컬럼 `heartbeat_at`, `lease_until` 및 enum 상태 제약을 추가하고,
 날짜 run의 중복 실행 시간 컬럼을 제거해 실행 target snapshot을 단일 원천으로 만든다. 생명주기 이벤트는
 run id와 UTC 대상일을 복합 FK로 연결하며, 실제 event 필터 순서에 맞춘 인덱스로 교체한다.
 
@@ -418,10 +415,10 @@ run id와 UTC 대상일을 복합 FK로 연결하며, 실제 event 필터 순서
 
 `run-daily-pipeline` Job은 실행 전에 PostgreSQL session advisory lock을 획득하고 Job 전체가 끝날 때까지 전용 DB connection으로 유지한다. 캔들·feature·사용자 테이블 row를 잠그지 않고 daily coordinator 실행권만 직렬화한다. 두 번째 프로세스가 lock을 얻지 못하면 `ALREADY_RUNNING`을 로그에 남기고 외부 API, 심볼 동기화와 pipeline 작업 없이 종료 코드 `0`으로 끝난다. 프로세스가 비정상 종료돼도 DB session이 닫히면 advisory lock은 자동 해제된다. 명시적 unlock이 실패하면 잠긴 세션이 connection pool로 돌아가지 않도록 해당 connection을 폐기한다.
 
-심볼 카탈로그 동기화는 coordinator lock과 별도의 session advisory lock을 사용한다. `sync-symbols`,
-`check-daily-source`, `run-daily-pipeline` 준비 단계가 같은 lock을 공유하며, lock 소유 구간은 Binance
-`exchangeInfo` 조회부터 catalog·run·생명주기 이벤트 저장 완료까지다. 외부 조회 중 DB 트랜잭션은 열지
-않으며, lock을 얻지 못한 실행은 `ALREADY_RUNNING`으로 실패한다.
+심볼 카탈로그 동기화는 coordinator lock과 별도의 session advisory lock을 사용한다. 현재 이 기능을
+호출하는 곳은 `run-daily-pipeline` 준비 단계뿐이다. lock 소유 구간은 Binance `exchangeInfo` 조회부터
+catalog·run·생명주기 이벤트 저장 완료까지다. 외부 조회 중 DB 트랜잭션은 열지 않으며, lock을 얻지 못한
+실행은 `ALREADY_RUNNING`으로 실패한다.
 
 ## 온프레미스 서버 준비 후 작업
 

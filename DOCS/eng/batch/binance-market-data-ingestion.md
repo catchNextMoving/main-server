@@ -55,7 +55,7 @@ checkDailyKlineSourceJob
 runDailyMarketDataPipelineJob
 ```
 
-The existing CLI aliases are kept.
+The supported CLI aliases are:
 
 ```text
 --job=discover-monthly  -> discoverMonthlyKlineJob
@@ -65,37 +65,18 @@ The existing CLI aliases are kept.
 --job=ensure-candle-partitions -> ensureCandlePartitionsJob
 --job=aggregate-candles -> aggregateKlineCandlesJob
 --job=generate-chart-window-features -> generateChartWindowFeaturesJob
---job=sync-symbols -> syncBinanceSymbolCatalogJob
---job=check-daily-source -> checkDailyKlineSourceJob
 --job=run-daily-pipeline -> runDailyMarketDataPipelineJob
 ```
 
 Each run is recorded in Spring Batch metadata under the actual Job name. Important inputs such as `requestedJob`, `marketType`, `symbol(s)`, `interval(s)`, and `limit` are also stored as JobParameters.
 
 ## Job Responsibilities
-### syncBinanceSymbolCatalogJob
-This job synchronizes the Binance SPOT and USD-M `exchangeInfo` universe into `market_symbol`, including new symbols,
-provider status, first/last observation time, and status history. A symbol becomes `DELISTED` only after it is absent from
-successful responses on three distinct UTC dates. An empty provider response fails safely instead of marking the whole
-catalog absent.
-
-```text
-.\gradlew.bat :weasel-batch:bootRun --args="--job=sync-symbols --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT"
-```
-
-### checkDailyKlineSourceJob
-This job freezes the expected symbol manifest for one UTC date and checks the official daily ZIP and CHECKSUM objects for
-`5m,1h,1d`. HTTP check errors are recorded separately from confirmed absence and do not consume the source-delay count.
-After publication begins, the third missing check becomes `SOURCE_NOT_READY` and the sixth becomes terminal `STALE` for
-that symbol only.
-
-```text
-.\gradlew.bat :weasel-batch:bootRun --args="--job=check-daily-source --target-day=2026-08-13 --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --intervals=TARGET"
-```
-
 ### runDailyMarketDataPipelineJob
-This coordinator plans the previous UTC day and existing incomplete dates oldest first. Ready symbols independently run
-`ingestion -> derived-candle aggregation -> fixed-window feature generation` through one reusable fixed four-worker pool.
+This coordinator plans the previous UTC day and existing incomplete dates oldest first. When there is planned work, its
+preparation phase synchronizes the Binance `exchangeInfo` catalog and lifecycle events, freezes the expected-file
+manifest, and checks the official daily ZIP and CHECKSUM objects. `sync-symbols` and `check-daily-source` are not exposed
+as standalone Jobs. Ready symbols independently run `ingestion -> derived-candle aggregation -> fixed-window feature
+generation` through one reusable fixed four-worker pool.
 The Job uses a PostgreSQL advisory lock to prevent a second coordinator process. A failed stage resumes on the next
 external run and becomes terminal `RETRY_EXHAUSTED` at the per-run failure limit, which defaults to three.
 
