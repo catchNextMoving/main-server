@@ -2,8 +2,6 @@ package wcwdfu.weasel.batch.binance.discovery;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
@@ -12,13 +10,12 @@ import wcwdfu.weasel.batch.binance.dto.BinanceSymbolCatalogSyncRequest;
 import wcwdfu.weasel.batch.binance.infra.BinanceExchangeInfoClient;
 import wcwdfu.weasel.market.symbol.domain.MarketType;
 
-class BinanceSymbolCatalogSyncServiceTest {
+class BinanceSymbolCatalogObservationServiceTest {
 
     @Test
-    void emptyExchangeInfoScopeShouldFailBeforeMarkingEveryExistingSymbolMissing() {
+    void emptyExchangeInfoScopeShouldFailBeforePersistingAnEmptyObservation() {
         BinanceExchangeInfoClient client = mock(BinanceExchangeInfoClient.class);
-        BinanceSymbolCatalogWriter writer = mock(BinanceSymbolCatalogWriter.class);
-        BinanceSymbolCatalogSyncService service = new BinanceSymbolCatalogSyncService(client, writer);
+        BinanceSymbolCatalogObservationService service = new BinanceSymbolCatalogObservationService(client);
         BinanceSymbolCatalogSyncRequest request = new BinanceSymbolCatalogSyncRequest(
             List.of(MarketType.SPOT),
             List.of("USDT"),
@@ -26,16 +23,8 @@ class BinanceSymbolCatalogSyncServiceTest {
         );
         when(client.listSymbols(MarketType.SPOT, List.of("USDT"))).thenReturn(List.of());
 
-        assertThatThrownBy(() -> service.synchronize(request))
+        assertThatThrownBy(() -> service.observe(request))
             .isInstanceOf(IllegalStateException.class)
             .hasMessageContaining("returned no symbols");
-
-        verify(writer, never()).synchronize(
-            org.mockito.ArgumentMatchers.any(),
-            org.mockito.ArgumentMatchers.any(),
-            org.mockito.ArgumentMatchers.any(),
-            org.mockito.ArgumentMatchers.any(),
-            org.mockito.ArgumentMatchers.anyInt()
-        );
     }
 }
