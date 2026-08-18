@@ -14,16 +14,11 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.DataFile;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.DailyRunDetail;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.DailyRunPage;
-import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.DailyRunSummary;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.DailySymbolRunDetail;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.DailySymbolRunPage;
-import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.DailySymbolRunSummary;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.ExpectedFile;
-import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.StageTimeline;
-import wcwdfu.weasel.market.collection.domain.DailyMarketDataExpectedFile;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataRun;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataRunStatus;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataSymbolRun;
@@ -31,8 +26,6 @@ import wcwdfu.weasel.market.collection.infra.DailyMarketDataBatchExecutionTarget
 import wcwdfu.weasel.market.collection.infra.DailyMarketDataExpectedFileRepository;
 import wcwdfu.weasel.market.collection.infra.DailyMarketDataRunRepository;
 import wcwdfu.weasel.market.collection.infra.DailyMarketDataSymbolRunRepository;
-import wcwdfu.weasel.market.datafile.domain.MarketDataFile;
-import wcwdfu.weasel.market.symbol.domain.MarketSymbol;
 
 @Service
 public class AdminBatchQueryService {
@@ -41,17 +34,20 @@ public class AdminBatchQueryService {
     private final DailyMarketDataSymbolRunRepository symbolRunRepository;
     private final DailyMarketDataExpectedFileRepository expectedFileRepository;
     private final DailyMarketDataBatchExecutionTargetRepository executionTargetRepository;
+    private final AdminDailyRunResponseAssembler responseAssembler;
 
     public AdminBatchQueryService(
         DailyMarketDataRunRepository runRepository,
         DailyMarketDataSymbolRunRepository symbolRunRepository,
         DailyMarketDataExpectedFileRepository expectedFileRepository,
-        DailyMarketDataBatchExecutionTargetRepository executionTargetRepository
+        DailyMarketDataBatchExecutionTargetRepository executionTargetRepository,
+        AdminDailyRunResponseAssembler responseAssembler
     ) {
         this.runRepository = runRepository;
         this.symbolRunRepository = symbolRunRepository;
         this.expectedFileRepository = expectedFileRepository;
         this.executionTargetRepository = executionTargetRepository;
+        this.responseAssembler = responseAssembler;
     }
 
     @Transactional(readOnly = true)
@@ -77,7 +73,7 @@ public class AdminBatchQueryService {
         Map<Long, Long> targetDurations = latestTargetDurations(result.getContent());
         return new DailyRunPage(
             result.getContent().stream()
-                .map(run -> runSummary(run, targetDurations.get(run.getId())))
+                .map(run -> responseAssembler.runSummary(run, targetDurations.get(run.getId())))
                 .toList(),
             pagination(result, page, size)
         );
@@ -93,7 +89,7 @@ public class AdminBatchQueryService {
             counts.put(count.getStatus().name(), count.getCount());
         }
         Long targetDurationMs = latestTargetDurations(List.of(run)).get(run.getId());
-        return new DailyRunDetail(runSummary(run, targetDurationMs), Map.copyOf(counts));
+        return new DailyRunDetail(responseAssembler.runSummary(run, targetDurationMs), Map.copyOf(counts));
     }
 
     @Transactional(readOnly = true)
@@ -117,7 +113,7 @@ public class AdminBatchQueryService {
         );
         return new DailySymbolRunPage(
             runId,
-            result.getContent().stream().map(this::symbolRunSummary).toList(),
+            result.getContent().stream().map(responseAssembler::symbolRunSummary).toList(),
             pagination(result, page, size)
         );
     }
@@ -131,136 +127,12 @@ public class AdminBatchQueryService {
         List<ExpectedFile> expectedFiles = expectedFileRepository
             .findAllBySymbolRunIdOrderByIdAsc(symbolRunId)
             .stream()
-            .map(this::expectedFile)
+            .map(responseAssembler::expectedFile)
             .toList();
         return new DailySymbolRunDetail(
-            symbolRunSummary(symbolRun),
-            new StageTimeline(
-                symbolRun.getIngestionStartedAt(),
-                symbolRun.getIngestionCompletedAt(),
-                symbolRun.getAggregationStartedAt(),
-                symbolRun.getAggregationCompletedAt(),
-                symbolRun.getFeatureStartedAt(),
-                symbolRun.getFeatureCompletedAt()
-            ),
+            responseAssembler.symbolRunSummary(symbolRun),
+            responseAssembler.stageTimeline(symbolRun),
             expectedFiles
-        );
-    }
-
-    private DailyRunSummary runSummary(DailyMarketDataRun run, Long targetDurationMs) {
-        return new DailyRunSummary(
-            run.getId(),
-            run.getTargetDay(),
-            run.getScopeKey(),
-            run.getStatus().name(),
-            targetDurationMs,
-            run.getSourceCheckAttemptCount(),
-            run.getSourceDelayWarningAttempts(),
-            run.getSourceStaleAttempts(),
-            run.getPipelineFailureLimit(),
-            run.getExpectedFileCount(),
-            run.getReadyFileCount(),
-            run.getMissingFileCount(),
-            run.getCheckErrorFileCount(),
-            run.getImportedFileCount(),
-            run.getFailedFileCount(),
-            run.getSourceCandleRowCount(),
-            run.getPipelineAttemptCount(),
-            run.getAggregatedRowCount(),
-            run.getGeneratedFeatureCount(),
-            run.getAffectedFeatureCount(),
-            run.getSkippedFeatureCount(),
-            run.getFeatureRowCount(),
-            run.getTotalProcessedRowCount(),
-            run.getFailureStage(),
-            run.getErrorMessage(),
-            run.getFirstSourceCheckedAt(),
-            run.getLastSourceCheckedAt(),
-            run.getNextSourceCheckAt(),
-            run.getSourceReadyAt(),
-            run.getIngestionStartedAt(),
-            run.getIngestionCompletedAt(),
-            run.getAggregationStartedAt(),
-            run.getAggregationCompletedAt(),
-            run.getFeatureStartedAt(),
-            run.getFeatureCompletedAt(),
-            run.getCompletedAt(),
-            run.getFailedAt(),
-            run.getPipelineLeaseUntil(),
-            run.getCreatedAt(),
-            run.getUpdatedAt()
-        );
-    }
-
-    private DailySymbolRunSummary symbolRunSummary(DailyMarketDataSymbolRun symbolRun) {
-        MarketSymbol symbol = symbolRun.getMarketSymbol();
-        return new DailySymbolRunSummary(
-            symbolRun.getId(),
-            symbolRun.getDailyRun().getId(),
-            symbol.getExchangeCode(),
-            symbol.getMarketTypeCode(),
-            symbol.getSymbol(),
-            symbol.getDisplayName(),
-            symbolRun.getStatus().name(),
-            symbolRun.getSourceCheckAttemptCount(),
-            symbolRun.getExpectedFileCount(),
-            symbolRun.getReadyFileCount(),
-            symbolRun.getMissingFileCount(),
-            symbolRun.getCheckErrorFileCount(),
-            symbolRun.getPipelineAttemptCount(),
-            symbolRun.getConsecutivePipelineFailureCount(),
-            symbolRun.getPipelineFailureLimit(),
-            symbolRun.getImportedFileCount(),
-            symbolRun.getFailedFileCount(),
-            symbolRun.getSourceCandleRowCount(),
-            symbolRun.getAggregatedRowCount(),
-            symbolRun.getGeneratedFeatureCount(),
-            symbolRun.getAffectedFeatureCount(),
-            symbolRun.getSkippedFeatureCount(),
-            symbolRun.getFeatureRowCount(),
-            symbolRun.getTotalProcessedRowCount(),
-            symbolRun.getFailureStage(),
-            symbolRun.getErrorMessage(),
-            symbolRun.getLastSourceCheckedAt(),
-            symbolRun.getNextSourceCheckAt(),
-            symbolRun.getSourceReadyAt(),
-            symbolRun.getPipelineLeaseUntil(),
-            symbolRun.getCompletedAt(),
-            symbolRun.getFailedAt(),
-            symbolRun.getRetryExhaustedAt(),
-            symbolRun.getUpdatedAt()
-        );
-    }
-
-    private ExpectedFile expectedFile(DailyMarketDataExpectedFile expectedFile) {
-        MarketDataFile file = expectedFile.getMarketDataFile();
-        return new ExpectedFile(
-            expectedFile.getId(),
-            expectedFile.getInterval(),
-            expectedFile.getStatus().name(),
-            expectedFile.getCheckedAt(),
-            expectedFile.getCheckErrorMessage(),
-            expectedFile.getSourceUrl(),
-            expectedFile.getChecksumUrl(),
-            file == null ? null : new DataFile(
-                file.getId(),
-                file.getStatus().name(),
-                file.getAttemptCount(),
-                file.getRowCount(),
-                file.getImportedRowCount(),
-                file.getDeduplicatedRowCount(),
-                file.getIngestionWarningMessage(),
-                file.getErrorMessage(),
-                file.getStoragePath(),
-                file.getFileSizeBytes(),
-                file.getDiscoveredAt(),
-                file.getDownloadedAt(),
-                file.getClaimedAt(),
-                file.getLeaseUntil(),
-                file.getNextAttemptAt(),
-                file.getImportedAt(),
-                file.getUpdatedAt()
-            )
         );
     }
 

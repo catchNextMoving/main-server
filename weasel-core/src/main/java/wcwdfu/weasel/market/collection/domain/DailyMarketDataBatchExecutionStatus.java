@@ -1,5 +1,7 @@
 package wcwdfu.weasel.market.collection.domain;
 
+import java.util.List;
+
 public enum DailyMarketDataBatchExecutionStatus {
     UNKNOWN,
     STARTING,
@@ -8,5 +10,15 @@ public enum DailyMarketDataBatchExecutionStatus {
     STOPPED,
     FAILED,
     COMPLETED,
-    ABANDONED
+    ABANDONED;
+
+    private static final List<DailyMarketDataBatchExecutionStatus> ACTIVE = List.of(
+        STARTING,
+        STARTED,
+        STOPPING
+    );
+
+    public static List<DailyMarketDataBatchExecutionStatus> activeStatuses() {
+        return ACTIVE;
+    }
 }

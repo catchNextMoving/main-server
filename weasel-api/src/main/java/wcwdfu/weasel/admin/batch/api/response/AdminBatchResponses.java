@@ -78,7 +78,6 @@ public final class AdminBatchResponses {
         int importedFileCount,
         int failedFileCount,
         long sourceCandleRowCount,
-        int pipelineAttemptCount,
         int aggregatedRowCount,
         long generatedFeatureCount,
         long affectedFeatureCount,
@@ -91,15 +90,8 @@ public final class AdminBatchResponses {
         Instant lastSourceCheckedAt,
         Instant nextSourceCheckAt,
         Instant sourceReadyAt,
-        Instant ingestionStartedAt,
-        Instant ingestionCompletedAt,
-        Instant aggregationStartedAt,
-        Instant aggregationCompletedAt,
-        Instant featureStartedAt,
-        Instant featureCompletedAt,
         Instant completedAt,
         Instant failedAt,
-        Instant pipelineLeaseUntil,
         Instant createdAt,
         Instant updatedAt
     ) {

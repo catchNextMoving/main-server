@@ -14,8 +14,6 @@ import wcwdfu.weasel.market.collection.domain.DailyMarketDataBatchExecutionTarge
 public interface DailyMarketDataBatchExecutionTargetRepository
     extends JpaRepository<DailyMarketDataBatchExecutionTarget, Long> {
 
-    boolean existsByBatchExecutionIdAndTargetDay(Long batchExecutionId, LocalDate targetDay);
-
     List<DailyMarketDataBatchExecutionTarget> findAllByBatchExecutionIdOrderByTargetDayAsc(Long batchExecutionId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

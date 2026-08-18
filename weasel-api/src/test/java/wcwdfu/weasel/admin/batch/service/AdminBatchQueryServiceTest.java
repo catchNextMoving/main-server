@@ -63,7 +63,8 @@ class AdminBatchQueryServiceTest {
         runRepository,
         symbolRunRepository,
         expectedFileRepository,
-        batchExecutionTargetRepository
+        batchExecutionTargetRepository,
+        new AdminDailyRunResponseAssembler()
     );
     private final AdminBatchExecutionQueryService executionQueryService =
         new AdminBatchExecutionQueryService(

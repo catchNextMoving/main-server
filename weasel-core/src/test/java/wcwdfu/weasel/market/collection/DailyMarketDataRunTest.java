@@ -125,65 +125,6 @@ class DailyMarketDataRunTest {
     }
 
     @Test
-    void pipelineShouldAdvanceOnlyAfterEachStageCompletes() {
-        DailyMarketDataRun run = readyRun();
-        Instant startedAt = Instant.parse("2026-08-14T12:00:00Z");
-        String token = "pipeline-token";
-
-        assertThat(run.claimPipeline(token, startedAt, startedAt.plusSeconds(3600))).isTrue();
-        assertThat(run.getStatus()).isEqualTo(DailyMarketDataRunStatus.INGESTING);
-
-        run.recordIngestionProgress(token, 6, 0);
-        run.completeIngestion(token, 6, 0, startedAt.plusSeconds(10), startedAt.plusSeconds(3610));
-        assertThat(run.getStatus()).isEqualTo(DailyMarketDataRunStatus.AGGREGATING);
-
-        run.completeAggregation(token, 12, startedAt.plusSeconds(20), startedAt.plusSeconds(3620));
-        assertThat(run.getStatus()).isEqualTo(DailyMarketDataRunStatus.GENERATING_FEATURES);
-
-        run.completeFeatures(token, 30, 20, 10, startedAt.plusSeconds(30));
-        assertThat(run.getStatus()).isEqualTo(DailyMarketDataRunStatus.COMPLETED);
-        assertThat(run.getPipelineExecutionToken()).isNull();
-        assertThat(run.getImportedFileCount()).isEqualTo(6);
-        assertThat(run.getAggregatedRowCount()).isEqualTo(12);
-        assertThat(run.getGeneratedFeatureCount()).isEqualTo(30);
-    }
-
-    @Test
-    void failedPipelineShouldResumeFromFirstIncompleteStage() {
-        DailyMarketDataRun run = readyRun();
-        Instant firstStart = Instant.parse("2026-08-14T12:00:00Z");
-        run.claimPipeline("first-token", firstStart, firstStart.plusSeconds(3600));
-        run.completeIngestion("first-token", 6, 0, firstStart.plusSeconds(10), firstStart.plusSeconds(3610));
-        run.failPipeline("first-token", "aggregation failed", firstStart.plusSeconds(20));
-
-        boolean claimed = run.claimPipeline(
-            "second-token",
-            firstStart.plusSeconds(30),
-            firstStart.plusSeconds(3630)
-        );
-
-        assertThat(claimed).isTrue();
-        assertThat(run.getStatus()).isEqualTo(DailyMarketDataRunStatus.AGGREGATING);
-        assertThat(run.getPipelineAttemptCount()).isEqualTo(2);
-        assertThat(run.getFailureStage()).isNull();
-    }
-
-    @Test
-    void activePipelineLeaseShouldRejectConcurrentExecution() {
-        DailyMarketDataRun run = readyRun();
-        Instant firstStart = Instant.parse("2026-08-14T12:00:00Z");
-        run.claimPipeline("first-token", firstStart, firstStart.plusSeconds(3600));
-
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> run.claimPipeline(
-            "second-token",
-            firstStart.plusSeconds(60),
-            firstStart.plusSeconds(3660)
-        ))
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("active lease");
-    }
-
-    @Test
     void parentRunSummarizesCompletedAndStaleSymbolsWithoutDiscardingCompletedCounts() {
         DailyMarketDataRun run = run(6, 6);
         Instant checkedAt = Instant.parse("2026-08-14T12:00:00Z");
@@ -243,12 +184,6 @@ class DailyMarketDataRunTest {
         assertThat(run.getStatus()).isEqualTo(DailyMarketDataRunStatus.STALE);
         assertThat(run.getFailedAt()).isNull();
         assertThat(run.getFailureStage()).isNull();
-    }
-
-    private DailyMarketDataRun readyRun() {
-        DailyMarketDataRun run = run(12, 6);
-        run.recordSourceCheck(6, true, Instant.parse("2026-08-14T11:00:00Z"), Duration.ofHours(1));
-        return run;
     }
 
     private DailyMarketDataRun run(int warningAttempts, int expectedFiles) {

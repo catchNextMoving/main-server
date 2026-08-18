@@ -5,36 +5,19 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.EnumMap;
 import java.util.List;
-import java.util.Map;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
-import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Repository;
 
 @Repository
 public class AdminMarketSymbolLifecycleRepository {
 
-    private static final String ALL = "ALL";
-
     private static final String CLASSIFIED_LIFECYCLE_CTE = """
-        with latest_delisted as (
-            select distinct on (history.market_symbol_id)
-                history.market_symbol_id,
-                history.status,
-                history.provider_status,
-                history.observed_at
-            from market_symbol_status_history history
-            join market_symbol scoped_symbol on scoped_symbol.id = history.market_symbol_id
-            where scoped_symbol.asset_class = :assetClass
-              and scoped_symbol.exchange = :exchange
-              and history.status = 'DELISTED'
-            order by history.market_symbol_id, history.observed_at desc, history.id desc
-        ), classified_lifecycle as (
+        with classified_lifecycle as (
             select
                 symbol.id as symbol_id,
                 case
@@ -63,14 +46,24 @@ public class AdminMarketSymbolLifecycleRepository {
                     else symbol.last_seen_at
                 end as sort_at
             from market_symbol symbol
-            left join latest_delisted on latest_delisted.market_symbol_id = symbol.id
+            left join lateral (
+                select history.observed_at
+                from market_symbol_status_history history
+                where history.market_symbol_id = symbol.id
+                  and history.status = 'DELISTED'
+                order by history.observed_at desc, history.id desc
+                limit 1
+            ) latest_delisted on symbol.status = 'DELISTED'
             where symbol.asset_class = :assetClass
               and symbol.exchange = :exchange
-              and (:category = 'ALL'
-                   or (:category = 'ACTIVE' and symbol.status <> 'DELISTED' and symbol.missing_observation_count = 0)
-                   or (:category = 'UNSUPPORTED_CANDIDATE' and symbol.status <> 'DELISTED' and symbol.missing_observation_count > 0)
-                   or (:category = 'UNSUPPORTED_COMPLETED' and symbol.status = 'DELISTED'))
         )
+        """;
+
+    private static final String CATEGORY_FILTER = """
+        (:category = 'ALL'
+         or (:category = 'ACTIVE' and symbol.status <> 'DELISTED' and symbol.missing_observation_count = 0)
+         or (:category = 'UNSUPPORTED_CANDIDATE' and symbol.status <> 'DELISTED' and symbol.missing_observation_count > 0)
+         or (:category = 'UNSUPPORTED_COMPLETED' and symbol.status = 'DELISTED'))
         """;
 
     private static final String FIND_ITEMS_SQL = CLASSIFIED_LIFECYCLE_CTE + """
@@ -89,24 +82,32 @@ public class AdminMarketSymbolLifecycleRepository {
             last_seen_at,
             status_observed_at
         from classified_lifecycle
-        where lifecycle_category is not null
-          and (:category = 'ALL' or lifecycle_category = :category)
+        where (:category = 'ALL' or lifecycle_category = :category)
         order by category_order, sort_at desc nulls last, symbol_id desc
         limit :limit offset :offset
         """;
 
-    private static final String COUNT_ITEMS_SQL = CLASSIFIED_LIFECYCLE_CTE + """
+    private static final String COUNT_ITEMS_SQL = """
         select count(*)
-        from classified_lifecycle
-        where lifecycle_category is not null
-          and (:category = 'ALL' or lifecycle_category = :category)
-        """;
+        from market_symbol symbol
+        where symbol.asset_class = :assetClass
+          and symbol.exchange = :exchange
+          and """ + CATEGORY_FILTER;
 
-    private static final String COUNT_CATEGORIES_SQL = CLASSIFIED_LIFECYCLE_CTE + """
-        select lifecycle_category, count(*) as category_count
-        from classified_lifecycle
-        where lifecycle_category is not null
-        group by lifecycle_category
+    private static final String COUNT_CATEGORIES_SQL = """
+        select
+            count(*) filter (
+                where symbol.status <> 'DELISTED' and symbol.missing_observation_count = 0
+            ) as active_count,
+            count(*) filter (
+                where symbol.status <> 'DELISTED' and symbol.missing_observation_count > 0
+            ) as unsupported_candidate_count,
+            count(*) filter (
+                where symbol.status = 'DELISTED'
+            ) as unsupported_completed_count
+        from market_symbol symbol
+        where symbol.asset_class = :assetClass
+          and symbol.exchange = :exchange
         """;
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
@@ -136,23 +137,16 @@ public class AdminMarketSymbolLifecycleRepository {
         String assetClass,
         String exchange
     ) {
-        Map<LifecycleCategory, Long> counts = new EnumMap<>(LifecycleCategory.class);
-        for (LifecycleCategory category : LifecycleCategory.values()) {
-            counts.put(category, 0L);
-        }
-        jdbcTemplate.query(
+        LifecycleCounts counts = jdbcTemplate.queryForObject(
             COUNT_CATEGORIES_SQL,
             parameters(assetClass, exchange),
-            (RowCallbackHandler) resultSet -> counts.put(
-                LifecycleCategory.valueOf(resultSet.getString("lifecycle_category")),
-                resultSet.getLong("category_count")
+            (resultSet, rowNumber) -> new LifecycleCounts(
+                resultSet.getLong("active_count"),
+                resultSet.getLong("unsupported_candidate_count"),
+                resultSet.getLong("unsupported_completed_count")
             )
         );
-        return new LifecycleCounts(
-            counts.get(LifecycleCategory.ACTIVE),
-            counts.get(LifecycleCategory.UNSUPPORTED_CANDIDATE),
-            counts.get(LifecycleCategory.UNSUPPORTED_COMPLETED)
-        );
+        return counts == null ? new LifecycleCounts(0, 0, 0) : counts;
     }
 
     private MapSqlParameterSource parameters(
@@ -161,8 +155,7 @@ public class AdminMarketSymbolLifecycleRepository {
     ) {
         return new MapSqlParameterSource()
             .addValue("assetClass", assetClass)
-            .addValue("exchange", exchange)
-            .addValue("category", ALL);
+            .addValue("exchange", exchange);
     }
 
     private LifecycleItem lifecycleItem(ResultSet resultSet, int rowNumber) throws SQLException {
@@ -186,12 +179,6 @@ public class AdminMarketSymbolLifecycleRepository {
     private Instant instant(ResultSet resultSet, String column) throws SQLException {
         Timestamp timestamp = resultSet.getTimestamp(column);
         return timestamp == null ? null : timestamp.toInstant();
-    }
-
-    public enum LifecycleCategory {
-        ACTIVE,
-        UNSUPPORTED_CANDIDATE,
-        UNSUPPORTED_COMPLETED
     }
 
     public record LifecycleCounts(

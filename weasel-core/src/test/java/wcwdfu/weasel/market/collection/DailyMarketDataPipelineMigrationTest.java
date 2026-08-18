@@ -223,6 +223,21 @@ class DailyMarketDataPipelineMigrationTest {
             .contains("event_type, occurred_at desc, id desc");
     }
 
+    @Test
+    void legacyDateRunPipelineMigrationKeepsStageOwnershipOnSymbolRunsOnly() throws IOException {
+        String sql = migration("/db/migration/V36__remove_legacy_daily_run_pipeline_state.sql");
+
+        assertThat(sql)
+            .contains("alter table daily_market_data_run")
+            .contains("drop column pipeline_execution_token")
+            .contains("drop column pipeline_lease_until")
+            .contains("drop column pipeline_attempt_count")
+            .contains("drop column ingestion_started_at")
+            .contains("drop column aggregation_started_at")
+            .contains("drop column feature_started_at")
+            .doesNotContain("alter table daily_market_data_symbol_run");
+    }
+
     private String migration(String path) throws IOException {
         try (var input = getClass().getResourceAsStream(path)) {
             assertThat(input).isNotNull();

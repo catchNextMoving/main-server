@@ -27,12 +27,6 @@ import wcwdfu.weasel.market.collection.infra.DailyMarketDataBatchExecutionTarget
 public class AdminBatchExecutionQueryService {
 
     private static final ZoneId EXECUTION_ZONE = ZoneId.of("Asia/Seoul");
-    private static final List<DailyMarketDataBatchExecutionStatus> ACTIVE_STATUSES = List.of(
-        DailyMarketDataBatchExecutionStatus.STARTING,
-        DailyMarketDataBatchExecutionStatus.STARTED,
-        DailyMarketDataBatchExecutionStatus.STOPPING
-    );
-
     private final DailyMarketDataBatchExecutionRepository executionRepository;
     private final DailyMarketDataBatchExecutionTargetRepository targetRepository;
 
@@ -72,7 +66,10 @@ public class AdminBatchExecutionQueryService {
     @Transactional(readOnly = true)
     public CurrentBatchExecution currentExecution() {
         DailyMarketDataBatchExecution execution = executionRepository
-            .findFirstByStatusInAndLeaseUntilAfterOrderByStartedAtDescIdDesc(ACTIVE_STATUSES, Instant.now())
+            .findFirstByStatusInAndLeaseUntilAfterOrderByStartedAtDescIdDesc(
+                DailyMarketDataBatchExecutionStatus.activeStatuses(),
+                Instant.now()
+            )
             .orElse(null);
         if (execution == null) return new CurrentBatchExecution(null);
         return new CurrentBatchExecution(summary(

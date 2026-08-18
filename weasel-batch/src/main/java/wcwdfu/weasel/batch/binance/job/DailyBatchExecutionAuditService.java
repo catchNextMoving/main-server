@@ -27,12 +27,6 @@ import wcwdfu.weasel.market.collection.infra.DailyMarketDataRunRepository;
 public class DailyBatchExecutionAuditService {
 
     private static final Duration EXECUTION_LEASE = Duration.ofHours(2);
-    private static final List<DailyMarketDataBatchExecutionStatus> ACTIVE_STATUSES = List.of(
-        DailyMarketDataBatchExecutionStatus.STARTING,
-        DailyMarketDataBatchExecutionStatus.STARTED,
-        DailyMarketDataBatchExecutionStatus.STOPPING
-    );
-
     private final DailyMarketDataBatchExecutionRepository executionRepository;
     private final DailyMarketDataBatchExecutionTargetRepository targetRepository;
     private final DailyMarketDataRunRepository runRepository;
@@ -40,7 +34,8 @@ public class DailyBatchExecutionAuditService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void start(Long springBatchExecutionId, String scopeKey, Instant startedAt) {
         if (executionRepository.findBySpringBatchExecutionId(springBatchExecutionId).isPresent()) return;
-        for (DailyMarketDataBatchExecution active : executionRepository.findAllActiveForUpdate(ACTIVE_STATUSES)) {
+        for (DailyMarketDataBatchExecution active
+            : executionRepository.findAllActiveForUpdate(DailyMarketDataBatchExecutionStatus.activeStatuses())) {
             active.markOrphaned(startedAt);
         }
         DailyMarketDataBatchExecution execution = new DailyMarketDataBatchExecution(
@@ -73,7 +68,6 @@ public class DailyBatchExecutionAuditService {
             execution.getScopeKey()
         );
         for (LocalDate targetDay : targetDays) {
-            if (targetRepository.existsByBatchExecutionIdAndTargetDay(execution.getId(), targetDay)) continue;
             targetRepository.save(new DailyMarketDataBatchExecutionTarget(
                 execution,
                 targetDay,
