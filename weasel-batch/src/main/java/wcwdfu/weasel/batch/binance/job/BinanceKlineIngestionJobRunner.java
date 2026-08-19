@@ -20,6 +20,7 @@ import wcwdfu.weasel.batch.binance.pipeline.PostgresSessionAdvisoryLockManager;
 public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCodeGenerator {
 
     private static final Logger log = LoggerFactory.getLogger(BinanceKlineIngestionJobRunner.class);
+    static final int TEMPORARY_LOCK_CONTENTION_EXIT_CODE = 75;
 
     private final JobOperator jobOperator;
     private final Job discoverMonthlyKlineJob;
@@ -30,9 +31,11 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
     private final Job aggregateKlineCandlesJob;
     private final Job generateChartWindowFeaturesJob;
     private final Job runDailyMarketDataPipelineJob;
+    private final Job runManualDailyMarketDataPipelineJob;
     private final Environment environment;
     private final BinanceJobParameterFactory parameterFactory;
     private final PostgresSessionAdvisoryLockManager advisoryLockManager;
+    private final ManualDailyBatchRequestService manualRequestService;
     private int exitCode;
 
     public BinanceKlineIngestionJobRunner(
@@ -45,9 +48,11 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
         @Qualifier("aggregateKlineCandlesJob") Job aggregateKlineCandlesJob,
         @Qualifier("generateChartWindowFeaturesJob") Job generateChartWindowFeaturesJob,
         @Qualifier("runDailyMarketDataPipelineJob") Job runDailyMarketDataPipelineJob,
+        @Qualifier("runManualDailyMarketDataPipelineJob") Job runManualDailyMarketDataPipelineJob,
         Environment environment,
         BinanceJobParameterFactory parameterFactory,
-        PostgresSessionAdvisoryLockManager advisoryLockManager
+        PostgresSessionAdvisoryLockManager advisoryLockManager,
+        ManualDailyBatchRequestService manualRequestService
     ) {
         this.jobOperator = jobOperator;
         this.discoverMonthlyKlineJob = discoverMonthlyKlineJob;
@@ -58,9 +63,11 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
         this.aggregateKlineCandlesJob = aggregateKlineCandlesJob;
         this.generateChartWindowFeaturesJob = generateChartWindowFeaturesJob;
         this.runDailyMarketDataPipelineJob = runDailyMarketDataPipelineJob;
+        this.runManualDailyMarketDataPipelineJob = runManualDailyMarketDataPipelineJob;
         this.environment = environment;
         this.parameterFactory = parameterFactory;
         this.advisoryLockManager = advisoryLockManager;
+        this.manualRequestService = manualRequestService;
     }
 
     @Override
@@ -98,7 +105,12 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
         var lockHandle = advisoryLockManager.tryAcquire(BinanceBatchAdvisoryLocks.DAILY_COORDINATOR);
         if (lockHandle.isEmpty()) {
             log.warn("Daily Binance coordinator skipped: ALREADY_RUNNING");
-            exitCode = 0;
+            if (isManualDailyPipelineJob(requestedJob)) {
+                manualRequestService.markWaitingForLock(manualRequestId());
+                exitCode = TEMPORARY_LOCK_CONTENTION_EXIT_CODE;
+            } else {
+                exitCode = 0;
+            }
             return;
         }
         try (var ignored = lockHandle.orElseThrow()) {
@@ -113,7 +125,19 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
 
     private boolean isDailyPipelineJob(String requestedJob) {
         return "run-daily-pipeline".equals(requestedJob)
-            || BinanceKlineIngestionJobConfig.RUN_DAILY_PIPELINE_JOB_NAME.equals(requestedJob);
+            || BinanceKlineIngestionJobConfig.RUN_DAILY_PIPELINE_JOB_NAME.equals(requestedJob)
+            || isManualDailyPipelineJob(requestedJob);
+    }
+
+    private boolean isManualDailyPipelineJob(String requestedJob) {
+        return "run-manual-daily-pipeline".equals(requestedJob)
+            || BinanceKlineIngestionJobConfig.RUN_MANUAL_DAILY_PIPELINE_JOB_NAME.equals(requestedJob);
+    }
+
+    private Long manualRequestId() {
+        String value = BinanceJobProperties.get(environment, "manual-request-id");
+        if (value == null || value.isBlank()) throw new IllegalArgumentException("manual-request-id is required.");
+        return Long.valueOf(value);
     }
 
     private Job selectJob(String requestedJob) {
@@ -132,6 +156,8 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
                 generateChartWindowFeaturesJob;
             case "run-daily-pipeline", BinanceKlineIngestionJobConfig.RUN_DAILY_PIPELINE_JOB_NAME ->
                 runDailyMarketDataPipelineJob;
+            case "run-manual-daily-pipeline", BinanceKlineIngestionJobConfig.RUN_MANUAL_DAILY_PIPELINE_JOB_NAME ->
+                runManualDailyMarketDataPipelineJob;
             default -> throw new IllegalArgumentException("Unsupported Binance ingestion job: " + requestedJob);
         };
     }

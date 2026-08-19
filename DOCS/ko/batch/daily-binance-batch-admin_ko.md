@@ -13,6 +13,52 @@
 날짜 run은 `targetDay + scopeKey`의 장기 누적 상태이고, batch execution은
 `runDailyMarketDataPipelineJob` 한 번의 실제 실행이다. 둘은 같은 단위가 아니다.
 
+## 수동 일일 실행
+
+- `POST /manual-requests`
+- `GET /manual-requests?page=1&size=20`
+- `GET /manual-requests/{requestId}`
+
+수동 실행은 선택한 UTC 하루만 처리하며 자동 coordinator의 backlog 탐색을 하지 않는다. 현재 기간 유형은
+`DAILY`만 API에서 허용하고, 요청 저장 모델은 후속 `MONTHLY` 확장을 위한 `periodType`을 가진다.
+
+```json
+{
+  "targetDay": "2026-07-29",
+  "marketTypes": ["SPOT", "USD_M_FUTURES"],
+  "sourceIntervals": ["5m", "1h", "1d"],
+  "symbols": ["BTCUSDT", "ETHUSDT"],
+  "reason": "운영 데이터 복구"
+}
+```
+
+- `marketTypes`가 없거나 빈 배열이면 `SPOT`, `USD_M_FUTURES` 전체를 확정값으로 저장한다.
+- `sourceIntervals`가 없거나 빈 배열이면 `5m`, `1h`, `1d` 전체를 확정값으로 저장한다.
+- `symbols`는 하나 이상 필요하며 대문자로 정규화한다.
+- quote asset은 현재 `USDT`로 고정한다.
+- `5m` 선택은 `5m,15m,30m`, `1h` 선택은 `1h,2h,4h,6h,8h,12h`,
+  `1d` 선택은 `1d,3d,1w` 캔들 생성을 의미한다.
+- fixed-window feature는 선택된 묶음 중 현재 feature 정책이 지원하는 interval만 생성한다.
+- 명시한 심볼은 현재 `TRADING` 상태 여부로 제거하지 않는다. 해당 시장·심볼·날짜의 Binance Data Vision
+  ZIP/CHECKSUM 존재 여부가 실제 처리 가능 여부를 결정한다.
+
+POST는 `202 Accepted`와 저장된 요청을 반환한다. 요청 상태는 `QUEUED`, `LAUNCH_REQUESTED`,
+`LAUNCH_FAILED`, `WAITING_FOR_LOCK`, `RUNNING`, `COMPLETED`, `FAILED`다. 응답의 `sourceIntervals`는
+수집 기준봉, `generatedIntervals`는 생성될 전체 캔들 묶음이다.
+대상 run이 `WAITING_SOURCE`, `STALE`, `FAILED`, `RETRY_EXHAUSTED`로 끝나면 수동 요청도 `FAILED`로
+종료하며, execution target과 연결된 run 상세에서 심볼별 원인을 확인한다. 개별 심볼 실패는 다른 심볼의
+처리를 중단시키지 않는다.
+
+운영에서는 API가 숫자 request id만 고정 systemd template unit에 전달한다. 시장·심볼·날짜 같은 사용자 입력은
+명령행이나 unit 이름에 넣지 않고 배치 프로세스가 DB 요청을 다시 읽는다. 실제 unit과 최소 sudo 권한 예시는
+`DOCS/ko/deploy/weasel-manual-batch@.service.example`,
+`DOCS/ko/deploy/weasel-manual-batch.sudoers.example`을 사용한다. systemd 연동이 비활성화된 로컬 환경에서는
+요청을 `QUEUED`로 저장하고 다음 명령으로 같은 one-shot Job을 직접 실행할 수 있다.
+
+```powershell
+.\gradlew.bat :weasel-batch:bootRun --args="--job=run-manual-daily-pipeline --manual-request-id=123"
+```
+
 ## 현재 실행
 
 `GET /executions/current`
@@ -45,6 +91,8 @@
   "items": [
     {
       "batchExecutionId": 1,
+      "triggerType": "AUTOMATIC",
+      "manualRequestId": null,
       "scopeKey": "BINANCE:ALL",
       "status": "STARTED",
       "currentStage": "PROCESSING_TARGET",
@@ -72,6 +120,7 @@
 ```
 
 - `batchExecutionId`는 Spring Batch `JobExecution` ID다.
+- `triggerType`은 `AUTOMATIC` 또는 `MANUAL`이다. 수동 실행이면 `manualRequestId`가 요청 이력을 가리킨다.
 - `execution.durationMs`는 Job 시작부터 종료까지의 전체 시간이다.
 - `targets[].durationMs`는 coordinator가 해당 UTC 대상일 파이프라인을 호출한 시점부터 반환 또는 실패까지의 시간이다.
 - `targets`는 실행 준비 단계에서 계획 대상일을 전용 테이블에 스냅샷으로 저장한다. 이후 run 목록으로 대상일을 역산하지 않는다.

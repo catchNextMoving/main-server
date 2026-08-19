@@ -101,6 +101,8 @@ public class AdminBatchExecutionQueryService {
     ) {
         return new BatchExecutionSummary(
             execution.getSpringBatchExecutionId(),
+            execution.getTriggerType().name(),
+            execution.getManualRequest() == null ? null : execution.getManualRequest().getId(),
             execution.getScopeKey(),
             execution.getStatus().name(),
             execution.getCurrentStage() == null ? null : execution.getCurrentStage().name(),

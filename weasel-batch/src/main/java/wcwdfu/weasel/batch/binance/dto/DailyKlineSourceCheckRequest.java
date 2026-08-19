@@ -20,8 +20,36 @@ public record DailyKlineSourceCheckRequest(
     int sourceStaleAttempts,
     int pipelineFailureLimit,
     Duration sourceCheckRetryInterval,
-    int sourceCheckWorkerCount
+    int sourceCheckWorkerCount,
+    DailySymbolSelectionMode symbolSelectionMode
 ) {
+
+    public DailyKlineSourceCheckRequest(
+        LocalDate targetDay,
+        List<MarketType> marketTypes,
+        List<String> symbols,
+        List<String> quoteAssets,
+        List<String> intervals,
+        int sourceDelayWarningAttempts,
+        int sourceStaleAttempts,
+        int pipelineFailureLimit,
+        Duration sourceCheckRetryInterval,
+        int sourceCheckWorkerCount
+    ) {
+        this(
+            targetDay,
+            marketTypes,
+            symbols,
+            quoteAssets,
+            intervals,
+            sourceDelayWarningAttempts,
+            sourceStaleAttempts,
+            pipelineFailureLimit,
+            sourceCheckRetryInterval,
+            sourceCheckWorkerCount,
+            DailySymbolSelectionMode.AUTOMATIC_ELIGIBLE
+        );
+    }
 
     public static DailyKlineSourceCheckRequest from(Environment environment) {
         return from(environment, Clock.systemUTC());
@@ -70,9 +98,39 @@ public record DailyKlineSourceCheckRequest(
             BinanceJobProperties.getInt(environment, "source-stale-attempts", 6),
             BinanceJobProperties.getInt(environment, "pipeline-failure-limit", 3),
             Duration.ofMinutes(BinanceJobProperties.getInt(environment, "source-check-retry-minutes", 240)),
-            BinanceJobProperties.getInt(environment, "source-check-worker-count", 12)
+            BinanceJobProperties.getInt(environment, "source-check-worker-count", 12),
+            DailySymbolSelectionMode.AUTOMATIC_ELIGIBLE
         );
         validate(request, LocalDate.now(clock.withZone(ZoneOffset.UTC)));
+        return request;
+    }
+
+    public static DailyKlineSourceCheckRequest manual(
+        LocalDate targetDay,
+        List<MarketType> marketTypes,
+        List<String> symbols,
+        List<String> quoteAssets,
+        List<String> intervals,
+        Environment environment,
+        Clock clock
+    ) {
+        DailyKlineSourceCheckRequest request = new DailyKlineSourceCheckRequest(
+            targetDay,
+            marketTypes,
+            symbols,
+            quoteAssets,
+            intervals,
+            BinanceJobProperties.getInt(environment, "source-delay-warning-attempts", 3),
+            BinanceJobProperties.getInt(environment, "source-stale-attempts", 6),
+            BinanceJobProperties.getInt(environment, "pipeline-failure-limit", 3),
+            Duration.ofMinutes(BinanceJobProperties.getInt(environment, "source-check-retry-minutes", 240)),
+            BinanceJobProperties.getInt(environment, "source-check-worker-count", 12),
+            DailySymbolSelectionMode.MANUAL_EXPLICIT
+        );
+        validate(request, LocalDate.now(clock.withZone(ZoneOffset.UTC)));
+        if (request.symbols().isEmpty()) {
+            throw new IllegalArgumentException("Manual daily source check requires at least one symbol.");
+        }
         return request;
     }
 
@@ -89,7 +147,11 @@ public record DailyKlineSourceCheckRequest(
         String intervalScope = intervals.stream().sorted(Comparator.naturalOrder())
             .reduce((left, right) -> left + "," + right)
             .orElseThrow();
-        return "BINANCE|" + marketScope + "|" + symbolScope + "|" + quoteScope + "|" + intervalScope;
+        String selectionScope = symbolSelectionMode == DailySymbolSelectionMode.MANUAL_EXPLICIT
+            ? "|MANUAL"
+            : "";
+        return "BINANCE|" + marketScope + "|" + symbolScope + "|" + quoteScope + "|" + intervalScope
+            + selectionScope;
     }
 
     public DailyKlineSourceCheckRequest withTargetDay(LocalDate targetDay) {
@@ -103,7 +165,8 @@ public record DailyKlineSourceCheckRequest(
             sourceStaleAttempts,
             pipelineFailureLimit,
             sourceCheckRetryInterval,
-            sourceCheckWorkerCount
+            sourceCheckWorkerCount,
+            symbolSelectionMode
         );
     }
 

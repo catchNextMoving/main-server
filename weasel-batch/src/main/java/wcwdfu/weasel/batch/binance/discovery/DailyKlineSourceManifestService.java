@@ -12,6 +12,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import wcwdfu.weasel.batch.binance.dto.BinanceKlineIngestionRequest;
 import wcwdfu.weasel.batch.binance.dto.DailyKlineSourceCheckRequest;
+import wcwdfu.weasel.batch.binance.dto.DailySymbolSelectionMode;
+import wcwdfu.weasel.batch.binance.ingestion.BinanceMarketSymbolResolver;
 import wcwdfu.weasel.batch.binance.infra.BinancePublicDataUrlBuilder;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataExpectedFile;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataRun;
@@ -32,6 +34,7 @@ public class DailyKlineSourceManifestService {
     private final DailyMarketDataExpectedFileRepository expectedFileRepository;
     private final DailyMarketDataSymbolRunRepository symbolRunRepository;
     private final MarketSymbolRepository symbolRepository;
+    private final BinanceMarketSymbolResolver symbolResolver;
     private final BinancePublicDataUrlBuilder urlBuilder;
 
     @Transactional
@@ -44,26 +47,9 @@ public class DailyKlineSourceManifestService {
         }
 
         Instant targetEnd = request.targetDay().plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC);
-        Map<MarketType, Instant> observationStartedAt = request.marketTypes().stream()
-            .collect(Collectors.toMap(
-                Function.identity(),
-                marketType -> symbolRepository.findBinanceCatalogObservationStartedAt(marketType.name())
-                    .orElse(Instant.MAX)
-            ));
-        List<MarketSymbol> symbols = symbolRepository.findDailyCollectionCandidates(
-            request.marketTypes().stream().map(Enum::name).toList(),
-            request.symbols().isEmpty() ? List.of("__ALL__") : request.symbols(),
-            request.symbols().isEmpty(),
-            request.quoteAssets(),
-            request.targetDay().atStartOfDay().toInstant(ZoneOffset.UTC),
-            targetEnd
-        ).stream()
-            .filter(symbol -> wasListedBefore(
-                symbol,
-                targetEnd,
-                observationStartedAt.get(symbol.getMarketType())
-            ))
-            .toList();
+        List<MarketSymbol> symbols = request.symbolSelectionMode() == DailySymbolSelectionMode.MANUAL_EXPLICIT
+            ? explicitSymbols(request)
+            : automaticSymbols(request, targetEnd);
         int expectedFileCount = symbols.size() * request.intervals().size();
         if (expectedFileCount == 0) {
             throw new IllegalStateException("No Binance symbols matched the daily source collection scope.");
@@ -101,6 +87,37 @@ public class DailyKlineSourceManifestService {
         }
         expectedFileRepository.saveAll(expectedFiles);
         return run;
+    }
+
+    private List<MarketSymbol> explicitSymbols(DailyKlineSourceCheckRequest request) {
+        return request.marketTypes().stream()
+            .flatMap(marketType -> request.symbols().stream()
+                .map(symbol -> symbolResolver.findOrCreate(marketType, symbol)))
+            .distinct()
+            .toList();
+    }
+
+    private List<MarketSymbol> automaticSymbols(DailyKlineSourceCheckRequest request, Instant targetEnd) {
+        Map<MarketType, Instant> observationStartedAt = request.marketTypes().stream()
+            .collect(Collectors.toMap(
+                Function.identity(),
+                marketType -> symbolRepository.findBinanceCatalogObservationStartedAt(marketType.name())
+                    .orElse(Instant.MAX)
+            ));
+        return symbolRepository.findDailyCollectionCandidates(
+            request.marketTypes().stream().map(Enum::name).toList(),
+            request.symbols().isEmpty() ? List.of("__ALL__") : request.symbols(),
+            request.symbols().isEmpty(),
+            request.quoteAssets(),
+            request.targetDay().atStartOfDay().toInstant(ZoneOffset.UTC),
+            targetEnd
+        ).stream()
+            .filter(symbol -> wasListedBefore(
+                symbol,
+                targetEnd,
+                observationStartedAt.get(symbol.getMarketType())
+            ))
+            .toList();
     }
 
     private boolean wasListedBefore(

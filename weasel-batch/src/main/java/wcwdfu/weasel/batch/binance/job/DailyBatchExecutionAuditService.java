@@ -12,6 +12,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataBatchExecution;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataBatchTriggerType;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataManualRequest;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataBatchExecutionTarget;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataBatchExecutionStatus;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataBatchExecutionTargetStatus;
@@ -33,6 +35,17 @@ public class DailyBatchExecutionAuditService {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void start(Long springBatchExecutionId, String scopeKey, Instant startedAt) {
+        start(springBatchExecutionId, scopeKey, DailyMarketDataBatchTriggerType.AUTOMATIC, null, startedAt);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void start(
+        Long springBatchExecutionId,
+        String scopeKey,
+        DailyMarketDataBatchTriggerType triggerType,
+        DailyMarketDataManualRequest manualRequest,
+        Instant startedAt
+    ) {
         if (executionRepository.findBySpringBatchExecutionId(springBatchExecutionId).isPresent()) return;
         for (DailyMarketDataBatchExecution active
             : executionRepository.findAllActiveForUpdate(DailyMarketDataBatchExecutionStatus.activeStatuses())) {
@@ -45,6 +58,8 @@ public class DailyBatchExecutionAuditService {
         DailyMarketDataBatchExecution execution = new DailyMarketDataBatchExecution(
             springBatchExecutionId,
             scopeKey,
+            triggerType,
+            manualRequest,
             startedAt
         );
         execution.refreshCurrentVisibility(startedAt, CURRENT_EXECUTION_VISIBILITY_TTL);

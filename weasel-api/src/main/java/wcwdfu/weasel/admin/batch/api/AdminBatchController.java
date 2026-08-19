@@ -6,6 +6,8 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -19,6 +21,9 @@ import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.SymbolLifecycl
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.SymbolLifecycleEventSummary;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.SymbolLifecyclePage;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.SymbolLifecycleSummary;
+import wcwdfu.weasel.admin.batch.api.request.AdminManualDailyBatchRequest;
+import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.ManualBatchRequestPage;
+import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.ManualBatchRequestSummary;
 import wcwdfu.weasel.admin.batch.service.AdminActorResolver;
 import wcwdfu.weasel.admin.batch.service.AdminBatchExecutionQueryService;
 import wcwdfu.weasel.admin.batch.service.AdminBatchQueryService;
@@ -26,6 +31,9 @@ import wcwdfu.weasel.admin.batch.service.AdminSymbolLifecycleCategory;
 import wcwdfu.weasel.admin.batch.service.AdminSymbolLifecycleEventType;
 import wcwdfu.weasel.admin.batch.service.AdminSymbolLifecycleQueryService;
 import wcwdfu.weasel.admin.batch.service.AdminSymbolRunStatusGroup;
+import wcwdfu.weasel.admin.batch.service.AdminManualDailyBatchService;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataRunStatus;
 
 @RestController
@@ -36,17 +44,20 @@ public class AdminBatchController {
     private final AdminBatchQueryService queryService;
     private final AdminBatchExecutionQueryService executionQueryService;
     private final AdminSymbolLifecycleQueryService lifecycleQueryService;
+    private final AdminManualDailyBatchService manualBatchService;
 
     public AdminBatchController(
         AdminActorResolver actorResolver,
         AdminBatchQueryService queryService,
         AdminBatchExecutionQueryService executionQueryService,
-        AdminSymbolLifecycleQueryService lifecycleQueryService
+        AdminSymbolLifecycleQueryService lifecycleQueryService,
+        AdminManualDailyBatchService manualBatchService
     ) {
         this.actorResolver = actorResolver;
         this.queryService = queryService;
         this.executionQueryService = executionQueryService;
         this.lifecycleQueryService = lifecycleQueryService;
+        this.manualBatchService = manualBatchService;
     }
 
     @GetMapping("/runs")
@@ -78,6 +89,34 @@ public class AdminBatchController {
     public CurrentBatchExecution currentExecution(@AuthenticationPrincipal OAuth2User principal) {
         actorResolver.requireAdmin(principal);
         return executionQueryService.currentExecution();
+    }
+
+    @PostMapping("/manual-requests")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public ManualBatchRequestSummary createManualRequest(
+        @AuthenticationPrincipal OAuth2User principal,
+        @RequestBody AdminManualDailyBatchRequest request
+    ) {
+        return manualBatchService.create(request, actorResolver.requireAdmin(principal));
+    }
+
+    @GetMapping("/manual-requests")
+    public ManualBatchRequestPage manualRequests(
+        @AuthenticationPrincipal OAuth2User principal,
+        @RequestParam(defaultValue = "1") int page,
+        @RequestParam(defaultValue = "20") int size
+    ) {
+        actorResolver.requireAdmin(principal);
+        return manualBatchService.list(page, size);
+    }
+
+    @GetMapping("/manual-requests/{requestId}")
+    public ManualBatchRequestSummary manualRequest(
+        @AuthenticationPrincipal OAuth2User principal,
+        @PathVariable Long requestId
+    ) {
+        actorResolver.requireAdmin(principal);
+        return manualBatchService.get(requestId);
     }
 
     @GetMapping("/runs/{runId}")

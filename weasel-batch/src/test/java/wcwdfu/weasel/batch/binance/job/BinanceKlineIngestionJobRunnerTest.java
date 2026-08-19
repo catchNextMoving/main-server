@@ -28,6 +28,7 @@ class BinanceKlineIngestionJobRunnerTest {
         mock(PostgresSessionAdvisoryLockManager.class);
     private final PostgresSessionAdvisoryLockManager.LockHandle lockHandle =
         mock(PostgresSessionAdvisoryLockManager.LockHandle.class);
+    private final ManualDailyBatchRequestService manualRequestService = mock(ManualDailyBatchRequestService.class);
 
     @Test
     void completedJobShouldReturnSuccessfulProcessExitCode() throws Exception {
@@ -97,6 +98,22 @@ class BinanceKlineIngestionJobRunnerTest {
         }
     }
 
+    @Test
+    void manualDailyJobShouldWaitForTheNextSystemdRestartWhenCoordinatorLockIsBusy() throws Exception {
+        MockEnvironment environment = new MockEnvironment()
+            .withProperty("job", "run-manual-daily-pipeline")
+            .withProperty("manual-request-id", "41");
+        when(parameterFactory.build("run-manual-daily-pipeline")).thenReturn(new JobParameters());
+        BinanceKlineIngestionJobRunner runner = runner(environment, false);
+
+        runner.run(mock(ApplicationArguments.class));
+
+        assertThat(runner.getExitCode())
+            .isEqualTo(BinanceKlineIngestionJobRunner.TEMPORARY_LOCK_CONTENTION_EXIT_CODE);
+        verify(manualRequestService).markWaitingForLock(41L);
+        verify(jobOperator, never()).start(job, new JobParameters());
+    }
+
     private BinanceKlineIngestionJobRunner runner(MockEnvironment environment) {
         return runner(environment, true);
     }
@@ -115,9 +132,11 @@ class BinanceKlineIngestionJobRunnerTest {
             job,
             job,
             job,
+            job,
             environment,
             parameterFactory,
-            advisoryLockManager
+            advisoryLockManager,
+            manualRequestService
         );
     }
 }

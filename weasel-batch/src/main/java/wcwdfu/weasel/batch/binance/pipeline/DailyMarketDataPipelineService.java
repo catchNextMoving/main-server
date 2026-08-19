@@ -2,6 +2,7 @@ package wcwdfu.weasel.batch.binance.pipeline;
 
 import java.time.YearMonth;
 import java.util.List;
+import java.util.ArrayList;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -189,17 +190,23 @@ public class DailyMarketDataPipelineService {
         DailySymbolPipelineTarget target,
         BinancePeriodFilter periodFilter
     ) {
-        return List.of(
-            aggregationRequest(request, target, "5m", List.of("15m", "30m"), periodFilter),
-            aggregationRequest(
+        List<KlineCandleAggregationRequest> requests = new ArrayList<>();
+        if (request.sourceCheckRequest().intervals().contains("5m")) {
+            requests.add(aggregationRequest(request, target, "5m", List.of("15m", "30m"), periodFilter));
+        }
+        if (request.sourceCheckRequest().intervals().contains("1h")) {
+            requests.add(aggregationRequest(
                 request,
                 target,
                 "1h",
                 List.of("2h", "4h", "6h", "8h", "12h"),
                 periodFilter
-            ),
-            aggregationRequest(request, target, "1d", List.of("3d", "1w"), periodFilter)
-        );
+            ));
+        }
+        if (request.sourceCheckRequest().intervals().contains("1d")) {
+            requests.add(aggregationRequest(request, target, "1d", List.of("3d", "1w"), periodFilter));
+        }
+        return List.copyOf(requests);
     }
 
     private KlineCandleAggregationRequest aggregationRequest(
