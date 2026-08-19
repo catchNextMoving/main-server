@@ -37,7 +37,7 @@ public record BinancePendingIngestionRequest(
             BinanceJobProperties.getOptionalIntervals(environment),
             BinancePeriodFilter.from(environment, null),
             BinanceJobProperties.getInt(environment, "max-ingestion-attempts", 3),
-            Duration.ofMinutes(BinanceJobProperties.getInt(environment, "ingestion-lease-minutes", 60)),
+            Duration.ofMinutes(BinanceJobProperties.getInt(environment, "ingestion-lease-minutes", 10)),
             Duration.ofMinutes(BinanceJobProperties.getInt(environment, "ingestion-retry-delay-minutes", 30))
         );
         if (request.limit() < 1) {

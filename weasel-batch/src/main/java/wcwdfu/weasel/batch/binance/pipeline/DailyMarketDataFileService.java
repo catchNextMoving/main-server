@@ -1,7 +1,9 @@
 package wcwdfu.weasel.batch.binance.pipeline;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,18 +18,12 @@ import wcwdfu.weasel.market.datafile.domain.MarketDataType;
 import wcwdfu.weasel.market.datafile.infra.MarketDataFileRepository;
 
 @Service
+@RequiredArgsConstructor
 public class DailyMarketDataFileService {
 
     private final DailyMarketDataExpectedFileRepository expectedFileRepository;
     private final MarketDataFileRepository dataFileRepository;
-
-    public DailyMarketDataFileService(
-        DailyMarketDataExpectedFileRepository expectedFileRepository,
-        MarketDataFileRepository dataFileRepository
-    ) {
-        this.expectedFileRepository = expectedFileRepository;
-        this.dataFileRepository = dataFileRepository;
-    }
+    private final Clock clock;
 
     @Transactional
     public DailyPipelineFiles registerExpectedFiles(Long symbolRunId) {
@@ -78,7 +74,7 @@ public class DailyMarketDataFileService {
     public MarketDataFile claimForIngestion(Long dataFileId, DailyMarketDataPipelineRequest request) {
         MarketDataFile dataFile = dataFileRepository.findByIdForUpdate(dataFileId)
             .orElseThrow(() -> new IllegalArgumentException("Market data file not found: " + dataFileId));
-        Instant now = Instant.now();
+        Instant now = Instant.now(clock);
 
         if (dataFile.getStatus() == MarketDataFileStatus.IMPORTED
             || dataFile.getStatus() == MarketDataFileStatus.SKIPPED) {
@@ -101,6 +97,20 @@ public class DailyMarketDataFileService {
         int failedCount = (int) files.stream()
             .filter(file -> file.getStatus() == MarketDataFileStatus.FAILED)
             .count();
-        return new DailyPipelineFileSummary(dataFileIds.size(), importedCount, failedCount);
+        long sourceCandleRowCount = files.stream()
+            .filter(file -> file.getStatus() == MarketDataFileStatus.IMPORTED)
+            .mapToLong(file -> {
+                if (file.getImportedRowCount() == null) {
+                    throw new IllegalStateException("Imported market data file has no imported row count: " + file.getId());
+                }
+                return file.getImportedRowCount();
+            })
+            .sum();
+        return new DailyPipelineFileSummary(
+            dataFileIds.size(),
+            importedCount,
+            failedCount,
+            sourceCandleRowCount
+        );
     }
 }

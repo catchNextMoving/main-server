@@ -53,6 +53,30 @@ class DailyMarketDataSymbolRunTest {
     }
 
     @Test
+    void sourceCheckErrorWaitsForNextPassWithoutConsumingMissingAttempt() {
+        DailyMarketDataSymbolRun symbolRun = symbolRun(dailyRun(), "BTCUSDT");
+        Instant checkedAt = Instant.parse("2026-08-14T00:00:00Z");
+
+        symbolRun.recordSourceCheck(
+            2,
+            0,
+            1,
+            4,
+            true,
+            3,
+            6,
+            checkedAt,
+            checkedAt.plus(Duration.ofHours(4))
+        );
+
+        assertThat(symbolRun.getStatus()).isEqualTo(DailyMarketDataRunStatus.WAITING_SOURCE);
+        assertThat(symbolRun.getSourceCheckAttemptCount()).isZero();
+        assertThat(symbolRun.getMissingFileCount()).isZero();
+        assertThat(symbolRun.getCheckErrorFileCount()).isEqualTo(1);
+        assertThat(symbolRun.getNextSourceCheckAt()).isEqualTo(checkedAt.plus(Duration.ofHours(4)));
+    }
+
+    @Test
     void featureCompletionShouldRejectNegativeResultCounts() {
         DailyMarketDataSymbolRun symbolRun = symbolRun(dailyRun(), "BTCUSDT");
         Instant checkedAt = Instant.parse("2026-08-14T00:00:00Z");
@@ -64,6 +88,7 @@ class DailyMarketDataSymbolRunTest {
             executionToken,
             3,
             0,
+            313,
             checkedAt.plusSeconds(1),
             checkedAt.plus(Duration.ofHours(6))
         );
@@ -145,12 +170,14 @@ class DailyMarketDataSymbolRunTest {
             "second-token",
             3,
             0,
+            313,
             startedAt.plusSeconds(3),
             startedAt.plus(Duration.ofHours(6))
         );
 
         assertThat(symbolRun.getConsecutivePipelineFailureCount()).isZero();
         assertThat(symbolRun.getFailureStage()).isNull();
+        assertThat(symbolRun.getSourceCandleRowCount()).isEqualTo(313);
 
         symbolRun.failPipeline("second-token", "aggregation failed", startedAt.plusSeconds(4));
 

@@ -3,7 +3,8 @@ package wcwdfu.weasel.batch.binance.pipeline;
 record DailyPipelineFileSummary(
     int expectedFileCount,
     int importedFileCount,
-    int failedFileCount
+    int failedFileCount,
+    long sourceCandleRowCount
 ) {
 
     boolean allImported() {

@@ -1,15 +1,19 @@
 package wcwdfu.weasel.batch.binance.discovery;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.function.Supplier;
+import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -23,6 +27,7 @@ import wcwdfu.weasel.market.collection.domain.DailyMarketDataRun;
 import wcwdfu.weasel.market.collection.infra.DailyMarketDataExpectedFileRepository;
 
 @Service
+@RequiredArgsConstructor
 public class DailyKlineSourceReadinessService {
 
     private static final Logger log = LoggerFactory.getLogger(DailyKlineSourceReadinessService.class);
@@ -31,22 +36,11 @@ public class DailyKlineSourceReadinessService {
     private final DailyMarketDataExpectedFileRepository expectedFileRepository;
     private final BinancePublicDataClient publicDataClient;
     private final DailyKlineSourceCheckWriter checkWriter;
-
-    public DailyKlineSourceReadinessService(
-        DailyKlineSourceManifestService manifestService,
-        DailyMarketDataExpectedFileRepository expectedFileRepository,
-        BinancePublicDataClient publicDataClient,
-        DailyKlineSourceCheckWriter checkWriter
-    ) {
-        this.manifestService = manifestService;
-        this.expectedFileRepository = expectedFileRepository;
-        this.publicDataClient = publicDataClient;
-        this.checkWriter = checkWriter;
-    }
+    private final Clock clock;
 
     public DailyKlineSourceCheckResult check(DailyKlineSourceCheckRequest request) {
         DailyMarketDataRun run = manifestService.getOrCreate(request);
-        Instant checkedAt = Instant.now();
+        Instant checkedAt = Instant.now(clock);
         if (!run.canCheckSource(checkedAt)) {
             return checkWriter.current(run.getId());
         }
@@ -59,9 +53,9 @@ public class DailyKlineSourceReadinessService {
                 || file.getStatus() == DailyMarketDataExpectedFileStatus.READY) {
                 continue;
             }
-            tasks.add(() -> new FileAvailabilityResult(
+            tasks.add(() -> checkFile(
                 file.getId(),
-                publicDataClient.checkDailyKlineFile(
+                () -> publicDataClient.checkDailyKlineFile(
                     file.getMarketSymbol().getMarketType(),
                     file.getMarketSymbol().getSymbol(),
                     file.getInterval(),
@@ -74,18 +68,19 @@ public class DailyKlineSourceReadinessService {
             return checkWriter.current(run.getId());
         }
 
-        Map<Long, BinanceKlineFileAvailability> availabilityByFileId = executeChecks(
+        FileCheckResults fileCheckResults = executeChecks(
             tasks,
             request.sourceCheckWorkerCount()
         );
         DailyKlineSourceCheckResult result = checkWriter.record(
             run.getId(),
-            availabilityByFileId,
+            fileCheckResults.availabilityByFileId(),
+            fileCheckResults.checkErrorsByFileId(),
             checkedAt,
             request.sourceCheckRetryInterval()
         );
         log.info(
-            "Checked Binance daily kline source readiness. targetDay={}, scopeKey={}, status={}, attempt={}, delayWarningThreshold={}, staleThreshold={}, expectedFileCount={}, readyFileCount={}, missingFileCount={}",
+            "Checked Binance daily kline source readiness. targetDay={}, scopeKey={}, status={}, attempt={}, delayWarningThreshold={}, staleThreshold={}, expectedFileCount={}, readyFileCount={}, missingFileCount={}, checkErrorFileCount={}",
             request.targetDay(),
             request.scopeKey(),
             result.status(),
@@ -94,23 +89,47 @@ public class DailyKlineSourceReadinessService {
             result.sourceStaleAttempts(),
             result.expectedFileCount(),
             result.readyFileCount(),
-            result.missingFileCount()
+            result.missingFileCount(),
+            result.checkErrorFileCount()
         );
         return result;
     }
 
-    private Map<Long, BinanceKlineFileAvailability> executeChecks(
+    private FileAvailabilityResult checkFile(
+        Long fileId,
+        Supplier<BinanceKlineFileAvailability> check
+    ) {
+        try {
+            BinanceKlineFileAvailability availability = Objects.requireNonNull(
+                check.get(),
+                "Binance source check returned null availability."
+            );
+            return new FileAvailabilityResult(fileId, availability, null);
+        } catch (RuntimeException e) {
+            String message = e.getMessage() == null || e.getMessage().isBlank()
+                ? e.getClass().getSimpleName()
+                : e.getClass().getSimpleName() + ": " + e.getMessage();
+            return new FileAvailabilityResult(fileId, null, message);
+        }
+    }
+
+    private FileCheckResults executeChecks(
         List<Callable<FileAvailabilityResult>> tasks,
         int workerCount
     ) {
         try (ExecutorService executor = Executors.newFixedThreadPool(workerCount)) {
             List<Future<FileAvailabilityResult>> futures = executor.invokeAll(tasks);
-            Map<Long, BinanceKlineFileAvailability> results = new HashMap<>();
+            Map<Long, BinanceKlineFileAvailability> availabilityByFileId = new HashMap<>();
+            Map<Long, String> checkErrorsByFileId = new HashMap<>();
             for (Future<FileAvailabilityResult> future : futures) {
                 FileAvailabilityResult result = future.get();
-                results.put(result.fileId(), result.availability());
+                if (result.availability() != null) {
+                    availabilityByFileId.put(result.fileId(), result.availability());
+                } else {
+                    checkErrorsByFileId.put(result.fileId(), result.checkErrorMessage());
+                }
             }
-            return results;
+            return new FileCheckResults(availabilityByFileId, checkErrorsByFileId);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Interrupted while checking Binance daily source readiness.", e);
@@ -121,7 +140,14 @@ public class DailyKlineSourceReadinessService {
 
     private record FileAvailabilityResult(
         Long fileId,
-        BinanceKlineFileAvailability availability
+        BinanceKlineFileAvailability availability,
+        String checkErrorMessage
+    ) {
+    }
+
+    private record FileCheckResults(
+        Map<Long, BinanceKlineFileAvailability> availabilityByFileId,
+        Map<Long, String> checkErrorsByFileId
     ) {
     }
 }

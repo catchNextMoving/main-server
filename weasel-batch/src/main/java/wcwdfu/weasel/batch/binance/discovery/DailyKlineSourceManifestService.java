@@ -1,11 +1,13 @@
 package wcwdfu.weasel.batch.binance.discovery;
 
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.List;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import wcwdfu.weasel.batch.binance.dto.BinanceKlineIngestionRequest;
@@ -19,9 +21,11 @@ import wcwdfu.weasel.market.collection.infra.DailyMarketDataRunRepository;
 import wcwdfu.weasel.market.collection.infra.DailyMarketDataSymbolRunRepository;
 import wcwdfu.weasel.market.datafile.domain.MarketDataPeriodType;
 import wcwdfu.weasel.market.symbol.domain.MarketSymbol;
+import wcwdfu.weasel.market.symbol.domain.MarketType;
 import wcwdfu.weasel.market.symbol.infra.MarketSymbolRepository;
 
 @Service
+@RequiredArgsConstructor
 public class DailyKlineSourceManifestService {
 
     private final DailyMarketDataRunRepository runRepository;
@@ -29,20 +33,6 @@ public class DailyKlineSourceManifestService {
     private final DailyMarketDataSymbolRunRepository symbolRunRepository;
     private final MarketSymbolRepository symbolRepository;
     private final BinancePublicDataUrlBuilder urlBuilder;
-
-    public DailyKlineSourceManifestService(
-        DailyMarketDataRunRepository runRepository,
-        DailyMarketDataExpectedFileRepository expectedFileRepository,
-        DailyMarketDataSymbolRunRepository symbolRunRepository,
-        MarketSymbolRepository symbolRepository,
-        BinancePublicDataUrlBuilder urlBuilder
-    ) {
-        this.runRepository = runRepository;
-        this.expectedFileRepository = expectedFileRepository;
-        this.symbolRunRepository = symbolRunRepository;
-        this.symbolRepository = symbolRepository;
-        this.urlBuilder = urlBuilder;
-    }
 
     @Transactional
     public DailyMarketDataRun getOrCreate(DailyKlineSourceCheckRequest request) {
@@ -53,14 +43,27 @@ public class DailyKlineSourceManifestService {
             return existing;
         }
 
+        Instant targetEnd = request.targetDay().plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC);
+        Map<MarketType, Instant> observationStartedAt = request.marketTypes().stream()
+            .collect(Collectors.toMap(
+                Function.identity(),
+                marketType -> symbolRepository.findBinanceCatalogObservationStartedAt(marketType.name())
+                    .orElse(Instant.MAX)
+            ));
         List<MarketSymbol> symbols = symbolRepository.findDailyCollectionCandidates(
             request.marketTypes().stream().map(Enum::name).toList(),
             request.symbols().isEmpty() ? List.of("__ALL__") : request.symbols(),
             request.symbols().isEmpty(),
             request.quoteAssets(),
             request.targetDay().atStartOfDay().toInstant(ZoneOffset.UTC),
-            request.targetDay().plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC)
-        );
+            targetEnd
+        ).stream()
+            .filter(symbol -> wasListedBefore(
+                symbol,
+                targetEnd,
+                observationStartedAt.get(symbol.getMarketType())
+            ))
+            .toList();
         int expectedFileCount = symbols.size() * request.intervals().size();
         if (expectedFileCount == 0) {
             throw new IllegalStateException("No Binance symbols matched the daily source collection scope.");
@@ -98,5 +101,19 @@ public class DailyKlineSourceManifestService {
         }
         expectedFileRepository.saveAll(expectedFiles);
         return run;
+    }
+
+    private boolean wasListedBefore(
+        MarketSymbol symbol,
+        Instant targetEnd,
+        Instant observationStartedAt
+    ) {
+        if (symbol.getProviderListedAt() != null) {
+            return symbol.getProviderListedAt().isBefore(targetEnd);
+        }
+        if (!targetEnd.isAfter(observationStartedAt)) {
+            return true;
+        }
+        return symbol.getFirstSeenAt().isBefore(targetEnd);
     }
 }

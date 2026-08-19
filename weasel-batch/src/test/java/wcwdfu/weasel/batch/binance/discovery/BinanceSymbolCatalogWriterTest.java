@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
 import wcwdfu.weasel.batch.binance.dto.BinanceSymbolCatalogSyncResult;
 import wcwdfu.weasel.batch.binance.dto.BinanceSymbolInfo;
 import wcwdfu.weasel.market.symbol.domain.Exchange;
@@ -19,6 +20,8 @@ import wcwdfu.weasel.market.symbol.domain.MarketSymbolStatusHistory;
 import wcwdfu.weasel.market.symbol.domain.MarketType;
 import wcwdfu.weasel.market.symbol.infra.MarketSymbolRepository;
 import wcwdfu.weasel.market.symbol.infra.MarketSymbolStatusHistoryRepository;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataSymbolLifecycleEventType;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataSymbolLifecycleReasonCode;
 
 class BinanceSymbolCatalogWriterTest {
 
@@ -53,6 +56,9 @@ class BinanceSymbolCatalogWriterTest {
         assertThat(result.statusChangedSymbolCount()).isEqualTo(2);
         assertThat(result.missingSymbolCount()).isEqualTo(1);
         assertThat(result.delistedByAbsenceCount()).isZero();
+        assertThat(result.lifecycleEvents())
+            .extracting(event -> event.eventType())
+            .containsExactly(DailyMarketDataSymbolLifecycleEventType.NEW);
         assertThat(btc.getStatus()).isEqualTo(MarketSymbolStatus.BREAK);
         assertThat(eth.getMissingObservationCount()).isEqualTo(1);
 
@@ -96,6 +102,37 @@ class BinanceSymbolCatalogWriterTest {
         assertThat(result.updatedSymbolCount()).isEqualTo(1);
         assertThat(existing.getQuoteAsset()).isEqualTo("USDT");
         assertThat(existing.getDisplayName()).isEqualTo("NEW/USDT");
+    }
+
+    @Test
+    void synchronizeEmitsUnsupportedCompletedEventWhenMissingThresholdIsReached() {
+        MarketSymbolRepository symbolRepository = mock(MarketSymbolRepository.class);
+        MarketSymbolStatusHistoryRepository historyRepository = mock(MarketSymbolStatusHistoryRepository.class);
+        BinanceSymbolCatalogWriter writer = new BinanceSymbolCatalogWriter(symbolRepository, historyRepository);
+        MarketSymbol btc = symbol("BTCUSDT");
+        MarketSymbol eth = symbol("ETHUSDT");
+        ReflectionTestUtils.setField(btc, "id", 1L);
+        ReflectionTestUtils.setField(eth, "id", 2L);
+        when(symbolRepository.findAllByExchangeAndMarketType(
+            Exchange.BINANCE.name(), MarketType.SPOT.name()
+        )).thenReturn(List.of(btc, eth));
+        when(symbolRepository.save(any(MarketSymbol.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        BinanceSymbolCatalogSyncResult result = writer.synchronize(
+            MarketType.SPOT,
+            List.of("USDT"),
+            List.of(info("BTCUSDT", MarketSymbolStatus.TRADING, "TRADING")),
+            Instant.parse("2026-08-17T00:30:00Z"),
+            1
+        );
+
+        assertThat(result.lifecycleEvents()).singleElement().satisfies(event -> {
+            assertThat(event.symbolId()).isEqualTo(2L);
+            assertThat(event.eventType())
+                .isEqualTo(DailyMarketDataSymbolLifecycleEventType.UNSUPPORTED_COMPLETED);
+            assertThat(event.reasonCode())
+                .isEqualTo(DailyMarketDataSymbolLifecycleReasonCode.MISSING_FROM_EXCHANGE_INFO_CONFIRMED);
+        });
     }
 
     private MarketSymbol symbol(String symbol) {

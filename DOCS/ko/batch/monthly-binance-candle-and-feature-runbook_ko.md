@@ -25,7 +25,7 @@ $NEXT_MONTH="2026-07"
 2. 월별 기본 캔들 파일 발견
 .\gradlew.bat :weasel-batch:bootRun --args="--job=discover-monthly --market-types=SPOT,USD_M_FUTURES --symbols=ALL --quote-assets=USDT --intervals=TARGET --target-month=2026-06"
 3. 기본 캔들 적재 (멀티프로세싱)
-.\gradlew.bat :weasel-batch:bootRun --args="--job=ingest-pending --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --intervals=TARGET --statuses=DISCOVERED --target-month=2026-06 --limit=50000 --claim-size=500"
+.\gradlew.bat :weasel-batch:bootRun --args="--job=ingest-pending --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --intervals=TARGET --statuses=DISCOVERED --target-month=2026-06 --limit=50000 --claim-size=1"
 4. 파생봉 생성
 4-1. 5m 파생봉 생성
 .\gradlew.bat :weasel-batch:bootRun --args="--job=aggregate-candles --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --source-interval=5m --target-intervals=15m,30m --target-month=2026-06"
@@ -105,7 +105,7 @@ IMPORTING은 직접 status로 선택하지 않는다. lease가 만료되면 다�
 ## 3. 기본 캔들 적재
 
 ```powershell
-.\gradlew.bat :weasel-batch:bootRun --args="--job=ingest-pending --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --intervals=TARGET --statuses=DISCOVERED --target-month=$TARGET_MONTH --limit=50000 --claim-size=500"
+.\gradlew.bat :weasel-batch:bootRun --args="--job=ingest-pending --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --intervals=TARGET --statuses=DISCOVERED --target-month=$TARGET_MONTH --limit=50000 --claim-size=1"
 ```
 
 역할:
@@ -129,14 +129,14 @@ CSV를 파싱해서 kline_candle에 upsert한다.
 
 ```text
 활성 worker와 중복 적재하지 않도록 statuses=IMPORTING 직접 선택은 금지한다.
-비정상 종료로 남은 row는 기본 60분 lease 만료 후 다음 worker가 자동 재선점한다.
+비정상 종료로 남은 row는 기본 10분 lease 만료 후 다음 worker가 자동 재선점한다.
 claim token과 optimistic lock version이 이전 worker의 뒤늦은 상태 덮어쓰기를 막는다.
 ```
 
 FAILED 재시도:
 
 ```powershell
-.\gradlew.bat :weasel-batch:bootRun --args="--job=ingest-pending --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --intervals=TARGET --statuses=FAILED --target-month=$TARGET_MONTH --limit=50000 --claim-size=500"
+.\gradlew.bat :weasel-batch:bootRun --args="--job=ingest-pending --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --intervals=TARGET --statuses=FAILED --target-month=$TARGET_MONTH --limit=50000 --claim-size=1"
 ```
 
 ## 4. 파생봉 생성

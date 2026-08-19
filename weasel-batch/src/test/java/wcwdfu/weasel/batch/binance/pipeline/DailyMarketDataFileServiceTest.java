@@ -5,9 +5,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -26,13 +28,16 @@ import wcwdfu.weasel.market.symbol.domain.MarketType;
 
 class DailyMarketDataFileServiceTest {
 
+    private static final Instant NOW = Instant.parse("2026-08-17T00:00:00Z");
+
     private final DailyMarketDataExpectedFileRepository expectedFileRepository = mock(
         DailyMarketDataExpectedFileRepository.class
     );
     private final MarketDataFileRepository dataFileRepository = mock(MarketDataFileRepository.class);
     private final DailyMarketDataFileService service = new DailyMarketDataFileService(
         expectedFileRepository,
-        dataFileRepository
+        dataFileRepository,
+        Clock.fixed(NOW, ZoneOffset.UTC)
     );
 
     @Test
@@ -47,13 +52,13 @@ class DailyMarketDataFileServiceTest {
         assertThat(claimed).isSameAs(dataFile);
         assertThat(dataFile.getStatus()).isEqualTo(MarketDataFileStatus.IMPORTING);
         assertThat(dataFile.getAttemptCount()).isEqualTo(1);
-        assertThat(dataFile.getLeaseUntil()).isAfter(Instant.now().plus(Duration.ofMinutes(59)));
+        assertThat(dataFile.getLeaseUntil()).isEqualTo(NOW.plus(Duration.ofHours(1)));
     }
 
     @Test
     void claimShouldNotStealAnActiveFileLease() {
         MarketDataFile dataFile = dataFile();
-        Instant now = Instant.now();
+        Instant now = NOW;
         dataFile.markClaimed(now, now.plus(Duration.ofHours(1)));
         when(dataFileRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(dataFile));
 
@@ -66,7 +71,7 @@ class DailyMarketDataFileServiceTest {
     @Test
     void cumulativeAttemptCountShouldNotBlockANewDailyPipelinePass() {
         MarketDataFile dataFile = dataFile();
-        Instant previousAttempt = Instant.now().minus(Duration.ofHours(2));
+        Instant previousAttempt = NOW.minus(Duration.ofHours(2));
         for (int attempt = 0; attempt < 3; attempt++) {
             dataFile.markClaimed(previousAttempt, previousAttempt.plus(Duration.ofMinutes(30)));
             dataFile.markFailed("previous failure");
@@ -80,6 +85,24 @@ class DailyMarketDataFileServiceTest {
         assertThat(claimed).isSameAs(dataFile);
         assertThat(dataFile.getStatus()).isEqualTo(MarketDataFileStatus.IMPORTING);
         assertThat(dataFile.getAttemptCount()).isEqualTo(4);
+    }
+
+    @Test
+    void summarizeAddsImportedSourceCandleRowsAcrossFiles() {
+        MarketDataFile fiveMinuteFile = dataFile();
+        MarketDataFile hourlyFile = dataFile();
+        Instant now = Instant.parse("2026-08-17T00:00:00Z");
+        fiveMinuteFile.markClaimed(now, now.plus(Duration.ofMinutes(10)));
+        fiveMinuteFile.markImported(288, 288);
+        hourlyFile.markClaimed(now, now.plus(Duration.ofMinutes(10)));
+        hourlyFile.markImported(24, 24);
+        when(dataFileRepository.findAllById(List.of(1L, 2L)))
+            .thenReturn(List.of(fiveMinuteFile, hourlyFile));
+
+        DailyPipelineFileSummary summary = service.summarize(List.of(1L, 2L));
+
+        assertThat(summary.importedFileCount()).isEqualTo(2);
+        assertThat(summary.sourceCandleRowCount()).isEqualTo(312);
     }
 
     private DailyMarketDataPipelineRequest request() {

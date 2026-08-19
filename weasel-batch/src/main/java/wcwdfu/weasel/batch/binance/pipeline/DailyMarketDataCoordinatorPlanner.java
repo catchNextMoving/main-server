@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import wcwdfu.weasel.batch.binance.dto.DailyMarketDataCoordinatorRequest;
@@ -12,13 +13,10 @@ import wcwdfu.weasel.market.collection.domain.DailyMarketDataRunStatus;
 import wcwdfu.weasel.market.collection.infra.DailyMarketDataRunRepository;
 
 @Component
+@RequiredArgsConstructor
 public class DailyMarketDataCoordinatorPlanner {
 
     private final DailyMarketDataRunRepository runRepository;
-
-    public DailyMarketDataCoordinatorPlanner(DailyMarketDataRunRepository runRepository) {
-        this.runRepository = runRepository;
-    }
 
     @Transactional
     public List<LocalDate> plan(DailyMarketDataCoordinatorRequest request, Instant now) {

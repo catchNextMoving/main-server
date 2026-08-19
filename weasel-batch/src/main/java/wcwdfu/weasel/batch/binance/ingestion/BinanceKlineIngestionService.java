@@ -1,8 +1,10 @@
 package wcwdfu.weasel.batch.binance.ingestion;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -19,6 +21,7 @@ import wcwdfu.weasel.market.datafile.infra.MarketDataFileRepository;
 import wcwdfu.weasel.market.symbol.domain.MarketSymbol;
 
 @Service
+@RequiredArgsConstructor
 public class BinanceKlineIngestionService {
 
     private static final Logger log = LoggerFactory.getLogger(BinanceKlineIngestionService.class);
@@ -31,26 +34,7 @@ public class BinanceKlineIngestionService {
     private final BinanceMarketSymbolResolver marketSymbolResolver;
     private final KlineIntervalRepository intervalRepository;
     private final MarketDataFileRepository dataFileRepository;
-
-    public BinanceKlineIngestionService(
-        BinancePublicDataUrlBuilder urlBuilder,
-        BinanceZipDownloader downloader,
-        BinanceKlineZipParser parser,
-        BinanceKlineCandleValidator candleValidator,
-        BinanceKlineCandleWriter candleWriter,
-        BinanceMarketSymbolResolver marketSymbolResolver,
-        KlineIntervalRepository intervalRepository,
-        MarketDataFileRepository dataFileRepository
-    ) {
-        this.urlBuilder = urlBuilder;
-        this.downloader = downloader;
-        this.parser = parser;
-        this.candleValidator = candleValidator;
-        this.candleWriter = candleWriter;
-        this.marketSymbolResolver = marketSymbolResolver;
-        this.intervalRepository = intervalRepository;
-        this.dataFileRepository = dataFileRepository;
-    }
+    private final Clock clock;
 
     public BinanceKlineIngestionResult ingest(BinanceKlineIngestionRequest request) {
         findInterval(request.interval());
@@ -88,7 +72,7 @@ public class BinanceKlineIngestionService {
         BinanceKlineIngestionRequest request = BinanceKlineIngestionRequest.from(dataFile);
         KlineInterval interval = findInterval(request.interval());
         String sourceUrl = dataFile.getSourceUrl();
-        log.info("Starting Binance kline ingestion. sourceUrl={}", sourceUrl);
+        log.debug("Starting Binance kline ingestion. sourceUrl={}", sourceUrl);
 
         try {
             dataFile = dataFileRepository.saveAndFlush(dataFile);
@@ -102,8 +86,15 @@ public class BinanceKlineIngestionService {
             dataFile.markImporting();
             dataFile = dataFileRepository.saveAndFlush(dataFile);
 
-            List<ParsedKlineCandle> candles = parser.parse(downloadedFile.path());
-            candleValidator.validate(request, interval.getDurationMinutes(), candles);
+            List<ParsedKlineCandle> parsedCandles = parser.parse(downloadedFile.path());
+            BinanceKlineValidationResult validationResult = candleValidator.validate(
+                request,
+                interval.getDurationMinutes(),
+                parsedCandles
+            );
+            List<ParsedKlineCandle> candles = validationResult.candles();
+            String warningMessage = warningMessage(validationResult);
+            if (warningMessage != null) log.warn("{} sourceUrl={}", warningMessage, sourceUrl);
             int affectedRows = candleWriter.upsertAll(
                 dataFile.getMarketSymbol().getId(),
                 request.interval(),
@@ -118,18 +109,25 @@ public class BinanceKlineIngestionService {
                 );
             }
 
-            dataFile.markImported(candles.size(), affectedRows);
-            dataFileRepository.save(dataFile);
-            log.info(
-                "Completed Binance kline ingestion. sourceUrl={}, parsedRowCount={}, affectedRowCount={}",
-                sourceUrl,
+            dataFile.markImported(
+                parsedCandles.size(),
                 candles.size(),
-                affectedRows
+                validationResult.deduplicatedRowCount(),
+                warningMessage
             );
-            return new BinanceKlineIngestionResult(sourceUrl, candles.size(), affectedRows);
+            dataFileRepository.save(dataFile);
+            log.debug(
+                "Completed Binance kline ingestion. sourceUrl={}, parsedRowCount={}, importedRowCount={}, affectedRowCount={}, deduplicatedRowCount={}",
+                sourceUrl,
+                parsedCandles.size(),
+                candles.size(),
+                affectedRows,
+                validationResult.deduplicatedRowCount()
+            );
+            return new BinanceKlineIngestionResult(sourceUrl, parsedCandles.size(), affectedRows);
         } catch (RuntimeException e) {
             Instant nextAttemptAt = retryDelay != null && dataFile.getAttemptCount() < maxAttempts
-                ? Instant.now().plus(retryDelay)
+                ? Instant.now(clock).plus(retryDelay)
                 : null;
             String errorMessage = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             dataFile.markFailed(errorMessage, nextAttemptAt);
@@ -142,6 +140,15 @@ public class BinanceKlineIngestionService {
     private KlineInterval findInterval(String interval) {
         return intervalRepository.findById(interval)
             .orElseThrow(() -> new IllegalArgumentException("Unsupported kline interval: " + interval));
+    }
+
+    private String warningMessage(BinanceKlineValidationResult validationResult) {
+        if (validationResult.deduplicatedRowCount() == 0) return null;
+        int displayedOpenTimeCount = Math.min(10, validationResult.duplicateOpenTimes().size());
+        List<Instant> displayedOpenTimes = validationResult.duplicateOpenTimes().subList(0, displayedOpenTimeCount);
+        String omittedSuffix = validationResult.duplicateOpenTimes().size() > displayedOpenTimeCount ? ", ..." : "";
+        return "Collapsed " + validationResult.deduplicatedRowCount()
+            + " exact duplicate Binance kline row(s). duplicateOpenTimes=" + displayedOpenTimes + omittedSuffix;
     }
 
 }

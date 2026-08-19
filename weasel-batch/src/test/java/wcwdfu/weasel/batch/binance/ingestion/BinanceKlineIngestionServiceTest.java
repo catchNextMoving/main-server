@@ -3,15 +3,18 @@ package wcwdfu.weasel.batch.binance.ingestion;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Method;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -19,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import wcwdfu.weasel.batch.binance.infra.BinancePublicDataUrlBuilder;
 import wcwdfu.weasel.batch.binance.infra.BinanceZipDownloader;
 import wcwdfu.weasel.batch.binance.infra.DownloadedBinanceFile;
+import wcwdfu.weasel.batch.binance.dto.BinanceKlineIngestionResult;
 import wcwdfu.weasel.market.candle.infra.KlineIntervalRepository;
 import wcwdfu.weasel.market.candle.domain.KlineInterval;
 import wcwdfu.weasel.market.candle.domain.SourceTimeUnit;
@@ -51,7 +55,8 @@ class BinanceKlineIngestionServiceTest {
         candleWriter,
         marketSymbolResolver,
         intervalRepository,
-        dataFileRepository
+        dataFileRepository,
+        Clock.fixed(Instant.parse("2026-08-17T00:00:00Z"), ZoneOffset.UTC)
     );
 
     @Test
@@ -74,7 +79,8 @@ class BinanceKlineIngestionServiceTest {
     @Test
     void pendingFailureShouldReleaseLeaseAndScheduleBoundedRetry() {
         MarketDataFile dataFile = dataFile();
-        dataFile.markClaimed(Instant.now(), Instant.now().plus(Duration.ofHours(1)));
+        Instant claimedAt = Instant.parse("2026-08-17T00:00:00Z");
+        dataFile.markClaimed(claimedAt, claimedAt.plus(Duration.ofHours(1)));
         when(intervalRepository.findById("1h")).thenReturn(java.util.Optional.of(interval()));
         when(dataFileRepository.saveAndFlush(any(MarketDataFile.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(dataFileRepository.save(any(MarketDataFile.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -86,7 +92,7 @@ class BinanceKlineIngestionServiceTest {
 
         assertThat(dataFile.getStatus()).isEqualTo(MarketDataFileStatus.FAILED);
         assertThat(dataFile.getLeaseUntil()).isNull();
-        assertThat(dataFile.getNextAttemptAt()).isAfter(Instant.now().plus(Duration.ofMinutes(29)));
+        assertThat(dataFile.getNextAttemptAt()).isEqualTo(claimedAt.plus(Duration.ofMinutes(30)));
         assertThat(dataFile.getAttemptCount()).isEqualTo(1);
     }
 
@@ -100,6 +106,8 @@ class BinanceKlineIngestionServiceTest {
         when(downloader.download(any(), eq(dataFile.getSourceUrl())))
             .thenReturn(new DownloadedBinanceFile(downloadedPath, 123L, "abc123", "SHA-256"));
         when(parser.parse(downloadedPath)).thenReturn(List.of());
+        when(candleValidator.validate(any(), anyInt(), eq(List.of())))
+            .thenReturn(new BinanceKlineValidationResult(List.of(), 0, List.of()));
 
         service.ingest(dataFile);
 
@@ -136,6 +144,8 @@ class BinanceKlineIngestionServiceTest {
         when(downloader.download(any(), eq(dataFile.getSourceUrl())))
             .thenReturn(new DownloadedBinanceFile(downloadedPath, 123L, "abc123", "SHA-256"));
         when(parser.parse(downloadedPath)).thenReturn(List.of(candle));
+        when(candleValidator.validate(any(), anyInt(), eq(List.of(candle))))
+            .thenReturn(new BinanceKlineValidationResult(List.of(candle), 0, List.of()));
         when(candleWriter.upsertAll(any(), eq("1h"), any(), eq(List.of(candle)))).thenReturn(1);
         when(candleWriter.countBySourceFileId(any())).thenReturn(0);
 
@@ -144,6 +154,33 @@ class BinanceKlineIngestionServiceTest {
             .hasMessageContaining("does not match");
 
         assertThat(dataFile.getStatus()).isEqualTo(MarketDataFileStatus.FAILED);
+    }
+
+    @Test
+    void exactDuplicateRowsShouldBeCollapsedAndRecordedAsAWarning() {
+        MarketDataFile dataFile = dataFile();
+        Path downloadedPath = Path.of("build/binance-data/spot/monthly/BTCUSDT/1h/2024-01.zip");
+        ParsedKlineCandle candle = candle();
+        when(intervalRepository.findById("1h")).thenReturn(java.util.Optional.of(interval()));
+        when(dataFileRepository.saveAndFlush(any(MarketDataFile.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(dataFileRepository.save(any(MarketDataFile.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(downloader.download(any(), eq(dataFile.getSourceUrl())))
+            .thenReturn(new DownloadedBinanceFile(downloadedPath, 123L, "abc123", "SHA-256"));
+        when(parser.parse(downloadedPath)).thenReturn(List.of(candle, candle));
+        when(candleValidator.validate(any(), anyInt(), eq(List.of(candle, candle))))
+            .thenReturn(new BinanceKlineValidationResult(List.of(candle), 1, List.of(candle.openTime())));
+        when(candleWriter.upsertAll(any(), eq("1h"), any(), eq(List.of(candle)))).thenReturn(1);
+        when(candleWriter.countBySourceFileId(any())).thenReturn(1);
+
+        BinanceKlineIngestionResult result = service.ingest(dataFile);
+
+        assertThat(result.parsedRowCount()).isEqualTo(2);
+        assertThat(dataFile.getStatus()).isEqualTo(MarketDataFileStatus.IMPORTED);
+        assertThat(dataFile.getRowCount()).isEqualTo(2);
+        assertThat(dataFile.getImportedRowCount()).isEqualTo(1);
+        assertThat(dataFile.getDeduplicatedRowCount()).isEqualTo(1);
+        assertThat(dataFile.getIngestionWarningMessage()).contains("exact duplicate");
+        verify(candleWriter).upsertAll(any(), eq("1h"), any(), eq(List.of(candle)));
     }
 
     @Test
@@ -187,5 +224,26 @@ class BinanceKlineIngestionServiceTest {
 
     private KlineInterval interval() {
         return new KlineInterval("1h", 60, true);
+    }
+
+    private ParsedKlineCandle candle() {
+        Instant open = Instant.parse("2024-01-01T00:00:00Z");
+        Instant close = Instant.parse("2024-01-01T00:59:59.999Z");
+        return new ParsedKlineCandle(
+            open,
+            close,
+            open.toEpochMilli(),
+            close.toEpochMilli(),
+            SourceTimeUnit.MILLISECONDS,
+            java.math.BigDecimal.ONE,
+            java.math.BigDecimal.ONE,
+            java.math.BigDecimal.ONE,
+            java.math.BigDecimal.ONE,
+            java.math.BigDecimal.ONE,
+            java.math.BigDecimal.ONE,
+            1,
+            java.math.BigDecimal.ONE,
+            java.math.BigDecimal.ONE
+        );
     }
 }

@@ -9,15 +9,23 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.BatchExecutionPage;
+import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.CurrentBatchExecution;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.DailyRunDetail;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.DailyRunPage;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.DailySymbolRunDetail;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.DailySymbolRunPage;
+import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.SymbolLifecycleEventPage;
+import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.SymbolLifecycleEventSummary;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.SymbolLifecyclePage;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.SymbolLifecycleSummary;
 import wcwdfu.weasel.admin.batch.service.AdminActorResolver;
+import wcwdfu.weasel.admin.batch.service.AdminBatchExecutionQueryService;
 import wcwdfu.weasel.admin.batch.service.AdminBatchQueryService;
 import wcwdfu.weasel.admin.batch.service.AdminSymbolLifecycleCategory;
+import wcwdfu.weasel.admin.batch.service.AdminSymbolLifecycleEventType;
+import wcwdfu.weasel.admin.batch.service.AdminSymbolLifecycleQueryService;
+import wcwdfu.weasel.admin.batch.service.AdminSymbolRunStatusGroup;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataRunStatus;
 
 @RestController
@@ -26,13 +34,19 @@ public class AdminBatchController {
 
     private final AdminActorResolver actorResolver;
     private final AdminBatchQueryService queryService;
+    private final AdminBatchExecutionQueryService executionQueryService;
+    private final AdminSymbolLifecycleQueryService lifecycleQueryService;
 
     public AdminBatchController(
         AdminActorResolver actorResolver,
-        AdminBatchQueryService queryService
+        AdminBatchQueryService queryService,
+        AdminBatchExecutionQueryService executionQueryService,
+        AdminSymbolLifecycleQueryService lifecycleQueryService
     ) {
         this.actorResolver = actorResolver;
         this.queryService = queryService;
+        this.executionQueryService = executionQueryService;
+        this.lifecycleQueryService = lifecycleQueryService;
     }
 
     @GetMapping("/runs")
@@ -46,6 +60,24 @@ public class AdminBatchController {
     ) {
         actorResolver.requireAdmin(principal);
         return queryService.runs(targetDay, status, page, size);
+    }
+
+    @GetMapping("/executions")
+    public BatchExecutionPage executions(
+        @AuthenticationPrincipal OAuth2User principal,
+        @RequestParam(required = false)
+        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate executedOn,
+        @RequestParam(defaultValue = "1") int page,
+        @RequestParam(defaultValue = "20") int size
+    ) {
+        actorResolver.requireAdmin(principal);
+        return executionQueryService.executions(executedOn, page, size);
+    }
+
+    @GetMapping("/executions/current")
+    public CurrentBatchExecution currentExecution(@AuthenticationPrincipal OAuth2User principal) {
+        actorResolver.requireAdmin(principal);
+        return executionQueryService.currentExecution();
     }
 
     @GetMapping("/runs/{runId}")
@@ -62,13 +94,14 @@ public class AdminBatchController {
         @AuthenticationPrincipal OAuth2User principal,
         @PathVariable Long runId,
         @RequestParam(required = false) DailyMarketDataRunStatus status,
+        @RequestParam(required = false) AdminSymbolRunStatusGroup statusGroup,
         @RequestParam(required = false) String marketType,
         @RequestParam(required = false) String query,
         @RequestParam(defaultValue = "1") int page,
         @RequestParam(defaultValue = "50") int size
     ) {
         actorResolver.requireAdmin(principal);
-        return queryService.symbolRuns(runId, status, marketType, query, page, size);
+        return queryService.symbolRuns(runId, status, statusGroup, marketType, query, page, size);
     }
 
     @GetMapping("/symbol-runs/{symbolRunId}")
@@ -80,30 +113,49 @@ public class AdminBatchController {
         return queryService.symbolRun(symbolRunId);
     }
 
-    @GetMapping("/symbol-lifecycle/summary")
+    @GetMapping("/symbol-lifecycle/current/summary")
     public SymbolLifecycleSummary lifecycleSummary(
         @AuthenticationPrincipal OAuth2User principal,
         @RequestParam(defaultValue = "crypto") String assetClass,
-        @RequestParam(defaultValue = "BINANCE") String exchange,
-        @RequestParam(required = false)
-        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate observedOn
+        @RequestParam(defaultValue = "BINANCE") String exchange
     ) {
         actorResolver.requireAdmin(principal);
-        return queryService.lifecycleSummary(assetClass, exchange, observedOn);
+        return lifecycleQueryService.lifecycleSummary(assetClass, exchange);
     }
 
-    @GetMapping("/symbol-lifecycle")
+    @GetMapping("/symbol-lifecycle/current")
     public SymbolLifecyclePage lifecycle(
         @AuthenticationPrincipal OAuth2User principal,
         @RequestParam(defaultValue = "crypto") String assetClass,
         @RequestParam(defaultValue = "BINANCE") String exchange,
-        @RequestParam AdminSymbolLifecycleCategory category,
-        @RequestParam(required = false)
-        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate observedOn,
+        @RequestParam(defaultValue = "ALL") AdminSymbolLifecycleCategory category,
         @RequestParam(defaultValue = "1") int page,
         @RequestParam(defaultValue = "50") int size
     ) {
         actorResolver.requireAdmin(principal);
-        return queryService.lifecycle(assetClass, exchange, category, observedOn, page, size);
+        return lifecycleQueryService.lifecycle(assetClass, exchange, category, page, size);
+    }
+
+    @GetMapping("/symbol-lifecycle/events/summary")
+    public SymbolLifecycleEventSummary lifecycleEventSummary(
+        @AuthenticationPrincipal OAuth2User principal,
+        @RequestParam(required = false)
+        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate targetDay
+    ) {
+        actorResolver.requireAdmin(principal);
+        return lifecycleQueryService.lifecycleEventSummary(targetDay);
+    }
+
+    @GetMapping("/symbol-lifecycle/events")
+    public SymbolLifecycleEventPage lifecycleEvents(
+        @AuthenticationPrincipal OAuth2User principal,
+        @RequestParam(required = false)
+        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate targetDay,
+        @RequestParam(defaultValue = "ALL") AdminSymbolLifecycleEventType eventType,
+        @RequestParam(defaultValue = "1") int page,
+        @RequestParam(defaultValue = "20") int size
+    ) {
+        actorResolver.requireAdmin(principal);
+        return lifecycleQueryService.lifecycleEvents(targetDay, eventType, page, size);
     }
 }

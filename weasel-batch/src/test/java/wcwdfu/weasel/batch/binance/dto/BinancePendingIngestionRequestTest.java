@@ -30,7 +30,7 @@ class BinancePendingIngestionRequestTest {
         );
         assertThat(request.claimSize()).isEqualTo(1);
         assertThat(request.maxAttempts()).isEqualTo(3);
-        assertThat(request.leaseDuration()).hasMinutes(60);
+        assertThat(request.leaseDuration()).hasMinutes(10);
         assertThat(request.retryDelay()).hasMinutes(30);
     }
 

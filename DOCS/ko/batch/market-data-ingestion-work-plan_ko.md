@@ -115,7 +115,7 @@ market_symbol_id + interval_code + open_time
 - 자동 `symbols=ALL`은 현재 `SPOT`, `USD_M_FUTURES`를 지원한다. `COIN_M_FUTURES`는 추후 확장 대상이다.
 
 ### Pending Ingestion
-`market_data_file.status = DISCOVERED`인 수집 계획을 `limit`만큼 가져와 실제로 다운로드, 파싱, upsert한다.
+설정한 상태와 재시도 조건을 만족하는 `market_data_file` 수집 계획을 `limit`만큼 가져와 실제로 다운로드, 파싱, upsert한다.
 
 멀티 프로세스 ingestion 전에는 필요한 기간에 대해 `ensure-candle-partitions`를 먼저 실행한다. import worker는 파일 적재 중 파티션을 생성하지 않는다.
 
@@ -128,9 +128,11 @@ market_symbol_id + interval_code + open_time
 --limit=100
 ```
 
-현재 pending 조회는 `market-types`, `symbols`, `quote-assets`, `intervals`, `statuses`로 범위를 좁힐 수 있다. `statuses` 기본값은 `DISCOVERED`이며, 실패 파일 재시도는 별도 Job을 만들지 않고 `--statuses=FAILED`로 처리한다.
+현재 pending 조회는 `market-types`, `symbols`, `quote-assets`, `intervals`, `statuses`로 범위를 좁힐 수 있다.
+`statuses` 기본값은 `DISCOVERED,FAILED`이며 재시도 시각과 최대 시도 횟수 조건을 만족한 `FAILED`만 자동 처리한다.
+실패 파일만 명시적으로 처리할 때는 별도 Job 대신 `--statuses=FAILED`를 사용한다.
 
-`ingest-pending`은 `FOR UPDATE SKIP LOCKED` 기반 claim을 사용하므로, 같은 명령어를 여러 프로세스에서 동시에 실행해도 서로 다른 `market_data_file` row를 처리한다. 대량 수집은 `discover-monthly`로 큐를 먼저 만든 뒤 `ingest-pending` worker를 여러 개 실행하는 방식을 기본 운영 형태로 본다. `limit`은 프로세스 전체 처리 상한이고, `claim-size`는 한 번에 선점하는 묶음 크기다.
+`ingest-pending`은 `FOR UPDATE SKIP LOCKED` 기반 claim을 사용하므로, 같은 명령어를 여러 프로세스에서 동시에 실행해도 서로 다른 `market_data_file` row를 처리한다. 대량 수집은 `discover-monthly`로 큐를 먼저 만든 뒤 `ingest-pending` worker를 여러 개 실행하는 방식을 기본 운영 형태로 본다. `limit`은 프로세스 전체 처리 상한이고, `claim-size`는 한 번에 선점하는 묶음 크기다. 기본·권장 `claim-size=1`은 동기 worker가 10분 lease 안에서 처리 전 대기 파일을 만들지 않게 한다.
 
 ## 현재 Batch Job 구조
 초기 작업계획 이후 일별 자동화가 추가되어, 현재 batch는 하나의 tasklet switch가 아니라 실제 Spring Batch Job 열 개로 분리되어 있다.
@@ -166,7 +168,11 @@ binance.pipeline
 search.feature
 ```
 
-`dto`에는 request/result record를 둔다. `aggregation`은 저장된 기본 candle에서 파생 candle을 만들고, `discovery`는 수집 계획과 심볼 catalog를 관리한다. `ingestion`은 ZIP import와 pending 처리, `infra`는 Binance public data HTTP 접근과 URL 생성을 담당한다. `pipeline`은 일별 coordinator와 심볼별 상태·worker 실행을 담당하고, `search.feature`는 저장된 candle에서 검색엔진 서버용 chart window embedding을 생성한다.
+`dto`에는 request/result record를 둔다. `aggregation`은 저장된 기본 candle에서 파생 candle을 만들고,
+`discovery`는 수집 계획, 심볼 catalog 동기화와 UTC 대상일 lifecycle event 기록을 담당한다. `ingestion`은
+ZIP import와 pending 처리, `infra`는 Binance public data HTTP 접근과 URL 생성을 담당한다. `pipeline`은
+일별 coordinator와 심볼별 상태·worker 실행을 담당하고, `search.feature`는 저장된 candle에서 검색엔진
+서버용 chart window embedding을 생성한다.
 
 ## 실시간 수집 범위
 WebSocket 기반 실시간 수집은 현재 구현·운영 계획에 포함하지 않는다. 현재 자동화 범위는 Binance 공식 daily ZIP 수집, DB 적재, 파생봉 집계와 fixed-window feature 생성까지다.
@@ -181,14 +187,18 @@ WebSocket 기반 실시간 수집은 현재 구현·운영 계획에 포함하�
 - 특정 symbol/interval 단건 재실행
 - 진행률과 실패 원인 조회
 
-어드민 페이지는 실패 관리와 운영 빈도가 커진 뒤 추가한다.
+관리자 전용 일별 상태·실행 이력·현재 심볼 생명주기·UTC 대상일별 변경 이벤트 조회 API는 구현되어 있다.
+프론트 대시보드는 이 최종 계약에 맞춰 리뉴얼 중이다. 자동 polling, 배치 강제 실행과
+`STALE`·`RETRY_EXHAUSTED` 수동 재개는 아직 포함하지 않는다.
+프론트 계약은 `DOCS/ko/batch/daily-binance-batch-admin_ko.md`를 따른다.
 
 ## 다음 작업
 가장 가까운 다음 작업은 아래 순서다.
 
-1. smoke 완료 후 남은 실패 주입·단계 재개·중복 실행 방어 E2E 검증
-2. 일별 상태 조회·복구 어드민 기능
-3. 서버 준비 후 systemd와 단일 실행 정책 구성
-4. 날짜 run의 legacy pipeline 컬럼·도메인 메서드 제거 여부를 향후 전진 migration으로 별도 검토
+1. 남은 실패 주입·단계 재개·중복 실행 방어 E2E 검증
+2. 어드민 프론트를 execution/target snapshot과 현재 lifecycle·날짜별 event 계약에 동기화하고,
+   `CHECK_ERROR`, `deduplicatedRowCount`, `ingestionWarningMessage`를 표시
+3. 어드민 배치 실행·`STALE`·`RETRY_EXHAUSTED` 수동 재개 기능
+4. 서버 준비 후 systemd와 단일 실행 정책 구성
 5. `COIN_M_FUTURES symbols=ALL` 지원
 6. 필요 시 ZIP 내부 CSV row 단위 chunk 처리로 import 구조 개선

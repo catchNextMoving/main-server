@@ -27,7 +27,7 @@ public record DailyKlineSourceCheckRequest(
         return from(environment, Clock.systemUTC());
     }
 
-    static DailyKlineSourceCheckRequest from(Environment environment, Clock clock) {
+    public static DailyKlineSourceCheckRequest from(Environment environment, Clock clock) {
         String targetDayValue = BinanceJobProperties.get(environment, "target-day");
         LocalDate targetDay = targetDayValue == null || targetDayValue.isBlank()
             ? LocalDate.now(clock.withZone(ZoneOffset.UTC)).minusDays(1)

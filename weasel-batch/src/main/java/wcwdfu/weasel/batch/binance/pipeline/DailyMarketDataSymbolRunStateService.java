@@ -1,8 +1,10 @@
 package wcwdfu.weasel.batch.binance.pipeline;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -12,13 +14,11 @@ import wcwdfu.weasel.market.collection.domain.DailyMarketDataSymbolRun;
 import wcwdfu.weasel.market.collection.infra.DailyMarketDataSymbolRunRepository;
 
 @Service
+@RequiredArgsConstructor
 public class DailyMarketDataSymbolRunStateService {
 
     private final DailyMarketDataSymbolRunRepository symbolRunRepository;
-
-    public DailyMarketDataSymbolRunStateService(DailyMarketDataSymbolRunRepository symbolRunRepository) {
-        this.symbolRunRepository = symbolRunRepository;
-    }
+    private final Clock clock;
 
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
     public List<DailySymbolPipelineTarget> processableTargets(Long runId) {
@@ -35,7 +35,7 @@ public class DailyMarketDataSymbolRunStateService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public DailyMarketDataRunStatus claim(Long symbolRunId, String executionToken, Duration leaseDuration) {
         DailyMarketDataSymbolRun symbolRun = locked(symbolRunId);
-        Instant now = Instant.now();
+        Instant now = Instant.now(clock);
         if (!symbolRun.claimPipeline(executionToken, now, now.plus(leaseDuration))) {
             return null;
         }
@@ -52,7 +52,8 @@ public class DailyMarketDataSymbolRunStateService {
         symbolRun.recordIngestionProgress(
             executionToken,
             summary.importedFileCount(),
-            summary.failedFileCount()
+            summary.failedFileCount(),
+            summary.sourceCandleRowCount()
         );
         symbolRunRepository.saveAndFlush(symbolRun);
     }
@@ -65,11 +66,12 @@ public class DailyMarketDataSymbolRunStateService {
         Duration leaseDuration
     ) {
         DailyMarketDataSymbolRun symbolRun = locked(symbolRunId);
-        Instant now = Instant.now();
+        Instant now = Instant.now(clock);
         symbolRun.completeIngestion(
             executionToken,
             summary.importedFileCount(),
             summary.failedFileCount(),
+            summary.sourceCandleRowCount(),
             now,
             now.plus(leaseDuration)
         );
@@ -84,7 +86,7 @@ public class DailyMarketDataSymbolRunStateService {
         Duration leaseDuration
     ) {
         DailyMarketDataSymbolRun symbolRun = locked(symbolRunId);
-        Instant now = Instant.now();
+        Instant now = Instant.now(clock);
         symbolRun.completeAggregation(executionToken, aggregatedRowCount, now, now.plus(leaseDuration));
         symbolRunRepository.saveAndFlush(symbolRun);
     }
@@ -101,7 +103,7 @@ public class DailyMarketDataSymbolRunStateService {
             result.generatedWindowCount(),
             result.affectedRowCount(),
             result.skippedWindowCount(),
-            Instant.now()
+            Instant.now(clock)
         );
         symbolRunRepository.saveAndFlush(symbolRun);
     }
@@ -113,7 +115,7 @@ public class DailyMarketDataSymbolRunStateService {
             return;
         }
         String message = failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
-        symbolRun.failPipeline(executionToken, message, Instant.now());
+        symbolRun.failPipeline(executionToken, message, Instant.now(clock));
         symbolRunRepository.saveAndFlush(symbolRun);
     }
 

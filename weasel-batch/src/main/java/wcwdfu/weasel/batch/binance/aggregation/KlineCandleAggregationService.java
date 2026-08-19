@@ -4,6 +4,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -16,6 +17,7 @@ import wcwdfu.weasel.market.candle.infra.KlineIntervalRepository;
 import wcwdfu.weasel.market.symbol.domain.MarketType;
 
 @Service
+@RequiredArgsConstructor
 public class KlineCandleAggregationService {
 
     private static final Logger log = LoggerFactory.getLogger(KlineCandleAggregationService.class);
@@ -23,14 +25,6 @@ public class KlineCandleAggregationService {
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
     private final KlineIntervalRepository intervalRepository;
-
-    public KlineCandleAggregationService(
-        NamedParameterJdbcTemplate jdbcTemplate,
-        KlineIntervalRepository intervalRepository
-    ) {
-        this.jdbcTemplate = jdbcTemplate;
-        this.intervalRepository = intervalRepository;
-    }
 
     public KlineCandleAggregationResult aggregate(KlineCandleAggregationRequest request) {
         KlineInterval sourceInterval = findInterval(request.sourceInterval());
@@ -42,7 +36,7 @@ public class KlineCandleAggregationService {
             affectedRowCount += aggregateTargetInterval(request, sourceInterval, targetInterval);
         }
 
-        log.info(
+        log.debug(
             "Completed kline candle aggregation. marketTypes={}, symbols={}, quoteAssets={}, sourceInterval={}, targetIntervals={}, periodType={}, rangeStart={}, rangeEndExclusive={}, affectedRowCount={}",
             request.marketTypes(),
             request.symbols(),
@@ -92,7 +86,7 @@ public class KlineCandleAggregationService {
 
         int affectedRows = jdbcTemplate.update(KlineCandleAggregationSql.upsertSql(bucketPolicy), parameters);
 
-        log.info(
+        log.debug(
             "Aggregated kline candles. sourceInterval={}, targetInterval={}, bucketPolicy={}, expectedSourceCount={}, rangeStart={}, rangeEndExclusive={}, affectedRows={}",
             sourceInterval.getCode(),
             targetInterval.getCode(),

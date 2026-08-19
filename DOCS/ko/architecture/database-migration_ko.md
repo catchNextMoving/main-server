@@ -34,6 +34,12 @@ V17__create_market_symbol_observation_catalog.sql
 V18__add_market_data_file_ingestion_lease.sql
 V19__create_daily_market_data_pipeline.sql
 V20__drop_redundant_kline_candle_lookup_index.sql
+V21__add_daily_pipeline_retry_exhaustion.sql
+V22__harden_daily_batch_admin_and_retry_policy.sql
+V23__harden_daily_market_data_observability.sql
+V24__backfill_daily_source_candle_counts.sql
+V25__create_daily_batch_execution_audit.sql
+V26__create_daily_symbol_lifecycle_observability.sql
 ```
 
 `V1`은 사용자 계정, 토큰, 본인인증 테이블을 생성한다.
@@ -43,12 +49,18 @@ V20__drop_redundant_kline_candle_lookup_index.sql
 `V5`는 payment product, transaction, agreement, credit lot, webhook event, billing key, subscription 테이블을 생성한다.
 `V6`은 payment refund 테이블을 생성한다.
 
-Binance 일별 자동화 스키마는 응집도 기준으로 다음 세 migration에 정리되어 있다.
+Binance 일별 자동화의 기반 스키마는 응집도 기준으로 V17~V19에 정리되어 있고, 이후 변경은 전진 migration으로 추가한다.
 
 - `V17`: 심볼 provider 관측 metadata, 서로 다른 날짜의 누락 횟수, 상태 이력
 - `V18`: `market_data_file` ingestion claim·lease·재시도 상태
 - `V19`: 날짜 coordinator, 심볼별 pipeline run, expected-file manifest
 - `V20`: 기본키와 완전히 중복된 `idx_kline_candle_lookup` 제거
+- `V21`: pipeline 재시도 소진 상태와 3회 경고·6회 `STALE` 정책
+- `V22`: 날짜별 pipeline 실패 제한과 어드민 조회 인덱스
+- `V23`: 소스 확인 오류·동일 CSV 행 경고·원본 캔들 처리량을 위한 최종 관측 스키마
+- `V24`: 적재 완료 파일을 기준으로 기존 날짜·심볼 run의 원본 캔들 처리량 backfill
+- `V25`: 실제 Spring Batch 실행과 대상일 snapshot의 최종 감사 모델 및 날짜 run 레거시 실행 상태 제거
+- `V26`: 현재 심볼 상태와 UTC 대상일별 `NEW`·`UNSUPPORTED_COMPLETED` 이벤트의 최종 관측 모델
 
 로컬 DB에는 통합 전 `V20~V26` 성공 이력이 존재했지만 아직 단일 개발 DB만 사용하는
 출시 전 단계이므로, 2026-08-15에 `flyway_schema_history`와 schema-only 백업을 만든 뒤
@@ -56,4 +68,4 @@ V17~V19를 `repair`하고 구형 V20~V26 이력 7행을 제거했다. 캔들 및
 물리 스키마는 변경하지 않았다. 당시 로컬 DB와 신규 빈 DB를 V19에 맞춘 뒤, 새 V20으로
 기본키 인덱스와 중복된 캔들 lookup 인덱스만 제거한다. 캔들 row나 기본키는 변경하지 않는다.
 
-이후 스키마 변경은 기존 적용 migration을 수정하지 않고 `V21+` 새 migration으로 추가한다.
+현재 최신 migration은 V26이다. 이후 스키마 변경은 기존 적용 migration을 수정하지 않고 V27부터 추가한다.

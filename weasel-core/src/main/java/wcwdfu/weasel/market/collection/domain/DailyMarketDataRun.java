@@ -61,6 +61,9 @@ public class DailyMarketDataRun {
     @Column(name = "missing_file_count", nullable = false)
     private int missingFileCount;
 
+    @Column(name = "check_error_file_count", nullable = false)
+    private int checkErrorFileCount;
+
     @Column(name = "first_source_checked_at")
     private Instant firstSourceCheckedAt;
 
@@ -79,33 +82,6 @@ public class DailyMarketDataRun {
     @Column(name = "error_message", columnDefinition = "text")
     private String errorMessage;
 
-    @Column(name = "pipeline_execution_token", length = 36)
-    private String pipelineExecutionToken;
-
-    @Column(name = "pipeline_lease_until")
-    private Instant pipelineLeaseUntil;
-
-    @Column(name = "pipeline_attempt_count", nullable = false)
-    private int pipelineAttemptCount;
-
-    @Column(name = "ingestion_started_at")
-    private Instant ingestionStartedAt;
-
-    @Column(name = "ingestion_completed_at")
-    private Instant ingestionCompletedAt;
-
-    @Column(name = "aggregation_started_at")
-    private Instant aggregationStartedAt;
-
-    @Column(name = "aggregation_completed_at")
-    private Instant aggregationCompletedAt;
-
-    @Column(name = "feature_started_at")
-    private Instant featureStartedAt;
-
-    @Column(name = "feature_completed_at")
-    private Instant featureCompletedAt;
-
     @Column(name = "completed_at")
     private Instant completedAt;
 
@@ -120,6 +96,9 @@ public class DailyMarketDataRun {
 
     @Column(name = "failed_file_count", nullable = false)
     private int failedFileCount;
+
+    @Column(name = "source_candle_row_count", nullable = false)
+    private long sourceCandleRowCount;
 
     @Column(name = "aggregated_row_count", nullable = false)
     private int aggregatedRowCount;
@@ -220,6 +199,10 @@ public class DailyMarketDataRun {
         return missingFileCount;
     }
 
+    public int getCheckErrorFileCount() {
+        return checkErrorFileCount;
+    }
+
     public Instant getSourceReadyAt() {
         return sourceReadyAt;
     }
@@ -244,42 +227,6 @@ public class DailyMarketDataRun {
         return errorMessage;
     }
 
-    public String getPipelineExecutionToken() {
-        return pipelineExecutionToken;
-    }
-
-    public Instant getPipelineLeaseUntil() {
-        return pipelineLeaseUntil;
-    }
-
-    public int getPipelineAttemptCount() {
-        return pipelineAttemptCount;
-    }
-
-    public Instant getIngestionStartedAt() {
-        return ingestionStartedAt;
-    }
-
-    public Instant getIngestionCompletedAt() {
-        return ingestionCompletedAt;
-    }
-
-    public Instant getAggregationStartedAt() {
-        return aggregationStartedAt;
-    }
-
-    public Instant getAggregationCompletedAt() {
-        return aggregationCompletedAt;
-    }
-
-    public Instant getFeatureStartedAt() {
-        return featureStartedAt;
-    }
-
-    public Instant getFeatureCompletedAt() {
-        return featureCompletedAt;
-    }
-
     public Instant getCompletedAt() {
         return completedAt;
     }
@@ -300,6 +247,10 @@ public class DailyMarketDataRun {
         return failedFileCount;
     }
 
+    public long getSourceCandleRowCount() {
+        return sourceCandleRowCount;
+    }
+
     public int getAggregatedRowCount() {
         return aggregatedRowCount;
     }
@@ -316,6 +267,14 @@ public class DailyMarketDataRun {
         return skippedFeatureCount;
     }
 
+    public long getFeatureRowCount() {
+        return generatedFeatureCount + skippedFeatureCount;
+    }
+
+    public long getTotalProcessedRowCount() {
+        return sourceCandleRowCount + aggregatedRowCount + getFeatureRowCount();
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }
@@ -328,7 +287,7 @@ public class DailyMarketDataRun {
         return status != DailyMarketDataRunStatus.COMPLETED
             && status != DailyMarketDataRunStatus.STALE
             && status != DailyMarketDataRunStatus.RETRY_EXHAUSTED
-            && missingFileCount > 0
+            && (missingFileCount > 0 || checkErrorFileCount > 0)
             && (nextSourceCheckAt == null || !nextSourceCheckAt.isAfter(now));
     }
 
@@ -338,14 +297,31 @@ public class DailyMarketDataRun {
         Instant checkedAt,
         Duration retryInterval
     ) {
-        if (readyFileCount < 0 || readyFileCount > expectedFileCount) {
-            throw new IllegalArgumentException("readyFileCount must be within the expected file count.");
-        }
+        recordSourceCheck(
+            readyFileCount,
+            expectedFileCount - readyFileCount,
+            0,
+            publicationDetected,
+            checkedAt,
+            retryInterval
+        );
+    }
+
+    public void recordSourceCheck(
+        int readyFileCount,
+        int missingFileCount,
+        int checkErrorFileCount,
+        boolean publicationDetected,
+        Instant checkedAt,
+        Duration retryInterval
+    ) {
+        validateSourceFileCounts(readyFileCount, missingFileCount, checkErrorFileCount);
         if (retryInterval.isZero() || retryInterval.isNegative()) {
             throw new IllegalArgumentException("retryInterval must be greater than zero.");
         }
         this.readyFileCount = readyFileCount;
-        missingFileCount = expectedFileCount - readyFileCount;
+        this.missingFileCount = missingFileCount;
+        this.checkErrorFileCount = checkErrorFileCount;
         if (firstSourceCheckedAt == null) {
             firstSourceCheckedAt = checkedAt;
         }
@@ -361,9 +337,16 @@ public class DailyMarketDataRun {
             return;
         }
 
+        if (missingFileCount == 0 && checkErrorFileCount > 0) {
+            status = DailyMarketDataRunStatus.WAITING_SOURCE;
+            errorMessage = "One or more Binance daily source checks failed and will be retried.";
+            nextSourceCheckAt = checkedAt.plus(retryInterval);
+            return;
+        }
+
         sourceCheckAttemptCount++;
 
-        if (missingFileCount == 0) {
+        if (missingFileCount == 0 && checkErrorFileCount == 0) {
             status = DailyMarketDataRunStatus.READY;
             sourceReadyAt = checkedAt;
             nextSourceCheckAt = null;
@@ -385,114 +368,15 @@ public class DailyMarketDataRun {
         nextSourceCheckAt = checkedAt.plus(retryInterval);
     }
 
-    public boolean claimPipeline(String executionToken, Instant claimedAt, Instant leaseUntil) {
-        if (status == DailyMarketDataRunStatus.COMPLETED
-            || status == DailyMarketDataRunStatus.RETRY_EXHAUSTED) {
-            return false;
-        }
-        if (status != DailyMarketDataRunStatus.READY
-            && status != DailyMarketDataRunStatus.INGESTING
-            && status != DailyMarketDataRunStatus.AGGREGATING
-            && status != DailyMarketDataRunStatus.GENERATING_FEATURES
-            && status != DailyMarketDataRunStatus.FAILED) {
-            throw new IllegalStateException("Daily pipeline can start only after every source file is ready.");
-        }
-        if (pipelineExecutionToken != null
-            && pipelineLeaseUntil != null
-            && pipelineLeaseUntil.isAfter(claimedAt)) {
-            throw new IllegalStateException("Daily pipeline is already running with an active lease.");
-        }
-        if (executionToken == null || executionToken.isBlank() || leaseUntil == null || !leaseUntil.isAfter(claimedAt)) {
-            throw new IllegalArgumentException("A valid pipeline execution token and lease are required.");
-        }
-
-        pipelineExecutionToken = executionToken;
-        pipelineLeaseUntil = leaseUntil;
-        pipelineAttemptCount++;
-        failedAt = null;
-        failureStage = null;
-        errorMessage = null;
-        status = nextIncompleteStage();
-        markStageStarted(status, claimedAt);
-        return true;
-    }
-
-    public void completeIngestion(
-        String executionToken,
-        int importedFileCount,
-        int failedFileCount,
-        Instant completedAt,
-        Instant nextLeaseUntil
+    private void validateSourceFileCounts(
+        int readyFileCount,
+        int missingFileCount,
+        int checkErrorFileCount
     ) {
-        requireOwnedStage(executionToken, DailyMarketDataRunStatus.INGESTING);
-        if (importedFileCount != expectedFileCount || failedFileCount != 0) {
-            throw new IllegalStateException("Every expected daily file must be imported before aggregation.");
+        if (readyFileCount < 0 || missingFileCount < 0 || checkErrorFileCount < 0
+            || readyFileCount + missingFileCount + checkErrorFileCount != expectedFileCount) {
+            throw new IllegalArgumentException("Source file counts must be non-negative and total expectedFileCount.");
         }
-        this.importedFileCount = importedFileCount;
-        this.failedFileCount = failedFileCount;
-        ingestionCompletedAt = completedAt;
-        status = DailyMarketDataRunStatus.AGGREGATING;
-        aggregationStartedAt = completedAt;
-        pipelineLeaseUntil = nextLeaseUntil;
-    }
-
-    public void recordIngestionProgress(
-        String executionToken,
-        int importedFileCount,
-        int failedFileCount
-    ) {
-        requireOwnedStage(executionToken, DailyMarketDataRunStatus.INGESTING);
-        if (importedFileCount < 0 || failedFileCount < 0 || importedFileCount + failedFileCount > expectedFileCount) {
-            throw new IllegalArgumentException("Ingestion progress counts are outside the expected file count.");
-        }
-        this.importedFileCount = importedFileCount;
-        this.failedFileCount = failedFileCount;
-    }
-
-    public void completeAggregation(
-        String executionToken,
-        int aggregatedRowCount,
-        Instant completedAt,
-        Instant nextLeaseUntil
-    ) {
-        requireOwnedStage(executionToken, DailyMarketDataRunStatus.AGGREGATING);
-        if (aggregatedRowCount < 0) {
-            throw new IllegalArgumentException("aggregatedRowCount must not be negative.");
-        }
-        this.aggregatedRowCount = aggregatedRowCount;
-        aggregationCompletedAt = completedAt;
-        status = DailyMarketDataRunStatus.GENERATING_FEATURES;
-        featureStartedAt = completedAt;
-        pipelineLeaseUntil = nextLeaseUntil;
-    }
-
-    public void completeFeatures(
-        String executionToken,
-        long generatedFeatureCount,
-        long affectedFeatureCount,
-        long skippedFeatureCount,
-        Instant completedAt
-    ) {
-        requireOwnedStage(executionToken, DailyMarketDataRunStatus.GENERATING_FEATURES);
-        if (generatedFeatureCount < 0 || affectedFeatureCount < 0 || skippedFeatureCount < 0) {
-            throw new IllegalArgumentException("Feature result counts must not be negative.");
-        }
-        this.generatedFeatureCount = generatedFeatureCount;
-        this.affectedFeatureCount = affectedFeatureCount;
-        this.skippedFeatureCount = skippedFeatureCount;
-        featureCompletedAt = completedAt;
-        this.completedAt = completedAt;
-        status = DailyMarketDataRunStatus.COMPLETED;
-        releasePipelineLease();
-    }
-
-    public void failPipeline(String executionToken, String errorMessage, Instant failedAt) {
-        requireExecutionToken(executionToken);
-        failureStage = status.name();
-        status = DailyMarketDataRunStatus.FAILED;
-        this.errorMessage = errorMessage;
-        this.failedAt = failedAt;
-        releasePipelineLease();
     }
 
     public void summarizeSymbolRuns(
@@ -517,13 +401,11 @@ public class DailyMarketDataRun {
         }
         this.importedFileCount = summary.importedFileCount();
         this.failedFileCount = summary.failedFileCount();
+        this.sourceCandleRowCount = summary.sourceCandleRowCount();
         this.aggregatedRowCount = summary.aggregatedRowCount();
         this.generatedFeatureCount = summary.generatedFeatureCount();
         this.affectedFeatureCount = summary.affectedFeatureCount();
         this.skippedFeatureCount = summary.skippedFeatureCount();
-        pipelineExecutionToken = null;
-        pipelineLeaseUntil = null;
-
         if (completedSymbolCount == symbolRunCount) {
             status = DailyMarketDataRunStatus.COMPLETED;
             completedAt = summarizedAt;
@@ -556,9 +438,12 @@ public class DailyMarketDataRun {
         }
         failedAt = null;
         failureStage = null;
-        if (missingFileCount == 0 && activeSymbolCount > 0) {
+        if (missingFileCount == 0 && checkErrorFileCount == 0 && activeSymbolCount > 0) {
             status = DailyMarketDataRunStatus.READY;
             errorMessage = null;
+        } else if (missingFileCount == 0 && checkErrorFileCount > 0) {
+            status = DailyMarketDataRunStatus.WAITING_SOURCE;
+            errorMessage = "One or more Binance daily source checks failed and will be retried.";
         } else if (sourceCheckAttemptCount >= sourceDelayWarningAttempts) {
             status = DailyMarketDataRunStatus.SOURCE_NOT_READY;
             errorMessage = "One or more symbol source groups are delayed beyond the warning threshold.";
@@ -566,47 +451,6 @@ public class DailyMarketDataRun {
             status = DailyMarketDataRunStatus.WAITING_SOURCE;
             errorMessage = null;
         }
-    }
-
-    private DailyMarketDataRunStatus nextIncompleteStage() {
-        if (ingestionCompletedAt == null) {
-            return DailyMarketDataRunStatus.INGESTING;
-        }
-        if (aggregationCompletedAt == null) {
-            return DailyMarketDataRunStatus.AGGREGATING;
-        }
-        if (featureCompletedAt == null) {
-            return DailyMarketDataRunStatus.GENERATING_FEATURES;
-        }
-        return DailyMarketDataRunStatus.COMPLETED;
-    }
-
-    private void markStageStarted(DailyMarketDataRunStatus stage, Instant startedAt) {
-        switch (stage) {
-            case INGESTING -> ingestionStartedAt = startedAt;
-            case AGGREGATING -> aggregationStartedAt = startedAt;
-            case GENERATING_FEATURES -> featureStartedAt = startedAt;
-            default -> {
-            }
-        }
-    }
-
-    private void requireOwnedStage(String executionToken, DailyMarketDataRunStatus expectedStatus) {
-        requireExecutionToken(executionToken);
-        if (status != expectedStatus) {
-            throw new IllegalStateException("Daily pipeline stage mismatch. expected=" + expectedStatus + ", actual=" + status);
-        }
-    }
-
-    private void requireExecutionToken(String executionToken) {
-        if (pipelineExecutionToken == null || !pipelineExecutionToken.equals(executionToken)) {
-            throw new IllegalStateException("Daily pipeline execution token does not own this run.");
-        }
-    }
-
-    private void releasePipelineLease() {
-        pipelineExecutionToken = null;
-        pipelineLeaseUntil = null;
     }
 
     @PrePersist

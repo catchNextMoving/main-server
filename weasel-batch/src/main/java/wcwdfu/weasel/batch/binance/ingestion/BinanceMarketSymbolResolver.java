@@ -1,7 +1,9 @@
 package wcwdfu.weasel.batch.binance.ingestion;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Locale;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import wcwdfu.weasel.batch.binance.dto.BinanceSymbolInfo;
 import wcwdfu.weasel.market.symbol.domain.Exchange;
@@ -11,13 +13,11 @@ import wcwdfu.weasel.market.symbol.domain.MarketType;
 import wcwdfu.weasel.market.symbol.infra.MarketSymbolRepository;
 
 @Component
+@RequiredArgsConstructor
 public class BinanceMarketSymbolResolver {
 
     private final MarketSymbolRepository marketSymbolRepository;
-
-    public BinanceMarketSymbolResolver(MarketSymbolRepository marketSymbolRepository) {
-        this.marketSymbolRepository = marketSymbolRepository;
-    }
+    private final Clock clock;
 
     public MarketSymbol findOrCreate(MarketType marketType, String symbol) {
         String normalizedSymbol = symbol.toUpperCase(Locale.ROOT);
@@ -38,7 +38,7 @@ public class BinanceMarketSymbolResolver {
     }
 
     public MarketSymbol findOrCreate(BinanceSymbolInfo symbolInfo) {
-        Instant observedAt = Instant.now();
+        Instant observedAt = Instant.now(clock);
         return marketSymbolRepository
             .findByExchangeAndMarketTypeAndSymbol(
                 Exchange.BINANCE.name(),

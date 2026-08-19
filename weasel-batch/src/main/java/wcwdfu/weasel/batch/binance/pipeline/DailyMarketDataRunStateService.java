@@ -1,7 +1,9 @@
 package wcwdfu.weasel.batch.binance.pipeline;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,27 +15,22 @@ import wcwdfu.weasel.market.collection.infra.DailyMarketDataRunRepository;
 import wcwdfu.weasel.market.collection.infra.DailyMarketDataSymbolRunRepository;
 
 @Service
+@RequiredArgsConstructor
 public class DailyMarketDataRunStateService {
 
     private final DailyMarketDataRunRepository runRepository;
     private final DailyMarketDataSymbolRunRepository symbolRunRepository;
-
-    public DailyMarketDataRunStateService(
-        DailyMarketDataRunRepository runRepository,
-        DailyMarketDataSymbolRunRepository symbolRunRepository
-    ) {
-        this.runRepository = runRepository;
-        this.symbolRunRepository = symbolRunRepository;
-    }
+    private final Clock clock;
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void summarizeSymbols(Long runId) {
+    public DailyMarketDataPipelineResult summarizeAndResult(Long runId) {
         DailyMarketDataRun run = lockedRun(runId);
         List<DailyMarketDataSymbolRun> symbolRuns = symbolRunRepository
             .findAllByDailyRunIdOrderByIdAsc(runId);
         DailyMarketDataSymbolRunSummary summary = DailyMarketDataSymbolRunSummary.from(symbolRuns);
-        run.summarizeSymbolRuns(summary, Instant.now());
+        run.summarizeSymbolRuns(summary, Instant.now(clock));
         runRepository.saveAndFlush(run);
+        return result(run, summary);
     }
 
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
@@ -43,6 +40,13 @@ public class DailyMarketDataRunStateService {
         List<DailyMarketDataSymbolRun> symbolRuns = symbolRunRepository
             .findAllByDailyRunIdOrderByIdAsc(runId);
         DailyMarketDataSymbolRunSummary summary = DailyMarketDataSymbolRunSummary.from(symbolRuns);
+        return result(run, summary);
+    }
+
+    private DailyMarketDataPipelineResult result(
+        DailyMarketDataRun run,
+        DailyMarketDataSymbolRunSummary summary
+    ) {
         return new DailyMarketDataPipelineResult(
             run.getId(),
             run.getStatus(),

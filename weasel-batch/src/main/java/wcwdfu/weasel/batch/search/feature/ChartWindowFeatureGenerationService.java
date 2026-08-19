@@ -19,6 +19,7 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.LongAdder;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -26,21 +27,12 @@ import wcwdfu.weasel.batch.search.dto.ChartWindowFeatureGenerationRequest;
 import wcwdfu.weasel.batch.search.dto.ChartWindowFeatureGenerationResult;
 
 @Service
+@RequiredArgsConstructor
 public class ChartWindowFeatureGenerationService {
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
     private final ChartWindowFeatureCalculator calculator;
     private final ChartWindowFeatureWriter writer;
-
-    public ChartWindowFeatureGenerationService(
-        NamedParameterJdbcTemplate jdbcTemplate,
-        ChartWindowFeatureCalculator calculator,
-        ChartWindowFeatureWriter writer
-    ) {
-        this.jdbcTemplate = jdbcTemplate;
-        this.calculator = calculator;
-        this.writer = writer;
-    }
 
     public ChartWindowFeatureGenerationResult generate(ChartWindowFeatureGenerationRequest request) {
         List<ChartWindowFeatureSymbol> symbols = findSymbols(request);

@@ -81,6 +81,39 @@ class BinanceZipDownloaderTest {
     }
 
     @Test
+    void shouldDownloadUnicodeBinanceSymbolIntoContainedPath() throws IOException {
+        byte[] zipBody = "unicode-symbol-binance-zip".getBytes(StandardCharsets.UTF_8);
+        startServer(zipBody, sha256(zipBody));
+        BinanceZipDownloader downloader = new BinanceZipDownloader(storageDirectory.toString());
+        String symbol = "币安人生USDT";
+
+        DownloadedBinanceFile downloadedFile = downloader.download(
+            request(MarketType.USD_M_FUTURES, symbol),
+            sourceUrl(symbol + "-5m-2025-01-01.zip")
+        );
+
+        assertThat(downloadedFile.path()).isEqualTo(
+            storageDirectory.toAbsolutePath().resolve("futures-um/daily/币安人生USDT/5m/2025-01-01.zip")
+        );
+        assertThat(downloadedFile.path()).startsWith(storageDirectory.toAbsolutePath());
+        assertThat(Files.readAllBytes(downloadedFile.path())).isEqualTo(zipBody);
+    }
+
+    @Test
+    void shouldStillRejectPathTraversalSegments() throws IOException {
+        byte[] zipBody = "unsafe-symbol-binance-zip".getBytes(StandardCharsets.UTF_8);
+        startServer(zipBody, sha256(zipBody));
+        BinanceZipDownloader downloader = new BinanceZipDownloader(storageDirectory.toString());
+
+        assertThatThrownBy(() -> downloader.download(
+            request(MarketType.SPOT, "../BTCUSDT"),
+            sourceUrl("BTCUSDT-5m-2025-01-01.zip")
+        ))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("Invalid Binance symbol path segment");
+    }
+
+    @Test
     void shouldDeleteTemporaryFileAndRejectChecksumMismatch() throws IOException {
         byte[] zipBody = "corrupted-binance-zip".getBytes(StandardCharsets.UTF_8);
         startServer(zipBody, "0".repeat(64));
@@ -99,9 +132,13 @@ class BinanceZipDownloaderTest {
     }
 
     private BinanceKlineIngestionRequest request(MarketType marketType) {
+        return request(marketType, "BTCUSDT");
+    }
+
+    private BinanceKlineIngestionRequest request(MarketType marketType, String symbol) {
         return new BinanceKlineIngestionRequest(
             marketType,
-            "BTCUSDT",
+            symbol,
             "5m",
             MarketDataPeriodType.DAILY,
             LocalDate.parse("2025-01-01")

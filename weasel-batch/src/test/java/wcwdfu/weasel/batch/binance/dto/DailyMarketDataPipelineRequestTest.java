@@ -24,7 +24,8 @@ class DailyMarketDataPipelineRequestTest {
         assertThat(request.featureIntervals()).containsExactly("1h", "4h", "1d");
         assertThat(request.featureWindowSizes()).containsExactly(24, 48);
         assertThat(request.ingestionAttemptsPerRun()).isEqualTo(2);
-        assertThat(request.pipelineLeaseDuration()).isEqualTo(Duration.ofHours(6));
+        assertThat(request.ingestionLeaseDuration()).isEqualTo(Duration.ofMinutes(10));
+        assertThat(request.pipelineLeaseDuration()).isEqualTo(Duration.ofMinutes(10));
         assertThat(request.featureRequest(java.util.List.of("BTCUSDT")).workerCount()).isEqualTo(1);
         assertThat(request.featureRequest(java.util.List.of("BTCUSDT")).startTime())
             .isEqualTo(Instant.parse("2026-08-13T00:00:00Z"));

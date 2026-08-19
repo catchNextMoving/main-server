@@ -13,7 +13,8 @@ import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import wcwdfu.weasel.batch.binance.pipeline.DailyMarketDataCoordinatorExecutionLock;
+import wcwdfu.weasel.batch.binance.pipeline.BinanceBatchAdvisoryLocks;
+import wcwdfu.weasel.batch.binance.pipeline.PostgresSessionAdvisoryLockManager;
 
 @Component
 public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCodeGenerator {
@@ -28,12 +29,10 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
     private final Job ensureCandlePartitionsJob;
     private final Job aggregateKlineCandlesJob;
     private final Job generateChartWindowFeaturesJob;
-    private final Job syncBinanceSymbolCatalogJob;
-    private final Job checkDailyKlineSourceJob;
     private final Job runDailyMarketDataPipelineJob;
     private final Environment environment;
     private final BinanceJobParameterFactory parameterFactory;
-    private final DailyMarketDataCoordinatorExecutionLock coordinatorExecutionLock;
+    private final PostgresSessionAdvisoryLockManager advisoryLockManager;
     private int exitCode;
 
     public BinanceKlineIngestionJobRunner(
@@ -45,12 +44,10 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
         @Qualifier("ensureCandlePartitionsJob") Job ensureCandlePartitionsJob,
         @Qualifier("aggregateKlineCandlesJob") Job aggregateKlineCandlesJob,
         @Qualifier("generateChartWindowFeaturesJob") Job generateChartWindowFeaturesJob,
-        @Qualifier("syncBinanceSymbolCatalogJob") Job syncBinanceSymbolCatalogJob,
-        @Qualifier("checkDailyKlineSourceJob") Job checkDailyKlineSourceJob,
         @Qualifier("runDailyMarketDataPipelineJob") Job runDailyMarketDataPipelineJob,
         Environment environment,
         BinanceJobParameterFactory parameterFactory,
-        DailyMarketDataCoordinatorExecutionLock coordinatorExecutionLock
+        PostgresSessionAdvisoryLockManager advisoryLockManager
     ) {
         this.jobOperator = jobOperator;
         this.discoverMonthlyKlineJob = discoverMonthlyKlineJob;
@@ -60,12 +57,10 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
         this.ensureCandlePartitionsJob = ensureCandlePartitionsJob;
         this.aggregateKlineCandlesJob = aggregateKlineCandlesJob;
         this.generateChartWindowFeaturesJob = generateChartWindowFeaturesJob;
-        this.syncBinanceSymbolCatalogJob = syncBinanceSymbolCatalogJob;
-        this.checkDailyKlineSourceJob = checkDailyKlineSourceJob;
         this.runDailyMarketDataPipelineJob = runDailyMarketDataPipelineJob;
         this.environment = environment;
         this.parameterFactory = parameterFactory;
-        this.coordinatorExecutionLock = coordinatorExecutionLock;
+        this.advisoryLockManager = advisoryLockManager;
     }
 
     @Override
@@ -100,7 +95,7 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
     }
 
     private void runDailyPipelineWithLock(String requestedJob, JobParameters parameters) throws Exception {
-        var lockHandle = coordinatorExecutionLock.tryAcquire();
+        var lockHandle = advisoryLockManager.tryAcquire(BinanceBatchAdvisoryLocks.DAILY_COORDINATOR);
         if (lockHandle.isEmpty()) {
             log.warn("Daily Binance coordinator skipped: ALREADY_RUNNING");
             exitCode = 0;
@@ -135,10 +130,6 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
                 aggregateKlineCandlesJob;
             case "generate-chart-window-features", BinanceKlineIngestionJobConfig.GENERATE_CHART_WINDOW_FEATURES_JOB_NAME ->
                 generateChartWindowFeaturesJob;
-            case "sync-symbols", BinanceKlineIngestionJobConfig.SYNC_SYMBOL_CATALOG_JOB_NAME ->
-                syncBinanceSymbolCatalogJob;
-            case "check-daily-source", BinanceKlineIngestionJobConfig.CHECK_DAILY_SOURCE_JOB_NAME ->
-                checkDailyKlineSourceJob;
             case "run-daily-pipeline", BinanceKlineIngestionJobConfig.RUN_DAILY_PIPELINE_JOB_NAME ->
                 runDailyMarketDataPipelineJob;
             default -> throw new IllegalArgumentException("Unsupported Binance ingestion job: " + requestedJob);

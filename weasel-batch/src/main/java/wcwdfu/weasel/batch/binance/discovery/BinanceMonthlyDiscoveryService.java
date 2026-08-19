@@ -2,6 +2,7 @@ package wcwdfu.weasel.batch.binance.discovery;
 
 import java.util.ArrayList;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -23,6 +24,7 @@ import wcwdfu.weasel.market.symbol.domain.MarketSymbolStatus;
 import wcwdfu.weasel.market.symbol.domain.MarketType;
 
 @Service
+@RequiredArgsConstructor
 public class BinanceMonthlyDiscoveryService {
 
     private static final Logger log = LoggerFactory.getLogger(BinanceMonthlyDiscoveryService.class);
@@ -32,20 +34,6 @@ public class BinanceMonthlyDiscoveryService {
     private final BinanceMarketSymbolResolver marketSymbolResolver;
     private final KlineIntervalRepository intervalRepository;
     private final MarketDataFileRepository dataFileRepository;
-
-    public BinanceMonthlyDiscoveryService(
-        BinanceExchangeInfoClient exchangeInfoClient,
-        BinancePublicDataClient publicDataClient,
-        BinanceMarketSymbolResolver marketSymbolResolver,
-        KlineIntervalRepository intervalRepository,
-        MarketDataFileRepository dataFileRepository
-    ) {
-        this.exchangeInfoClient = exchangeInfoClient;
-        this.publicDataClient = publicDataClient;
-        this.marketSymbolResolver = marketSymbolResolver;
-        this.intervalRepository = intervalRepository;
-        this.dataFileRepository = dataFileRepository;
-    }
 
     public BinanceMonthlyDiscoveryResult discover(BinanceMonthlyDiscoveryRequest request) {
         int scannedFileCount = 0;

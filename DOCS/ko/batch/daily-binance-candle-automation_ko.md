@@ -118,7 +118,7 @@ Spring Batch 실행 자체가 `COMPLETED`면 프로세스 종료 코드는 `0`, 
 - 심볼 pipeline 실패는 같은 배치 실행 안에서 즉시 재시도하거나 마지막에 다시 queue에 넣지 않는다. 해당 worker는 다음 심볼을 처리하고, 실패 심볼은 다음 외부 스케줄러 호출에서 최초 미완료 단계부터 재개한다.
 - `--pipeline-failure-limit` 값은 manifest를 처음 만드는 시점에 `daily_market_data_run.pipeline_failure_limit`으로 저장한다. 기본값은 3, 허용 범위는 1~100이다. 이후 같은 run을 재실행할 때 실행 인자가 달라져도 최초 저장 정책을 사용한다.
 - 동일 단계의 연속 외부 실행 실패가 저장된 제한에 도달하면 심볼을 `RETRY_EXHAUSTED`로 전환하고 자동 처리 대상에서 제외한다. 한 단계가 성공해 다음 단계로 넘어가면 연속 실패 횟수는 0으로 초기화한다.
-- 동시 실행 방지를 위한 실행 token과 pipeline lease도 심볼 작업별로 소유한다. 기본 lease는 360분이며 `--daily-pipeline-lease-minutes`로 조정한다.
+- 동시 실행 방지를 위한 실행 token과 pipeline lease도 심볼 작업별로 소유한다. 기본 lease는 10분이며 `--daily-pipeline-lease-minutes`로 조정한다.
 - 정상 lease가 살아 있는 동일 심볼 작업은 다른 실행이 선점하지 못한다. 한 심볼의 실패나 활성 lease는 다음 심볼 처리를 막지 않는다.
 
 기본 fixed-window 정책은 기존 `chart-window-v1`, 지원 interval, window size `12,24,48,72,96,120,144`다. 소스 수집 interval과 feature interval 옵션이 충돌하지 않도록 feature 쪽은 별도 옵션을 사용한다.
@@ -135,8 +135,10 @@ manifest에 명시적으로 포함된 심볼은 파이프라인 실행 중 현�
 
 ### 어드민 조회를 위한 상태 계층
 
-배치 상태는 추후 어드민 API에서 그대로 조회할 수 있도록 세 단계로 저장한다.
+배치 상태는 어드민 API에서 그대로 조회할 수 있도록 네 계층으로 저장한다.
 
+- `daily_market_data_batch_execution`과 target snapshot: 실제 Spring Batch Job 전체 시간, 계획 UTC 대상일,
+  현재 처리 위치, 요청일/복구일 구분, 대상일별 실제 처리 시간
 - `daily_market_data_run`: 날짜와 scope별 상위 상태, 전체 파일 수와 처리 결과 합계, 생성 시 확정한 pipeline 실패 제한
 - `daily_market_data_symbol_run`: 날짜·시장·심볼별 준비 확인 횟수, 다음 확인 시각, pipeline 단계, lease, 실패 단계와 결과 합계
 - `daily_market_data_expected_file`: 심볼 작업 아래의 `5m,1h,1d` ZIP/CHECKSUM 상태와 연결된 `market_data_file`
@@ -152,8 +154,12 @@ CHECKSUM 검증을 통과한 ZIP에 대해 다음을 추가 확인한다.
 - CSV에 캔들 행이 하나 이상 존재
 - 모든 open time이 요청한 UTC 일 또는 월 범위 안에 존재
 - close time이 open time보다 뒤이고 해당 interval 범위를 넘지 않음
-- 첫 캔들부터 마지막 캔들까지 중복, 역순, 중간 interval 누락이 없음
-- upsert 후 `source_file_id`로 다시 센 DB 행 수가 파싱 행 수와 일치
+- 같은 open time의 행이 여러 개면 모든 적재 필드가 완전히 같은 행만 하나로 축약한다. 값이 하나라도 다른 충돌 행은 실패한다.
+- 축약 후 첫 캔들부터 마지막 캔들까지 역순이나 중간 interval 누락이 없음
+- upsert 후 `source_file_id`로 다시 센 DB 행 수가 축약 후 행 수와 일치
+
+동일 행을 축약한 파일은 성공 상태를 유지하되 `market_data_file`에 원본 행 수, 적재 행 수,
+`deduplicated_row_count`, `ingestion_warning_message`를 기록한다. 어드민 파일 상세에서도 이 경고를 조회할 수 있다.
 
 신규 상장 첫날과 거래 종료일의 파일은 앞이나 뒤가 부분 구간일 수 있으므로 하루 고정 행 수를 요구하지 않는다. 다만 파일 내부 구간의 중간 누락은 실패로 처리한다.
 
@@ -193,7 +199,10 @@ CHECKSUM 검증을 통과한 ZIP에 대해 다음을 추가 확인한다.
 - ZIP과 CHECKSUM이 하나도 발견되지 않은 업로드 시작 전 확인은 시도 횟수를 증가시키지 않는다.
 - 기대 파일 객체 하나라도 발견된 확인부터 시도 횟수를 증가시킨다.
 - `next_source_check_at` 이전 재호출은 현재 상태만 반환하고 Binance public data를 다시 조회하지 않는다.
-- 네트워크 또는 Binance listing 조회 실패는 시도 횟수를 소비하지 않고 Job 자체를 실패시킨다.
+- 개별 파일의 HTTP timeout·5xx 같은 확인 실패는 `CHECK_ERROR`로 저장하고, 같은 확인에서 성공한 다른 파일 결과는 정상 반영한다.
+- `CHECK_ERROR`는 실제 객체 부재를 확인한 `MISSING_ZIP`/`MISSING_CHECKSUM`과 구분하며 소스 공개 지연 횟수를 소비하지 않는다.
+- 개별 파일 HTTP 확인은 즉시 재시도하지 않는다. 오류 파일만 `next_source_check_at` 이후 다음 외부 배치 실행에서 다시 확인한다.
+- `exchangeInfo` 동기화처럼 파일 단위로 격리할 수 없는 선행 조회 실패는 해당 날짜 실행을 실패시키고 다음 coordinator 실행에서 다시 시도한다.
 - 각 심볼의 기대 파일이 모두 `READY`가 되는 즉시 그 심볼 작업을 `READY`로 전환한다.
 - 다른 심볼이 `SOURCE_NOT_READY`여도 준비된 심볼의 적재·집계·feature 생성을 진행한다.
 - 지연 경고 임계치 이후 해당 심볼의 `SOURCE_NOT_READY`에서만 4시간 간격 자동 확인을 계속한다.
@@ -209,17 +218,13 @@ Binance `exchangeInfo`에 새 심볼이 나타나면 `market_symbol`에 자동 �
 
 신규 심볼은 상장 첫날의 일부 시간만 캔들이 존재할 수 있다. 따라서 모든 심볼에 고정적으로 `5m=288`, `1h=24`, `1d=1`을 요구하지 않는다. 상장 유효 시각 또는 최초 관측 시각과 Binance 메타데이터를 이용해 기대 범위를 계산해야 한다.
 
-USD-M은 `onboardDate`를 제공하지만 SPOT `exchangeInfo`는 상장 시각을 제공하지 않는다. 현재 구현은 누락 방지를 우선해 준비 확인 시점의 SPOT `TRADING` 심볼을 보수적으로 manifest에 포함한다. 오늘 새로 상장된 SPOT 심볼이 어제 파일 대상에 포함돼 해당 심볼 작업을 `SOURCE_NOT_READY`로 만들 가능성이 있지만, 다른 심볼 처리는 계속된다. 이 경우 누락 manifest를 확인해 수동 판정한다. 상태 관측 이력이 쌓인 뒤 최초 상장일 판정 정책을 별도로 개선한다.
+USD-M은 `onboardDate`를 `provider_listed_at`으로 저장하고 일일 manifest에서 실제 상장 시각으로 우선 사용한다. SPOT처럼 거래소가 상장 시각을 제공하지 않는 경우에는 `first_seen_at`을 사용하되, 해당 시장의 카탈로그 관측이 시작된 이후 날짜에만 상장 하한으로 신뢰한다. 따라서 오늘 처음 관측된 SPOT 심볼이나 대상일 뒤 상장한 USD-M 심볼이 어제 또는 과거 날짜의 기대 파일로 잘못 고정되지 않으며, 카탈로그 구축 이전 과거 날짜에서는 늦게 관측했다는 이유만으로 기존 SPOT 심볼을 제외하지 않는다. 이미 생성된 manifest는 재현성을 위해 변경하지 않으며 같은 scope의 재실행에서 그대로 재사용한다.
 
 ### 거래 지원 종료와 상장 폐지
 
 과거 캔들과 `market_symbol` row는 삭제하지 않는다. 상태만 `HALT`, `BREAK`, `DELISTED` 등으로 갱신하고, 신규 daily 수집 대상에서 제외한다.
 
-`sync-symbols` Job은 전체 심볼 상태를 읽어 신규 심볼, Binance 원문 상태, 최초/마지막 관측 시각과 상태 변경 이력을 동기화한다.
-
-```powershell
-.\gradlew.bat :weasel-batch:bootRun --args="--job=sync-symbols --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT"
-```
+심볼 카탈로그 동기화는 `run-daily-pipeline`의 준비 단계에서만 수행한다. 별도 `sync-symbols` Job은 제공하지 않는다. 준비 단계는 전체 심볼 상태를 읽어 신규 심볼, Binance 원문 상태, 최초/마지막 관측 시각과 상태 변경 이력을 동기화한다.
 
 상태 처리 기준:
 
@@ -254,6 +259,10 @@ CHECKSUM은 파일이 공식 archive와 바이트 단위로 같은지만 검증�
 ```
 
 다운로드 중에는 고유한 임시 파일을 사용하고, CHECKSUM 검증 후 최종 경로로 원자적 이동한다. 같은 최종 경로에 이미 파일이 있더라도 공식 CHECKSUM을 다시 읽어 로컬 SHA-256과 일치할 때만 재사용한다. 다운로드 결과의 저장 경로, 공식 checksum, `SHA-256`, 파일 크기는 `market_data_file`에 기록한다.
+
+Binance가 제공하는 중국어 등 Unicode 심볼도 동일한 경로 구조로 저장한다. 심볼 경로에는 Unicode 문자·숫자와 `_`, `-`만 허용하고 경로 구분자, 점 경로와 제어문자는 거부해 로컬 저장 루트 밖으로 벗어나는 것을 막는다.
+
+전체 실행의 운영 로그는 날짜 run과 심볼 실패 요약을 `INFO`/`WARN`에 남긴다. 정상 파일별 다운로드·적재와 파생 interval별 집계 상세는 `DEBUG`에서만 출력해 전체 심볼 실행의 로그량을 제한한다.
 
 일일 통합 파이프라인은 파일별 누적 `attempt_count`를 자동 재시도 제한으로 사용하지 않는다. 한 번의 외부 스케줄러 호출에서 각 파일을 최대 2회 즉시 시도하고(`--daily-ingestion-attempts-per-run`, 허용 범위 1~10), 두 번 모두 실패하면 해당 심볼을 `FAILED`로 기록한 뒤 다른 심볼 처리를 계속한다. 다음 외부 스케줄러 호출에서는 해당 파일에 다시 최대 2회의 기회를 부여한다. 동일 pipeline 단계의 연속 실패가 run의 `pipeline_failure_limit`에 도달하면 `RETRY_EXHAUSTED`로 전환해 자동 대상에서 제외한다. 기본 제한 3에서는 ingestion 단계의 파일별 실제 시도가 최대 6회일 수 있다. `attempt_count`는 운영 이력과 어드민 표시를 위한 실제 누적 선점 횟수로 보관하고, 자동 종료 판단은 심볼 run의 단계별 연속 실패 횟수로 수행한다.
 
@@ -291,12 +300,12 @@ worker는 처리할 `market_data_file`을 `FOR UPDATE SKIP LOCKED`로 선점한 
 - 기본 선택 상태: `DISCOVERED`, 재시도 시각이 지난 `FAILED`
 - lease가 만료된 `IMPORTING`: 상태 필터에 직접 넣지 않아도 자동 재선점
 - 최대 시도 횟수: 3회 (`--max-ingestion-attempts`)
-- lease: 60분 (`--ingestion-lease-minutes`)
+- lease: 10분 (`--ingestion-lease-minutes`)
 - 실패 후 재시도 대기: 30분 (`--ingestion-retry-delay-minutes`)
 - 기본 `claim-size`: 1개
 - 최대 시도 횟수를 소진한 실패 또는 만료 lease: `FAILED`로 유지하고 자동 선점 제외
 
-현재 worker는 파일 하나를 동기적으로 처리하므로 기본 `claim-size=1`로 기다리는 선점 row를 만들지 않는다. lease는 정상 파일 하나의 다운로드·파싱·DB upsert 최장 시간보다 길어야 한다. 운영 데이터에서 60분을 넘는 정상 처리가 확인되면 단순 재시도보다 lease 연장 heartbeat를 먼저 추가한다.
+현재 worker는 파일 하나를 동기적으로 처리하므로 기본 `claim-size=1`로 기다리는 선점 row를 만들지 않는다. lease는 정상 파일 하나의 다운로드·검증·파싱·DB upsert 최장 시간보다 길어야 한다. 현재 일일 실측치에는 기본 10분이 충분한 여유를 제공한다. 운영 데이터에서 정상 처리 시간이 10분에 접근하면 먼저 원인을 측정하고, 필요하면 lease 상향 또는 lease 연장 heartbeat를 적용한다.
 
 명시적인 `--statuses`에는 `DISCOVERED`, `DOWNLOADED`, `FAILED`만 허용한다. 활성 `IMPORTING`을 실수로 중복 처리하지 않도록 `IMPORTING` 직접 선택은 막고, 만료 여부를 확인한 자동 복구 경로만 사용한다.
 
@@ -345,7 +354,7 @@ monthly ZIP을 발견했다고 기존 데이터를 검증 없이 무조건 덮�
 - `V18__add_market_data_file_ingestion_lease.sql`: 수집 파일 claim·lease·독립 시도 횟수·재시도 시각
 - `V19__create_daily_market_data_pipeline.sql`: 날짜 coordinator, 심볼 run, expected-file manifest와 pipeline 진행 상태
 
-신규 DB는 V1~V20을 순서대로 적용한다. 통합 전 V20~V26까지 적용했던 로컬 DB는
+신규 DB는 현재 V1~V26을 순서대로 적용한다. 통합 전 V20~V26까지 적용했던 로컬 DB는
 `flyway_schema_history`와 schema-only 백업 후 V17~V19를 `repair`하고 구형 V20~V26
 이력 7행을 제거했다. 캔들 및 애플리케이션 테이블 데이터와 물리 스키마는 다시 쓰지 않았다.
 새 `V20__drop_redundant_kline_candle_lookup_index.sql`은 캔들 기본키와 같은 컬럼의 중복
@@ -355,11 +364,34 @@ lookup 인덱스만 제거하며 캔들 row와 기본키는 변경하지 않는�
 실패 횟수와 종료 시각을 추가한다. 진행 중인 소스 확인 run의 임계치는 `3회 경고/6회 STALE`로
 변경하고 완료·기존 `STALE` 이력은 그대로 둔다.
 
-`V22__harden_daily_batch_admin_and_retry_policy.sql`은 날짜 run에 `pipeline_failure_limit`을 추가하고 심볼 실패 횟수의 고정 상한 3을 제거한다. 또한 어드민 생명주기 분류의 scope·현재 상태·날짜별 상태 이력 조회 인덱스를 추가한다. 다음 신규 migration은 `V23`부터 시작한다.
+`V22__harden_daily_batch_admin_and_retry_policy.sql`은 날짜 run에 `pipeline_failure_limit`을 추가하고 심볼 실패 횟수의 고정 상한 3을 제거한다. 또한 어드민 생명주기 조회 인덱스의 기반을 추가한다.
+
+`V23__harden_daily_market_data_observability.sql`은 개별 파일 HTTP 확인 실패를 실제 미공개 상태와 분리하고,
+공식 CSV의 동일 행 축약 경고와 날짜·심볼 run의 원본 캔들 처리량 컬럼을 함께 추가한다. 파일 수 불변식은
+`ready + missing + checkError = expected`이며, 원본·적재·축약 행 수는
+`rowCount = importedRowCount + deduplicatedRowCount`를 만족한다.
+
+`V24__backfill_daily_source_candle_counts.sql`은 기존 run도 즉시 조회할 수 있도록 연결된 적재 완료 파일의
+`imported_row_count`를 심볼별로 합산하고 날짜 run 합계를 갱신한다. 스키마 변경과 기존 데이터 갱신을
+별도 migration으로 분리해 backfill 트랜잭션을 독립시킨다.
+
+`V25__create_daily_batch_execution_audit.sql`은 장기 누적 상태인 날짜 run과 실제 Spring Batch 실행을
+분리한 최종 감사 모델을 직접 생성한다. Job과 UTC 대상일별 상태·시간, `REQUESTED`/`BACKLOG`, 현재 진행,
+표시 TTL, 최초 target 계획 완료를 저장하고 run id와 대상일의 일치를 보장한다. 실행 책임이 심볼 run으로
+이동한 뒤 사용되지 않는 날짜 run의 pipeline token·lease·단계 시각도 제거한다.
+
+`V26__create_daily_symbol_lifecycle_observability.sql`은 현재 거래 가능/비거래/미지원 후보/미지원 확정 조회와 최근
+`DELISTED` 관측 인덱스를 추가하고, 카탈로그 동기화의 `NEW`와 `UNSUPPORTED_COMPLETED` 이벤트를 저장한다.
+이벤트는 `daily_run_id`와 UTC `target_day`를 복합 FK로 연결하며 날짜별·전체 최신순 조회 인덱스를 제공한다.
 
 ## coordinator DB 실행 lock
 
 `run-daily-pipeline` Job은 실행 전에 PostgreSQL session advisory lock을 획득하고 Job 전체가 끝날 때까지 전용 DB connection으로 유지한다. 캔들·feature·사용자 테이블 row를 잠그지 않고 daily coordinator 실행권만 직렬화한다. 두 번째 프로세스가 lock을 얻지 못하면 `ALREADY_RUNNING`을 로그에 남기고 외부 API, 심볼 동기화와 pipeline 작업 없이 종료 코드 `0`으로 끝난다. 프로세스가 비정상 종료돼도 DB session이 닫히면 advisory lock은 자동 해제된다. 명시적 unlock이 실패하면 잠긴 세션이 connection pool로 돌아가지 않도록 해당 connection을 폐기한다.
+
+심볼 카탈로그 동기화는 coordinator lock과 별도의 session advisory lock을 사용한다. 현재 이 기능을
+호출하는 곳은 `run-daily-pipeline` 준비 단계뿐이다. lock 소유 구간은 Binance `exchangeInfo` 조회부터
+catalog·run·생명주기 이벤트 저장 완료까지다. 외부 조회 중 DB 트랜잭션은 열지 않으며, lock을 얻지 못한
+실행은 `ALREADY_RUNNING`으로 실패한다.
 
 ## 온프레미스 서버 준비 후 작업
 
@@ -376,5 +408,4 @@ lookup 인덱스만 제거하며 캔들 row와 기본키는 변경하지 않는�
 - 디스크 용량 및 다운로드 임시 파일 정리 정책
 - `SOURCE_NOT_READY`, `STALE`, `RETRY_EXHAUSTED`, 최종 ingestion 실패, feature 실패 알림 채널
 - 서버 재부팅과 정전 후 missed run 복구 절차
-- 어드민에서 날짜 run을 펼친 심볼별 상태·확인 횟수·누락 파일·실패 단계 조회
 - 어드민에서 심볼별 `STALE` 조회와 명시적 재개 기능
