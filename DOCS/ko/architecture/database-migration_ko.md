@@ -36,20 +36,10 @@ V19__create_daily_market_data_pipeline.sql
 V20__drop_redundant_kline_candle_lookup_index.sql
 V21__add_daily_pipeline_retry_exhaustion.sql
 V22__harden_daily_batch_admin_and_retry_policy.sql
-V23__separate_daily_source_check_errors.sql
-V24__record_market_data_file_ingestion_warnings.sql
-V25__add_daily_batch_execution_history.sql
-V26__add_daily_source_candle_row_counts.sql
-V27__backfill_daily_source_candle_row_counts.sql
-V28__add_daily_target_execution_timing.sql
-V29__expand_daily_batch_execution_contract.sql
-V30__index_current_symbol_lifecycle.sql
-V31__add_daily_symbol_lifecycle_events.sql
-V32__harden_daily_batch_admin_model.sql
-V33__enforce_daily_batch_execution_snapshot_integrity.sql
-V34__persist_daily_batch_target_plan_completion.sql
-V35__index_global_daily_symbol_lifecycle_events.sql
-V36__remove_legacy_daily_run_pipeline_state.sql
+V23__harden_daily_market_data_observability.sql
+V24__backfill_daily_source_candle_counts.sql
+V25__create_daily_batch_execution_audit.sql
+V26__create_daily_symbol_lifecycle_observability.sql
 ```
 
 `V1`은 사용자 계정, 토큰, 본인인증 테이블을 생성한다.
@@ -67,18 +57,10 @@ Binance 일별 자동화의 기반 스키마는 응집도 기준으로 V17~V19�
 - `V20`: 기본키와 완전히 중복된 `idx_kline_candle_lookup` 제거
 - `V21`: pipeline 재시도 소진 상태와 3회 경고·6회 `STALE` 정책
 - `V22`: 날짜별 pipeline 실패 제한과 어드민 조회 인덱스
-- `V23`: 소스 확인 HTTP 오류와 실제 미공개 상태 분리
-- `V24`: 동일 CSV 행 축약 횟수와 ingestion warning 기록
-- `V25`: 실제 Spring Batch 실행과 계획 대상일 이력 분리
-- `V26~V27`: 원본 캔들 행 수 저장과 기존 데이터 backfill
-- `V28~V29`: UTC 대상일 처리시간을 execution target snapshot으로 이전할 기반 구성
-- `V30`: 현재 심볼 생명주기 조회 인덱스
-- `V31`: UTC 대상일별 `NEW`·`UNSUPPORTED_COMPLETED` 이벤트
-- `V32`: execution lease·enum 제약, 중복 run 시간 제거, 실제 조회 조건에 맞춘 인덱스
-- `V33`: execution target과 run의 대상일 및 실행시간 무결성 강화
-- `V34`: 최초 target 계획 완료 시각 저장과 재시작 시 snapshot 재사용
-- `V35`: 날짜 미지정 심볼 변경 이벤트 전체 목록의 최신순·event type 필터 인덱스
-- `V36`: 실제 심볼 run으로 책임이 이동한 날짜 run의 미사용 pipeline token·lease·단계 시각 제거
+- `V23`: 소스 확인 오류·동일 CSV 행 경고·원본 캔들 처리량을 위한 최종 관측 스키마
+- `V24`: 적재 완료 파일을 기준으로 기존 날짜·심볼 run의 원본 캔들 처리량 backfill
+- `V25`: 실제 Spring Batch 실행과 대상일 snapshot의 최종 감사 모델 및 날짜 run 레거시 실행 상태 제거
+- `V26`: 현재 심볼 상태와 UTC 대상일별 `NEW`·`UNSUPPORTED_COMPLETED` 이벤트의 최종 관측 모델
 
 로컬 DB에는 통합 전 `V20~V26` 성공 이력이 존재했지만 아직 단일 개발 DB만 사용하는
 출시 전 단계이므로, 2026-08-15에 `flyway_schema_history`와 schema-only 백업을 만든 뒤
@@ -86,4 +68,4 @@ V17~V19를 `repair`하고 구형 V20~V26 이력 7행을 제거했다. 캔들 및
 물리 스키마는 변경하지 않았다. 당시 로컬 DB와 신규 빈 DB를 V19에 맞춘 뒤, 새 V20으로
 기본키 인덱스와 중복된 캔들 lookup 인덱스만 제거한다. 캔들 row나 기본키는 변경하지 않는다.
 
-이후 스키마 변경은 기존 적용 migration을 수정하지 않고 현재 최신 버전 다음 번호의 새 migration으로 추가한다.
+현재 최신 migration은 V26이다. 이후 스키마 변경은 기존 적용 migration을 수정하지 않고 V27부터 추가한다.

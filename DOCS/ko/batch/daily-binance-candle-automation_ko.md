@@ -354,7 +354,7 @@ monthly ZIP을 발견했다고 기존 데이터를 검증 없이 무조건 덮�
 - `V18__add_market_data_file_ingestion_lease.sql`: 수집 파일 claim·lease·독립 시도 횟수·재시도 시각
 - `V19__create_daily_market_data_pipeline.sql`: 날짜 coordinator, 심볼 run, expected-file manifest와 pipeline 진행 상태
 
-신규 DB는 현재 V1~V36을 순서대로 적용한다. 통합 전 V20~V26까지 적용했던 로컬 DB는
+신규 DB는 현재 V1~V26을 순서대로 적용한다. 통합 전 V20~V26까지 적용했던 로컬 DB는
 `flyway_schema_history`와 schema-only 백업 후 V17~V19를 `repair`하고 구형 V20~V26
 이력 7행을 제거했다. 캔들 및 애플리케이션 테이블 데이터와 물리 스키마는 다시 쓰지 않았다.
 새 `V20__drop_redundant_kline_candle_lookup_index.sql`은 캔들 기본키와 같은 컬럼의 중복
@@ -366,50 +366,23 @@ lookup 인덱스만 제거하며 캔들 row와 기본키는 변경하지 않는�
 
 `V22__harden_daily_batch_admin_and_retry_policy.sql`은 날짜 run에 `pipeline_failure_limit`을 추가하고 심볼 실패 횟수의 고정 상한 3을 제거한다. 또한 어드민 생명주기 조회 인덱스의 기반을 추가한다.
 
-`V23__separate_daily_source_check_errors.sql`은 개별 파일 HTTP 확인 실패를 실제 미공개 상태와 분리한다. 날짜·심볼 run에 `check_error_file_count`, expected file에 `CHECK_ERROR`와 `check_error_message`를 추가하며, 파일 수 불변식을 `ready + missing + checkError = expected`로 확장한다.
+`V23__harden_daily_market_data_observability.sql`은 개별 파일 HTTP 확인 실패를 실제 미공개 상태와 분리하고,
+공식 CSV의 동일 행 축약 경고와 날짜·심볼 run의 원본 캔들 처리량 컬럼을 함께 추가한다. 파일 수 불변식은
+`ready + missing + checkError = expected`이며, 원본·적재·축약 행 수는
+`rowCount = importedRowCount + deduplicatedRowCount`를 만족한다.
 
-`V24__record_market_data_file_ingestion_warnings.sql`은 공식 CSV의 완전히 동일한 중복 행을 안전하게 축약한
-횟수와 운영 경고를 `market_data_file`에 기록한다. 원본·적재·축약 행 수는 `rowCount = importedRowCount +
-deduplicatedRowCount` 불변식을 만족한다.
+`V24__backfill_daily_source_candle_counts.sql`은 기존 run도 즉시 조회할 수 있도록 연결된 적재 완료 파일의
+`imported_row_count`를 심볼별로 합산하고 날짜 run 합계를 갱신한다. 스키마 변경과 기존 데이터 갱신을
+별도 migration으로 분리해 backfill 트랜잭션을 독립시킨다.
 
-`V25__add_daily_batch_execution_history.sql`은 장기 누적 상태인 날짜 run과 실제 Spring Batch Job 실행을 분리한다. 전체 Job의 시작·종료·상태·소요 시간과 계획 대상 날짜를 저장하고, 생성된 날짜 run에 연결해 어드민에서 실행별 10~15분 수준의 전체 파이프라인 시간을 조회할 수 있게 한다.
+`V25__create_daily_batch_execution_audit.sql`은 장기 누적 상태인 날짜 run과 실제 Spring Batch 실행을
+분리한 최종 감사 모델을 직접 생성한다. Job과 UTC 대상일별 상태·시간, `REQUESTED`/`BACKLOG`, 현재 진행,
+표시 TTL, 최초 target 계획 완료를 저장하고 run id와 대상일의 일치를 보장한다. 실행 책임이 심볼 run으로
+이동한 뒤 사용되지 않는 날짜 run의 pipeline token·lease·단계 시각도 제거한다.
 
-`V26__add_daily_source_candle_row_counts.sql`은 적재 완료된 원본 `5m/1h/1d` 캔들 행 수를 심볼 run과 날짜 run에 누적한다. 어드민 처리량 합계는 원본 캔들 행, 파생봉 행, 실제 fixed-window Feature 행을 합하며 ZIP 파일 개수는 제외한다.
-
-`V27__backfill_daily_source_candle_row_counts.sql`은 V26 이전에 처리된 run도 즉시 조회할 수 있도록 연결된 적재 완료 파일의 `imported_row_count`를 심볼별로 합산하고 날짜 run 합계를 갱신한다.
-
-`V28__add_daily_target_execution_timing.sql`은 당시 날짜 run에 대상일 처리 시간을 추가했다. 이 필드는
-V29의 실행 target snapshot으로 책임을 옮긴 뒤 V32에서 제거한다.
-
-`V29__expand_daily_batch_execution_contract.sql`은 Job 시작 시점의 계획 대상일과 `REQUESTED`/`BACKLOG`
-선정 사유를 실행 대상 테이블에 고정한다. 실행의 현재 단계·대상일·진행 건수와 각 대상의 상태·시작·종료·소요 시간을
-저장하므로 어드민 실행 이력은 날짜 run에서 대상 목록을 역산하지 않는다.
-
-`V30__index_current_symbol_lifecycle.sql`은 현재 `ACTIVE`/미지원 후보/미지원 확정 분류와 최근 `DELISTED`
-관측 보조 정보를 조회하는 인덱스를 추가한다. 현재 생명주기 API는 날짜별 `NEW` 이벤트가 아니라
-`market_symbol`의 현재 상태를 반환한다.
-
-`V31__add_daily_symbol_lifecycle_events.sql`은 카탈로그 동기화에서 발생한 `NEW`와
-`UNSUPPORTED_COMPLETED` 이벤트를 저장한다. 이벤트는 발생시킨 `daily_run_id`와 UTC `target_day`를
-동시에 저장하며 `occurred_at`에서 대상일을 계산하지 않는다.
-
-`V32__harden_daily_batch_admin_model.sql`은 실행의 마지막 활동 시각과 현재 실행 표시 만료 시각을 저장하는
-기존 DB 컬럼 `heartbeat_at`, `lease_until` 및 enum 상태 제약을 추가하고,
-날짜 run의 중복 실행 시간 컬럼을 제거해 실행 target snapshot을 단일 원천으로 만든다. 생명주기 이벤트는
-run id와 UTC 대상일을 복합 FK로 연결하며, 실제 event 필터 순서에 맞춘 인덱스로 교체한다.
-
-`V33__enforce_daily_batch_execution_snapshot_integrity.sql`은 execution과 target의 종료 시간 필드가
-부분 저장되지 않도록 제약하고, target이 연결하는 run의 id와 UTC 대상일이 모두 일치하도록 보강한다.
-
-`V34__persist_daily_batch_target_plan_completion.sql`은 대상이 0건인 계획과 아직 계획하지 않은 실행을
-구분한다. 준비 step 재시작 시 최초 target snapshot을 다시 계산하지 않고 저장된 대상일을 재사용한다.
-
-`V35__index_global_daily_symbol_lifecycle_events.sql`은 UTC 대상일을 생략한 심볼 변경 이벤트 전체 조회가
-최신 이벤트순 및 event type 필터에서 전용 인덱스를 사용하도록 보강한다.
-
-`V36__remove_legacy_daily_run_pipeline_state.sql`은 실제 실행 책임이 심볼 run으로 이동한 뒤 사용되지 않던
-날짜 run의 pipeline token·lease·시도 횟수와 적재·집계·Feature 단계 시각을 제거한다. 심볼 run의 실행
-소유권, 재시도 횟수, 단계 시각은 그대로 유지한다.
+`V26__create_daily_symbol_lifecycle_observability.sql`은 현재 `ACTIVE`/미지원 후보/미지원 확정 조회와 최근
+`DELISTED` 관측 인덱스를 추가하고, 카탈로그 동기화의 `NEW`와 `UNSUPPORTED_COMPLETED` 이벤트를 저장한다.
+이벤트는 `daily_run_id`와 UTC `target_day`를 복합 FK로 연결하며 날짜별·전체 최신순 조회 인덱스를 제공한다.
 
 ## coordinator DB 실행 lock
 

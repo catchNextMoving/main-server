@@ -322,7 +322,7 @@ monthly ZIP 기반 수집만 끝난 상태에서는 최신 며칠/몇 시간 데
 백엔드는 현재 시각 기준이 아니라 DB에 저장된 가장 최신 candle 기준으로 N개를 반환한다.
 
 ## 현재 검증된 내용
-- `gradlew test`로 API·batch·core 전체 테스트와 V36까지의 Flyway 적용 성공.
+- `gradlew test`로 API·batch·core 전체 테스트와 V26까지의 Flyway 적용 성공.
 - PostgreSQL `EXPLAIN ANALYZE`에서 현재 lifecycle과 날짜별 lifecycle event의 `ALL`/type 필터가
   전용 인덱스를 사용하는 것을 확인.
 - `assemble -x test` 성공.
@@ -351,8 +351,8 @@ SPOT BTCUSDT 2020-01
 
 ## 작업 시 주의
 - 마이그레이션 스크립트는 사용자가 명시하지 않는 한 건드리지 않는다.
-- 일별 자동화 migration은 V17~V19로 통합됐고 기존 로컬 DB의 구형 V20~V26 이력도 백업 후 제거했다.
-  이후 전진 migration은 V36까지 적용되어 있으므로 다음 신규 migration은 V37을 사용한다.
+- 일별 자동화 migration은 V17~V19 기반과 V23~V26의 최종 관측·감사 모델로 정리되어 있다.
+  현재 최신 버전은 V26이므로 다음 신규 migration은 V27을 사용한다.
 - API supported interval 목록과 batch target interval 목록은 다르다.
 - batch target은 `5m,1h,1d`이고, API/schema는 더 많은 interval을 지원한다.
 - 기존 일반 handoff 문서는 건드리지 않는다.

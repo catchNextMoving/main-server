@@ -12,7 +12,7 @@ class MarketDataFileIngestionWarningMigrationTest {
     void migrationShouldAddStructuredDeduplicationWarningFields() throws IOException {
         String sql;
         try (var input = getClass().getResourceAsStream(
-            "/db/migration/V24__record_market_data_file_ingestion_warnings.sql"
+            "/db/migration/V23__harden_daily_market_data_observability.sql"
         )) {
             if (input == null) throw new IllegalStateException("Migration resource was not found.");
             sql = new String(input.readAllBytes(), StandardCharsets.UTF_8);
