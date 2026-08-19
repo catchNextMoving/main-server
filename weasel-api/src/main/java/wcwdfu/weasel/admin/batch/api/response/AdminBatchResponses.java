@@ -202,6 +202,7 @@ public final class AdminBatchResponses {
         Instant asOf,
         String observationZone,
         long activeSymbolCount,
+        long notTradingSymbolCount,
         long unsupportedCandidateCount,
         long unsupportedCompletedCount
     ) {

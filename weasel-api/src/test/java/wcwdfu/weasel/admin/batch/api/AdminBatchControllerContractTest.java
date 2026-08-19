@@ -104,7 +104,7 @@ class AdminBatchControllerContractTest {
     @Test
     void currentLifecycleSummaryHasNoNewOrObservedOnField() throws Exception {
         when(lifecycleQueryService.lifecycleSummary("crypto", "BINANCE")).thenReturn(new SymbolLifecycleSummary(
-            Instant.parse("2026-08-17T01:00:00Z"), "Asia/Seoul", 10, 2, 1
+            Instant.parse("2026-08-17T01:00:00Z"), "Asia/Seoul", 10, 3, 2, 1
         ));
 
         mockMvc.perform(get("/api/v1/admin/batch/binance/symbol-lifecycle/current/summary"))
@@ -112,6 +112,7 @@ class AdminBatchControllerContractTest {
             .andExpect(jsonPath("$.asOf").value("2026-08-17T01:00:00Z"))
             .andExpect(jsonPath("$.observationZone").value("Asia/Seoul"))
             .andExpect(jsonPath("$.activeSymbolCount").value(10))
+            .andExpect(jsonPath("$.notTradingSymbolCount").value(3))
             .andExpect(jsonPath("$.newSymbolCount").doesNotExist())
             .andExpect(jsonPath("$.observedOn").doesNotExist());
     }

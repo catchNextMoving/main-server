@@ -118,14 +118,15 @@ target id 순으로 가장 최신인 target을 선택한다. 최신 target이 �
 - `GET /symbol-lifecycle/current/summary?assetClass=crypto&exchange=BINANCE`
 - `GET /symbol-lifecycle/current?assetClass=crypto&exchange=BINANCE&category=ALL&page=1&size=50`
 
-`observedOn`은 사용하지 않는다. 지원 분류는 `ALL`, `ACTIVE`, `UNSUPPORTED_CANDIDATE`,
-`UNSUPPORTED_COMPLETED`다. `NEW`는 현재 상태 계약에 포함하지 않는다.
+`observedOn`은 사용하지 않는다. 지원 분류는 `ALL`, `ACTIVE`, `NOT_TRADING`,
+`UNSUPPORTED_CANDIDATE`, `UNSUPPORTED_COMPLETED`다. `NEW`는 현재 상태 계약에 포함하지 않는다.
 
 ```json
 {
   "asOf": "2026-08-17T01:00:00Z",
   "observationZone": "Asia/Seoul",
   "activeSymbolCount": 980,
+  "notTradingSymbolCount": 12,
   "unsupportedCandidateCount": 8,
   "unsupportedCompletedCount": 1
 }
@@ -134,10 +135,14 @@ target id 순으로 가장 최신인 target을 선택한다. 최신 target이 �
 목록 응답은 `asOf`, `observationZone`, `category`, `items`, `pagination`을 반환하며 각 item은
 구체적인 `lifecycleCategory`를 가진다.
 
-- `ACTIVE`: 현재 `DELISTED`가 아니고 `missing_observation_count = 0`
+- `ACTIVE`: 현재 상태가 `TRADING`이고 `missing_observation_count = 0`인 실제 거래 가능 심볼
+- `NOT_TRADING`: 현재 상태가 `BREAK`, `HALT`, `UNKNOWN`이고 `missing_observation_count = 0`인 카탈로그 잔존 심볼
 - `UNSUPPORTED_CANDIDATE`: 현재 `DELISTED`가 아니고 `missing_observation_count > 0`
 - `UNSUPPORTED_COMPLETED`: 현재 상태가 `DELISTED`인 미지원 확정 심볼
-- `ALL`: 위 세 현재 상태의 합집합. 심볼 하나는 정확히 한 분류에만 속한다.
+- `ALL`: 위 네 현재 상태의 합집합. 심볼 하나는 정확히 한 분류에만 속한다.
+
+`ACTIVE`는 단순히 `DELISTED`가 아닌 심볼을 의미하지 않는다. Binance provider 상태가 실제 `TRADING`인
+심볼만 포함한다. `BREAK`, 정산 중인 `HALT`, 상장 대기 등 `UNKNOWN`은 `NOT_TRADING`으로 분리한다.
 
 `UNSUPPORTED_COMPLETED`는 특정 날짜의 이벤트가 아니다. 상태 이력은 확정 원인과 최근 관측 시각을 보조하지만,
 목록 포함 여부는 `market_symbol`의 현재 확정 상태를 기준으로 한다.
@@ -190,6 +195,8 @@ worker는 이 lock의 대상이 아니다.
 - 진행률은 `completedTargetCount / plannedTargetCount`, 현재 위치는 `currentStage`와 `currentTargetDay`로 표시한다.
 - 대상일 badge에 `selectionReason`을 표시해 요청일과 backlog 복구일을 구분한다.
 - 생명주기는 날짜 선택 UI 없이 현재 상태만 표시한다.
+- 현재 심볼 요약은 `activeSymbolCount`를 거래 가능 수로 표시하고 `notTradingSymbolCount`를 별도 표시한다.
+- 현재 심볼 목록과 필터는 `NOT_TRADING`을 허용하며 `BREAK`, `HALT`, `UNKNOWN` 상태를 거래 가능으로 표시하지 않는다.
 - 별도의 UTC 대상일 이벤트 영역은 event summary와 event list를 사용하고 현재 상태 건수와 합산하지 않는다.
 - 미완료 심볼 탭은 `statusGroup=UNFINISHED`를 사용하며 내려받은 현재 페이지만 다시 필터링하지 않는다.
 - 오류 메시지는 HTML로 해석하지 않고 일반 텍스트로 렌더링한다.

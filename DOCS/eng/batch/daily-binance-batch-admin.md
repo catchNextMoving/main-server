@@ -101,14 +101,15 @@ A date run does not own per-symbol pipeline timestamps, execution tokens, or lea
 - `GET /symbol-lifecycle/current/summary?assetClass=crypto&exchange=BINANCE`
 - `GET /symbol-lifecycle/current?assetClass=crypto&exchange=BINANCE&category=ALL&page=1&size=50`
 
-There is no `observedOn` parameter. Supported categories are `ALL`, `ACTIVE`, `UNSUPPORTED_CANDIDATE`, and
-`UNSUPPORTED_COMPLETED`; `NEW` is not a current-state category.
+There is no `observedOn` parameter. Supported categories are `ALL`, `ACTIVE`, `NOT_TRADING`,
+`UNSUPPORTED_CANDIDATE`, and `UNSUPPORTED_COMPLETED`; `NEW` is not a current-state category.
 
 ```json
 {
   "asOf": "2026-08-17T01:00:00Z",
   "observationZone": "Asia/Seoul",
   "activeSymbolCount": 980,
+  "notTradingSymbolCount": 12,
   "unsupportedCandidateCount": 8,
   "unsupportedCompletedCount": 1
 }
@@ -117,10 +118,14 @@ There is no `observedOn` parameter. Supported categories are `ALL`, `ACTIVE`, `U
 List responses contain `asOf`, `observationZone`, `category`, `items`, and `pagination`. Every item has one concrete
 `lifecycleCategory`:
 
-- `ACTIVE`: not currently `DELISTED` and `missing_observation_count = 0`
+- `ACTIVE`: currently `TRADING` with `missing_observation_count = 0`
+- `NOT_TRADING`: currently `BREAK`, `HALT`, or `UNKNOWN` with `missing_observation_count = 0`
 - `UNSUPPORTED_CANDIDATE`: not currently `DELISTED` and `missing_observation_count > 0`
 - `UNSUPPORTED_COMPLETED`: currently `DELISTED`
-- `ALL`: the disjoint union of those three current states
+- `ALL`: the disjoint union of those four current states
+
+`ACTIVE` means currently tradable, not merely not delisted. Provider states such as `BREAK`, settlement-related
+`HALT`, and pending or otherwise `UNKNOWN` states remain visible under `NOT_TRADING`.
 
 ## UTC Target-Day Symbol Events
 
@@ -161,5 +166,7 @@ do not use this lock.
 - Display progress as `completedTargetCount / plannedTargetCount`.
 - Use `selectionReason` to distinguish requested and backlog target dates.
 - Current lifecycle has no date selector. Date-specific changes belong in the separate event section.
+- Show `activeSymbolCount` as the tradable count and display `notTradingSymbolCount` separately.
+- Accept `NOT_TRADING` in current-symbol filters and never present `BREAK`, `HALT`, or `UNKNOWN` as tradable.
 - Use `statusGroup=UNFINISHED`; do not filter only the downloaded page in the browser.
 - Render all error messages as plain text, never as HTML.

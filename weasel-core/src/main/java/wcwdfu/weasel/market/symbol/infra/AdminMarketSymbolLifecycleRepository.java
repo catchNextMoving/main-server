@@ -23,6 +23,7 @@ public class AdminMarketSymbolLifecycleRepository {
                 case
                     when symbol.status = 'DELISTED' then 'UNSUPPORTED_COMPLETED'
                     when symbol.missing_observation_count > 0 then 'UNSUPPORTED_CANDIDATE'
+                    when symbol.status <> 'TRADING' then 'NOT_TRADING'
                     else 'ACTIVE'
                 end as lifecycle_category,
                 symbol.exchange,
@@ -37,8 +38,9 @@ public class AdminMarketSymbolLifecycleRepository {
                 symbol.last_seen_at,
                 latest_delisted.observed_at as status_observed_at,
                 case
-                    when symbol.status = 'DELISTED' then 2
-                    when symbol.missing_observation_count > 0 then 1
+                    when symbol.status = 'DELISTED' then 3
+                    when symbol.missing_observation_count > 0 then 2
+                    when symbol.status <> 'TRADING' then 1
                     else 0
                 end as category_order,
                 case
@@ -61,7 +63,10 @@ public class AdminMarketSymbolLifecycleRepository {
 
     private static final String CATEGORY_FILTER = """
         (:category = 'ALL'
-         or (:category = 'ACTIVE' and symbol.status <> 'DELISTED' and symbol.missing_observation_count = 0)
+         or (:category = 'ACTIVE' and symbol.status = 'TRADING' and symbol.missing_observation_count = 0)
+         or (:category = 'NOT_TRADING'
+             and symbol.status not in ('TRADING', 'DELISTED')
+             and symbol.missing_observation_count = 0)
          or (:category = 'UNSUPPORTED_CANDIDATE' and symbol.status <> 'DELISTED' and symbol.missing_observation_count > 0)
          or (:category = 'UNSUPPORTED_COMPLETED' and symbol.status = 'DELISTED'))
         """;
@@ -97,8 +102,11 @@ public class AdminMarketSymbolLifecycleRepository {
     private static final String COUNT_CATEGORIES_SQL = """
         select
             count(*) filter (
-                where symbol.status <> 'DELISTED' and symbol.missing_observation_count = 0
+                where symbol.status = 'TRADING' and symbol.missing_observation_count = 0
             ) as active_count,
+            count(*) filter (
+                where symbol.status not in ('TRADING', 'DELISTED') and symbol.missing_observation_count = 0
+            ) as not_trading_count,
             count(*) filter (
                 where symbol.status <> 'DELISTED' and symbol.missing_observation_count > 0
             ) as unsupported_candidate_count,
@@ -142,11 +150,12 @@ public class AdminMarketSymbolLifecycleRepository {
             parameters(assetClass, exchange),
             (resultSet, rowNumber) -> new LifecycleCounts(
                 resultSet.getLong("active_count"),
+                resultSet.getLong("not_trading_count"),
                 resultSet.getLong("unsupported_candidate_count"),
                 resultSet.getLong("unsupported_completed_count")
             )
         );
-        return counts == null ? new LifecycleCounts(0, 0, 0) : counts;
+        return counts == null ? new LifecycleCounts(0, 0, 0, 0) : counts;
     }
 
     private MapSqlParameterSource parameters(
@@ -183,6 +192,7 @@ public class AdminMarketSymbolLifecycleRepository {
 
     public record LifecycleCounts(
         long activeSymbolCount,
+        long notTradingSymbolCount,
         long unsupportedCandidateCount,
         long unsupportedCompletedCount
     ) {

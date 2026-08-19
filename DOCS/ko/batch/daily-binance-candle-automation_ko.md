@@ -380,7 +380,7 @@ lookup 인덱스만 제거하며 캔들 row와 기본키는 변경하지 않는�
 표시 TTL, 최초 target 계획 완료를 저장하고 run id와 대상일의 일치를 보장한다. 실행 책임이 심볼 run으로
 이동한 뒤 사용되지 않는 날짜 run의 pipeline token·lease·단계 시각도 제거한다.
 
-`V26__create_daily_symbol_lifecycle_observability.sql`은 현재 `ACTIVE`/미지원 후보/미지원 확정 조회와 최근
+`V26__create_daily_symbol_lifecycle_observability.sql`은 현재 거래 가능/비거래/미지원 후보/미지원 확정 조회와 최근
 `DELISTED` 관측 인덱스를 추가하고, 카탈로그 동기화의 `NEW`와 `UNSUPPORTED_COMPLETED` 이벤트를 저장한다.
 이벤트는 `daily_run_id`와 UTC `target_day`를 복합 FK로 연결하며 날짜별·전체 최신순 조회 인덱스를 제공한다.
 

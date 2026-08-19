@@ -346,6 +346,18 @@ class AdminBatchRepositoryIntegrationTest {
         );
         ReflectionTestUtils.setField(missingCandidate, "missingObservationCount", 1);
         missingCandidate = symbolRepository.save(missingCandidate);
+        MarketSymbol breakSymbol = symbolRepository.save(symbol(
+            suffix, "break", assetClass, exchange, MarketSymbolStatus.BREAK,
+            Instant.parse("2026-08-13T00:00:00Z")
+        ));
+        MarketSymbol haltedSymbol = symbolRepository.save(symbol(
+            suffix, "halt", assetClass, exchange, MarketSymbolStatus.HALT,
+            Instant.parse("2026-08-13T00:00:00Z")
+        ));
+        MarketSymbol pendingSymbol = symbolRepository.save(symbol(
+            suffix, "pending", assetClass, exchange, MarketSymbolStatus.UNKNOWN,
+            Instant.parse("2026-08-13T00:00:00Z")
+        ));
         MarketSymbol delisted = symbolRepository.save(symbol(
             suffix, "delisted", assetClass, exchange, MarketSymbolStatus.DELISTED,
             Instant.parse("2026-08-13T00:00:00Z")
@@ -361,7 +373,29 @@ class AdminBatchRepositoryIntegrationTest {
 
         assertThat(result.getContent()).extracting(AdminMarketSymbolLifecycleRepository.LifecycleItem::symbolId)
             .containsExactlyInAnyOrder(active.getId(), newlyObserved.getId())
-            .doesNotContain(missingCandidate.getId(), delisted.getId());
+            .doesNotContain(
+                missingCandidate.getId(),
+                breakSymbol.getId(),
+                haltedSymbol.getId(),
+                pendingSymbol.getId(),
+                delisted.getId()
+            );
+
+        var notTrading = lifecycleRepository.findCurrent(
+            assetClass,
+            exchange,
+            "NOT_TRADING",
+            PageRequest.of(0, 20)
+        );
+        assertThat(notTrading.getContent())
+            .extracting(AdminMarketSymbolLifecycleRepository.LifecycleItem::symbolId)
+            .containsExactlyInAnyOrder(breakSymbol.getId(), haltedSymbol.getId(), pendingSymbol.getId());
+
+        var counts = lifecycleRepository.countCurrentByCategory(assetClass, exchange);
+        assertThat(counts.activeSymbolCount()).isEqualTo(2);
+        assertThat(counts.notTradingSymbolCount()).isEqualTo(3);
+        assertThat(counts.unsupportedCandidateCount()).isEqualTo(1);
+        assertThat(counts.unsupportedCompletedCount()).isEqualTo(1);
     }
 
     @Test
@@ -376,6 +410,10 @@ class AdminBatchRepositoryIntegrationTest {
         MarketSymbol active = symbolRepository.save(symbol(
             suffix, "all-active", assetClass, exchange, MarketSymbolStatus.TRADING,
             Instant.parse("2026-08-13T00:00:00Z")
+        ));
+        MarketSymbol notTrading = symbolRepository.save(symbol(
+            suffix, "all-break", assetClass, exchange, MarketSymbolStatus.BREAK,
+            Instant.parse("2026-08-14T00:00:00Z")
         ));
         MarketSymbol candidate = symbol(
             suffix, "all-candidate", assetClass, exchange, MarketSymbolStatus.TRADING,
@@ -402,12 +440,13 @@ class AdminBatchRepositoryIntegrationTest {
             PageRequest.of(0, 20)
         );
 
-        assertThat(result.getTotalElements()).isEqualTo(4);
+        assertThat(result.getTotalElements()).isEqualTo(5);
         assertThat(result.getContent())
             .extracting(AdminMarketSymbolLifecycleRepository.LifecycleItem::lifecycleCategory)
             .containsExactly(
                 "ACTIVE",
                 "ACTIVE",
+                "NOT_TRADING",
                 "UNSUPPORTED_CANDIDATE",
                 "UNSUPPORTED_COMPLETED"
             );
@@ -416,10 +455,11 @@ class AdminBatchRepositoryIntegrationTest {
             .containsExactly(
                 newlyObserved.getId(),
                 active.getId(),
+                notTrading.getId(),
                 candidate.getId(),
                 completed.getId()
             );
-        assertThat(result.getContent().get(3).statusObservedAt())
+        assertThat(result.getContent().get(4).statusObservedAt())
             .isEqualTo(Instant.parse("2026-08-15T03:00:00Z"));
     }
 
@@ -512,7 +552,7 @@ class AdminBatchRepositoryIntegrationTest {
             from market_symbol
             where asset_class = ?
               and exchange = ?
-              and status <> 'DELISTED'
+              and status = 'TRADING'
               and missing_observation_count = 0
             """,
             assetClass,

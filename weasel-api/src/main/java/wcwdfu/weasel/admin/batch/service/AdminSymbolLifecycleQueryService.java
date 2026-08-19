@@ -58,6 +58,7 @@ public class AdminSymbolLifecycleQueryService {
             asOf,
             OBSERVATION_ZONE.getId(),
             counts.activeSymbolCount(),
+            counts.notTradingSymbolCount(),
             counts.unsupportedCandidateCount(),
             counts.unsupportedCompletedCount()
         );
@@ -146,6 +147,7 @@ public class AdminSymbolLifecycleQueryService {
             item.statusObservedAt(),
             switch (category) {
                 case ACTIVE -> AdminSymbolLifecycleReasonCode.ACTIVE.name();
+                case NOT_TRADING -> AdminSymbolLifecycleReasonCode.PROVIDER_NOT_TRADING.name();
                 case UNSUPPORTED_CANDIDATE ->
                     AdminSymbolLifecycleReasonCode.MISSING_FROM_EXCHANGE_INFO_CANDIDATE.name();
                 case UNSUPPORTED_COMPLETED ->

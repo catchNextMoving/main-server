@@ -84,13 +84,14 @@ class AdminBatchQueryServiceTest {
     @Test
     void lifecycleSummaryUsesCurrentDisjointCounts() {
         when(lifecycleRepository.countCurrentByCategory("crypto", "BINANCE"))
-            .thenReturn(new AdminMarketSymbolLifecycleRepository.LifecycleCounts(10, 2, 1));
+            .thenReturn(new AdminMarketSymbolLifecycleRepository.LifecycleCounts(10, 3, 2, 1));
 
         SymbolLifecycleSummary result = lifecycleQueryService.lifecycleSummary("CRYPTO", "binance");
 
         assertThat(result.asOf()).isEqualTo(Instant.parse("2026-08-17T00:00:00Z"));
         assertThat(result.observationZone()).isEqualTo("Asia/Seoul");
         assertThat(result.activeSymbolCount()).isEqualTo(10);
+        assertThat(result.notTradingSymbolCount()).isEqualTo(3);
         assertThat(result.unsupportedCandidateCount()).isEqualTo(2);
         assertThat(result.unsupportedCompletedCount()).isEqualTo(1);
     }
@@ -126,6 +127,32 @@ class AdminBatchQueryServiceTest {
             "ACTIVE",
             request
         );
+    }
+
+    @Test
+    void notTradingLifecycleUsesSeparateCategoryAndReason() {
+        PageRequest request = PageRequest.of(0, 50);
+        var notTradingItem = lifecycleItem("NOT_TRADING");
+        when(lifecycleRepository.findCurrent(
+            "crypto",
+            "BINANCE",
+            "NOT_TRADING",
+            request
+        )).thenReturn(new PageImpl<>(List.of(notTradingItem), request, 1));
+
+        var result = lifecycleQueryService.lifecycle(
+            "crypto",
+            "BINANCE",
+            AdminSymbolLifecycleCategory.NOT_TRADING,
+            1,
+            50
+        );
+
+        assertThat(result.category()).isEqualTo("NOT_TRADING");
+        assertThat(result.items()).singleElement().satisfies(item -> {
+            assertThat(item.lifecycleCategory()).isEqualTo("NOT_TRADING");
+            assertThat(item.reasonCode()).isEqualTo("PROVIDER_NOT_TRADING");
+        });
     }
 
     @Test
