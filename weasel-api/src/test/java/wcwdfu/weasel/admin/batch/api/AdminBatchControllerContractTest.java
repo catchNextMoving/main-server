@@ -29,6 +29,7 @@ import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.DailySymbolRun
 import wcwdfu.weasel.admin.batch.service.AdminActorResolver;
 import wcwdfu.weasel.admin.batch.service.AdminBatchExecutionQueryService;
 import wcwdfu.weasel.admin.batch.service.AdminBatchQueryService;
+import wcwdfu.weasel.admin.batch.service.AdminManualDailyBatchService;
 import wcwdfu.weasel.admin.batch.service.AdminSymbolLifecycleEventType;
 import wcwdfu.weasel.admin.batch.service.AdminSymbolLifecycleQueryService;
 import wcwdfu.weasel.admin.batch.service.AdminSymbolRunStatusGroup;
@@ -41,11 +42,13 @@ class AdminBatchControllerContractTest {
         mock(AdminBatchExecutionQueryService.class);
     private final AdminSymbolLifecycleQueryService lifecycleQueryService =
         mock(AdminSymbolLifecycleQueryService.class);
+    private final AdminManualDailyBatchService manualBatchService = mock(AdminManualDailyBatchService.class);
     private final MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new AdminBatchController(
         actorResolver,
         queryService,
         executionQueryService,
-        lifecycleQueryService
+        lifecycleQueryService,
+        manualBatchService
     )).setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
         .setControllerAdvice(new AdminBatchApiExceptionHandler())
         .build();

@@ -37,6 +37,8 @@ public final class AdminBatchResponses {
 
     public record BatchExecutionSummary(
         Long batchExecutionId,
+        String triggerType,
+        Long manualRequestId,
         String scopeKey,
         String status,
         String currentStage,
@@ -47,6 +49,64 @@ public final class AdminBatchResponses {
         Instant completedAt,
         Long durationMs,
         List<BatchExecutionTargetSummary> targets
+    ) {
+        public BatchExecutionSummary(
+            Long batchExecutionId,
+            String scopeKey,
+            String status,
+            String currentStage,
+            LocalDate currentTargetDay,
+            int plannedTargetCount,
+            int completedTargetCount,
+            Instant startedAt,
+            Instant completedAt,
+            Long durationMs,
+            List<BatchExecutionTargetSummary> targets
+        ) {
+            this(
+                batchExecutionId,
+                "AUTOMATIC",
+                null,
+                scopeKey,
+                status,
+                currentStage,
+                currentTargetDay,
+                plannedTargetCount,
+                completedTargetCount,
+                startedAt,
+                completedAt,
+                durationMs,
+                targets
+            );
+        }
+    }
+
+    public record ManualBatchRequestPage(
+        List<ManualBatchRequestSummary> items,
+        Pagination pagination
+    ) {
+    }
+
+    public record ManualBatchRequestSummary(
+        Long requestId,
+        String periodType,
+        LocalDate targetDay,
+        List<String> marketTypes,
+        String symbolSelectionMode,
+        List<String> symbols,
+        List<String> sourceIntervals,
+        List<String> generatedIntervals,
+        List<String> quoteAssets,
+        String status,
+        String requestedByEmail,
+        String reason,
+        String errorMessage,
+        String launchMode,
+        String launchMessage,
+        Instant createdAt,
+        Instant launchRequestedAt,
+        Instant startedAt,
+        Instant completedAt
     ) {
     }
 

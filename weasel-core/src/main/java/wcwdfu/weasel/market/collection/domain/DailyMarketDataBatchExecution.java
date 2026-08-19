@@ -7,6 +7,8 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.time.Duration;
@@ -31,6 +33,14 @@ public class DailyMarketDataBatchExecution {
 
     @Column(name = "scope_key", nullable = false, length = 200)
     private String scopeKey;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "trigger_type", nullable = false, length = 20)
+    private DailyMarketDataBatchTriggerType triggerType;
+
+    @ManyToOne
+    @JoinColumn(name = "manual_request_id")
+    private DailyMarketDataManualRequest manualRequest;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
@@ -70,9 +80,15 @@ public class DailyMarketDataBatchExecution {
     protected DailyMarketDataBatchExecution() {
     }
 
+    public DailyMarketDataBatchExecution(Long springBatchExecutionId, String scopeKey, Instant startedAt) {
+        this(springBatchExecutionId, scopeKey, DailyMarketDataBatchTriggerType.AUTOMATIC, null, startedAt);
+    }
+
     public DailyMarketDataBatchExecution(
         Long springBatchExecutionId,
         String scopeKey,
+        DailyMarketDataBatchTriggerType triggerType,
+        DailyMarketDataManualRequest manualRequest,
         Instant startedAt
     ) {
         if (springBatchExecutionId == null || springBatchExecutionId < 1) {
@@ -81,11 +97,17 @@ public class DailyMarketDataBatchExecution {
         if (scopeKey == null || scopeKey.isBlank()) {
             throw new IllegalArgumentException("scopeKey must not be blank.");
         }
+        if (triggerType == null) throw new IllegalArgumentException("triggerType must not be null.");
+        if ((triggerType == DailyMarketDataBatchTriggerType.MANUAL) != (manualRequest != null)) {
+            throw new IllegalArgumentException("Manual trigger and manual request must be provided together.");
+        }
         if (startedAt == null) {
             throw new IllegalArgumentException("startedAt must not be null.");
         }
         this.springBatchExecutionId = springBatchExecutionId;
         this.scopeKey = scopeKey;
+        this.triggerType = triggerType;
+        this.manualRequest = manualRequest;
         this.status = DailyMarketDataBatchExecutionStatus.STARTED;
         this.startedAt = startedAt;
         this.currentStage = DailyMarketDataBatchExecutionStage.PREPARING;
@@ -102,6 +124,10 @@ public class DailyMarketDataBatchExecution {
     public String getScopeKey() {
         return scopeKey;
     }
+
+    public DailyMarketDataBatchTriggerType getTriggerType() { return triggerType; }
+
+    public DailyMarketDataManualRequest getManualRequest() { return manualRequest; }
 
     public DailyMarketDataBatchExecutionStatus getStatus() {
         return status;

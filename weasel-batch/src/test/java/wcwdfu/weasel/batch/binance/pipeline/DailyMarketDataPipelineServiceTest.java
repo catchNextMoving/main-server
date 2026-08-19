@@ -23,6 +23,7 @@ import wcwdfu.weasel.batch.binance.dto.DailyKlineSourceCheckRequest;
 import wcwdfu.weasel.batch.binance.dto.DailyKlineSourceCheckResult;
 import wcwdfu.weasel.batch.binance.dto.DailyMarketDataPipelineRequest;
 import wcwdfu.weasel.batch.binance.dto.DailyMarketDataPipelineResult;
+import wcwdfu.weasel.batch.binance.dto.DailySymbolSelectionMode;
 import wcwdfu.weasel.batch.binance.dto.KlineCandleAggregationResult;
 import wcwdfu.weasel.batch.binance.ingestion.BinanceKlineIngestionService;
 import wcwdfu.weasel.batch.binance.ingestion.KlineCandlePartitionManager;
@@ -233,6 +234,53 @@ class DailyMarketDataPipelineServiceTest {
         verify(ingestionService).ingest(secondPassAttemptOne);
         verify(ingestionService).ingest(secondPassAttemptTwo);
         verify(ingestionService, org.mockito.Mockito.times(4)).ingest(any(MarketDataFile.class));
+    }
+
+    @Test
+    void manualOneHourSourceShouldAggregateOnlyTheOneHourDerivedFamily() {
+        DailyMarketDataPipelineRequest request = new DailyMarketDataPipelineRequest(
+            new DailyKlineSourceCheckRequest(
+                LocalDate.parse("2026-08-13"),
+                List.of(MarketType.SPOT),
+                List.of("BTCUSDT"),
+                List.of("USDT"),
+                List.of("1h"),
+                12,
+                18,
+                3,
+                Duration.ofHours(1),
+                4,
+                DailySymbolSelectionMode.MANUAL_EXPLICIT
+            ),
+            2,
+            Duration.ofHours(1),
+            Duration.ofHours(6),
+            List.of("1h", "4h"),
+            List.of(24, 48),
+            "chart-window-v1"
+        );
+        when(readinessService.check(request.sourceCheckRequest())).thenReturn(new DailyKlineSourceCheckResult(
+            1L, DailyMarketDataRunStatus.READY, 1, 6, 1, 1, 1, 0, 0, List.of(), List.of()
+        ));
+        when(symbolStateService.processableTargets(1L)).thenReturn(List.of(
+            new DailySymbolPipelineTarget(100L, MarketType.SPOT, "BTCUSDT")
+        ));
+        when(symbolStateService.claim(eq(100L), any(), eq(Duration.ofHours(6))))
+            .thenReturn(DailyMarketDataRunStatus.AGGREGATING);
+        when(aggregationService.aggregate(any())).thenReturn(new KlineCandleAggregationResult(6));
+        when(featureService.generate(any())).thenReturn(new ChartWindowFeatureGenerationResult(1, 1, 1, 0));
+        when(stateService.summarizeAndResult(1L)).thenReturn(new DailyMarketDataPipelineResult(
+            1L, DailyMarketDataRunStatus.COMPLETED, 1, 1, 0, 0, 0, 0, 1, 1, 0, 6, 1, 1, 0
+        ));
+        org.mockito.ArgumentCaptor<wcwdfu.weasel.batch.binance.dto.KlineCandleAggregationRequest> captor =
+            org.mockito.ArgumentCaptor.forClass(wcwdfu.weasel.batch.binance.dto.KlineCandleAggregationRequest.class);
+
+        service.run(request);
+
+        verify(aggregationService).aggregate(captor.capture());
+        assertThat(captor.getValue().sourceInterval()).isEqualTo("1h");
+        assertThat(captor.getValue().targetIntervals()).containsExactly("2h", "4h", "6h", "8h", "12h");
+        verify(symbolStateService).completeAggregation(eq(100L), any(), eq(6), eq(Duration.ofHours(6)));
     }
 
     private DailyMarketDataPipelineRequest request() {

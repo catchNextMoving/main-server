@@ -47,7 +47,8 @@ public enum BinanceJobOption {
     FEATURE_INTERVALS("feature-intervals"),
     FEATURE_WINDOW_SIZE("feature-window-size"),
     FEATURE_WINDOW_SIZES("feature-window-sizes"),
-    COORDINATOR_MAX_RUNS("coordinator-max-runs");
+    COORDINATOR_MAX_RUNS("coordinator-max-runs"),
+    MANUAL_REQUEST_ID("manual-request-id");
 
     private final String propertyName;
     private final String parameterName;

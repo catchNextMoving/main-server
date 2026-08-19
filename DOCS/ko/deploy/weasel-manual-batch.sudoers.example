@@ -1,0 +1,3 @@
+# /etc/sudoers.d/weasel-manual-batch
+# visudo -cf /etc/sudoers.d/weasel-manual-batch 로 검증한 뒤 적용한다.
+weasel ALL=(root) NOPASSWD: /usr/bin/systemctl --no-block start weasel-manual-batch@[0-9]*.service

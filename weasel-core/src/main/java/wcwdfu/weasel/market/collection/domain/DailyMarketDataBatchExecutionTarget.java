@@ -153,7 +153,11 @@ public class DailyMarketDataBatchExecutionTarget {
             throw new IllegalArgumentException("Daily run target day must match the execution target day.");
         }
         if (!batchExecution.getScopeKey().equals(dailyRun.getScopeKey())) {
-            throw new IllegalArgumentException("Daily run scope must match the execution scope.");
+            throw new IllegalArgumentException(
+                "Daily run scope must match the execution scope. executionScope="
+                    + batchExecution.getScopeKey()
+                    + ", runScope=" + dailyRun.getScopeKey()
+            );
         }
         this.dailyRun = dailyRun;
     }

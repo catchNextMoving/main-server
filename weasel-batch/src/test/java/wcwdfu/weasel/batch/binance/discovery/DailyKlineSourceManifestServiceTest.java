@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -18,7 +19,9 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 import wcwdfu.weasel.batch.binance.dto.DailyKlineSourceCheckRequest;
+import wcwdfu.weasel.batch.binance.dto.DailySymbolSelectionMode;
 import wcwdfu.weasel.batch.binance.infra.BinancePublicDataUrlBuilder;
+import wcwdfu.weasel.batch.binance.ingestion.BinanceMarketSymbolResolver;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataExpectedFile;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataRun;
 import wcwdfu.weasel.market.collection.infra.DailyMarketDataExpectedFileRepository;
@@ -44,6 +47,7 @@ class DailyKlineSourceManifestServiceTest {
             fileRepository,
             symbolRunRepository,
             symbolRepository,
+            mock(BinanceMarketSymbolResolver.class),
             new BinancePublicDataUrlBuilder()
         );
         DailyKlineSourceCheckRequest request = request();
@@ -90,6 +94,7 @@ class DailyKlineSourceManifestServiceTest {
             fileRepository,
             symbolRunRepository,
             symbolRepository,
+            mock(BinanceMarketSymbolResolver.class),
             new BinancePublicDataUrlBuilder()
         );
         DailyKlineSourceCheckRequest request = request();
@@ -138,6 +143,7 @@ class DailyKlineSourceManifestServiceTest {
             fileRepository,
             symbolRunRepository,
             symbolRepository,
+            mock(BinanceMarketSymbolResolver.class),
             new BinancePublicDataUrlBuilder()
         );
         DailyKlineSourceCheckRequest request = request();
@@ -166,6 +172,109 @@ class DailyKlineSourceManifestServiceTest {
             .containsOnly("BTCUSDT");
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void manualManifestUsesExplicitSymbolsWithoutCurrentTradingEligibilityFilter() {
+        DailyMarketDataRunRepository runRepository = mock(DailyMarketDataRunRepository.class);
+        DailyMarketDataExpectedFileRepository fileRepository = mock(DailyMarketDataExpectedFileRepository.class);
+        DailyMarketDataSymbolRunRepository symbolRunRepository = mock(DailyMarketDataSymbolRunRepository.class);
+        MarketSymbolRepository symbolRepository = mock(MarketSymbolRepository.class);
+        BinanceMarketSymbolResolver symbolResolver = mock(BinanceMarketSymbolResolver.class);
+        DailyKlineSourceManifestService service = new DailyKlineSourceManifestService(
+            runRepository,
+            fileRepository,
+            symbolRunRepository,
+            symbolRepository,
+            symbolResolver,
+            new BinancePublicDataUrlBuilder()
+        );
+        DailyKlineSourceCheckRequest request = new DailyKlineSourceCheckRequest(
+            LocalDate.parse("2026-08-13"),
+            List.of(MarketType.SPOT, MarketType.USD_M_FUTURES),
+            List.of("OLDUSDT"),
+            List.of("USDT"),
+            List.of("1h"),
+            12,
+            18,
+            3,
+            Duration.ofHours(1),
+            4,
+            DailySymbolSelectionMode.MANUAL_EXPLICIT
+        );
+        when(runRepository.findByTargetDayAndScopeKey(request.targetDay(), request.scopeKey()))
+            .thenReturn(Optional.empty());
+        when(symbolResolver.findOrCreate(MarketType.SPOT, "OLDUSDT"))
+            .thenReturn(symbol(MarketType.SPOT, "OLDUSDT"));
+        when(symbolResolver.findOrCreate(MarketType.USD_M_FUTURES, "OLDUSDT"))
+            .thenReturn(symbol(MarketType.USD_M_FUTURES, "OLDUSDT"));
+        when(runRepository.saveAndFlush(any(DailyMarketDataRun.class)))
+            .thenAnswer(invocation -> invocation.getArgument(0));
+        when(symbolRunRepository.saveAllAndFlush(anyList()))
+            .thenAnswer(invocation -> invocation.getArgument(0));
+
+        DailyMarketDataRun run = service.getOrCreate(request);
+
+        assertThat(run.getExpectedFileCount()).isEqualTo(2);
+        verify(symbolRepository, never()).findDailyCollectionCandidates(any(), any(), anyBoolean(), any(), any(), any());
+        ArgumentCaptor<List<DailyMarketDataExpectedFile>> filesCaptor = ArgumentCaptor.forClass(List.class);
+        verify(fileRepository).saveAll(filesCaptor.capture());
+        assertThat(filesCaptor.getValue()).extracting(DailyMarketDataExpectedFile::getInterval).containsOnly("1h");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void manualAllManifestUsesTheWholeCatalogIncludingCurrentlyDelistedSymbols() {
+        DailyMarketDataRunRepository runRepository = mock(DailyMarketDataRunRepository.class);
+        DailyMarketDataExpectedFileRepository fileRepository = mock(DailyMarketDataExpectedFileRepository.class);
+        DailyMarketDataSymbolRunRepository symbolRunRepository = mock(DailyMarketDataSymbolRunRepository.class);
+        MarketSymbolRepository symbolRepository = mock(MarketSymbolRepository.class);
+        DailyKlineSourceManifestService service = new DailyKlineSourceManifestService(
+            runRepository,
+            fileRepository,
+            symbolRunRepository,
+            symbolRepository,
+            mock(BinanceMarketSymbolResolver.class),
+            new BinancePublicDataUrlBuilder()
+        );
+        DailyKlineSourceCheckRequest request = new DailyKlineSourceCheckRequest(
+            LocalDate.parse("2026-08-13"),
+            List.of(MarketType.SPOT),
+            List.of(),
+            List.of("USDT"),
+            List.of("1d"),
+            12,
+            18,
+            3,
+            Duration.ofHours(1),
+            4,
+            DailySymbolSelectionMode.MANUAL_ALL
+        );
+        MarketSymbol delisted = symbol(MarketType.SPOT, "OLDUSDT");
+        ReflectionTestUtils.setField(delisted, "status", MarketSymbolStatus.DELISTED);
+        MarketSymbol futureListing = symbol(MarketType.SPOT, "FUTUREUSDT");
+        ReflectionTestUtils.setField(futureListing, "providerListedAt", Instant.parse("2026-08-14T00:00:00Z"));
+        when(runRepository.findByTargetDayAndScopeKey(request.targetDay(), request.scopeKey()))
+            .thenReturn(Optional.empty());
+        when(symbolRepository.findBinanceCatalogObservationStartedAt(MarketType.SPOT.name()))
+            .thenReturn(Optional.of(Instant.parse("2026-08-01T00:00:00Z")));
+        when(symbolRepository.findAllByExchangeAndMarketType("BINANCE", MarketType.SPOT.name()))
+            .thenReturn(List.of(delisted, futureListing));
+        when(runRepository.saveAndFlush(any(DailyMarketDataRun.class)))
+            .thenAnswer(invocation -> invocation.getArgument(0));
+        when(symbolRunRepository.saveAllAndFlush(anyList()))
+            .thenAnswer(invocation -> invocation.getArgument(0));
+
+        DailyMarketDataRun run = service.getOrCreate(request);
+
+        assertThat(run.getExpectedFileCount()).isEqualTo(1);
+        ArgumentCaptor<List<DailyMarketDataExpectedFile>> filesCaptor = ArgumentCaptor.forClass(List.class);
+        verify(fileRepository).saveAll(filesCaptor.capture());
+        assertThat(filesCaptor.getValue())
+            .extracting(file -> file.getMarketSymbol().getSymbol())
+            .containsExactly("OLDUSDT");
+        verify(symbolRepository, never()).findDailyCollectionCandidates(any(), any(), anyBoolean(), any(), any(), any());
+    }
+
     private DailyKlineSourceCheckRequest request() {
         return new DailyKlineSourceCheckRequest(
             LocalDate.parse("2026-08-13"),
@@ -190,7 +299,7 @@ class DailyKlineSourceManifestServiceTest {
             "USDT",
             MarketSymbolStatus.TRADING
         );
-        ReflectionTestUtils.setField(marketSymbol, "id", (long) symbol.hashCode());
+        ReflectionTestUtils.setField(marketSymbol, "id", (long) (marketType.name() + symbol).hashCode());
         ReflectionTestUtils.setField(marketSymbol, "firstSeenAt", Instant.parse("2026-08-01T00:00:00Z"));
         return marketSymbol;
     }

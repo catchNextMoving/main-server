@@ -7,6 +7,10 @@ User=weasel
 Group=weasel
 WorkingDirectory=/opt/weasel
 EnvironmentFile=/opt/weasel/.env
+# 수동 배치 unit과 sudoers 설치를 완료한 운영 환경에서만 활성화한다.
+Environment=ADMIN_BATCH_MANUAL_SYSTEMD_ENABLED=true
+Environment=ADMIN_BATCH_MANUAL_SYSTEMD_USE_SUDO=true
+Environment=ADMIN_BATCH_MANUAL_SYSTEMD_COMMAND=/usr/bin/systemctl
 ExecStart=/usr/bin/java -Xms256m -Xmx768m -jar /opt/weasel/weasel-api.jar --spring.profiles.active=prod
 Restart=always
 RestartSec=5

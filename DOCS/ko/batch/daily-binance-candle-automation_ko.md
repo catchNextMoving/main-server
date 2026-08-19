@@ -354,7 +354,7 @@ monthly ZIP을 발견했다고 기존 데이터를 검증 없이 무조건 덮�
 - `V18__add_market_data_file_ingestion_lease.sql`: 수집 파일 claim·lease·독립 시도 횟수·재시도 시각
 - `V19__create_daily_market_data_pipeline.sql`: 날짜 coordinator, 심볼 run, expected-file manifest와 pipeline 진행 상태
 
-신규 DB는 현재 V1~V26을 순서대로 적용한다. 통합 전 V20~V26까지 적용했던 로컬 DB는
+신규 DB는 현재 V1~V27을 순서대로 적용한다. 통합 전 V20~V26까지 적용했던 로컬 DB는
 `flyway_schema_history`와 schema-only 백업 후 V17~V19를 `repair`하고 구형 V20~V26
 이력 7행을 제거했다. 캔들 및 애플리케이션 테이블 데이터와 물리 스키마는 다시 쓰지 않았다.
 새 `V20__drop_redundant_kline_candle_lookup_index.sql`은 캔들 기본키와 같은 컬럼의 중복
@@ -394,6 +394,17 @@ catalog·run·생명주기 이벤트 저장 완료까지다. 외부 조회 중 D
 실행은 `ALREADY_RUNNING`으로 실패한다.
 
 ## 온프레미스 서버 준비 후 작업
+
+어드민 수동 일일 실행용 on-demand template unit은
+`DOCS/ko/deploy/weasel-manual-batch@.service.example`에 정의한다. API는 요청을 DB에 먼저 저장하고
+`weasel-manual-batch@{requestId}.service`만 시작한다. 해당 프로세스는 선택한 하루만 처리한 뒤 종료하며,
+자동 coordinator처럼 backlog를 찾지 않는다. coordinator advisory lock이 사용 중이면 요청을
+`WAITING_FOR_LOCK`으로 기록하고 종료 코드 `75`로 끝내 systemd가 이 경우만 재시도한다. 실제 Job 실패 종료
+코드 `1`은 재시작하지 않는다.
+
+`V27__create_manual_daily_batch_execution.sql`은 수동 요청 스냅샷과 상태를 저장하고 execution에
+`AUTOMATIC`/`MANUAL`, 수동 요청 FK를 추가한다. 요청 모델은 후속 월 단위 확장을 위한 period type과
+target month 자리를 포함하지만 현재 API·Job은 `DAILY`만 허용한다.
 
 다음 항목은 현재 구현 범위에서 제외하고 후속 작업으로 남긴다.
 

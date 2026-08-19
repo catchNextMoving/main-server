@@ -9,6 +9,8 @@ import org.springframework.core.env.Environment;
 import wcwdfu.weasel.batch.binance.job.BinanceJobProperties;
 import wcwdfu.weasel.batch.search.dto.ChartWindowFeatureGenerationRequest;
 import wcwdfu.weasel.batch.search.feature.ChartWindowFeaturePolicy;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataManualRequest;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataManualSymbolSelectionMode;
 import wcwdfu.weasel.market.symbol.domain.MarketType;
 
 public record DailyMarketDataPipelineRequest(
@@ -38,6 +40,42 @@ public record DailyMarketDataPipelineRequest(
                 false,
                 ChartWindowFeaturePolicy.SUPPORTED_INTERVALS
             ),
+            BinanceJobProperties.getCsv(
+                environment,
+                "feature-window-sizes",
+                "feature-window-size",
+                false,
+                ChartWindowFeaturePolicy.DEFAULT_WINDOW_SIZES.stream().map(String::valueOf).toList()
+            ).stream().map(Integer::parseInt).toList(),
+            BinanceJobProperties.get(environment, "feature-version", "chart-window-v1")
+        );
+        request.validate();
+        return request;
+    }
+
+    public static DailyMarketDataPipelineRequest manual(
+        DailyMarketDataManualRequest manualRequest,
+        Environment environment,
+        Clock clock
+    ) {
+        List<String> sourceIntervals = manualRequest.getSourceIntervals();
+        DailyMarketDataPipelineRequest request = new DailyMarketDataPipelineRequest(
+            DailyKlineSourceCheckRequest.manual(
+                manualRequest.getTargetDay(),
+                manualRequest.getMarketTypes().stream().map(MarketType::valueOf).toList(),
+                manualRequest.getSymbols(),
+                manualRequest.getQuoteAssets(),
+                sourceIntervals,
+                manualRequest.getSymbolSelectionMode() == DailyMarketDataManualSymbolSelectionMode.ALL
+                    ? DailySymbolSelectionMode.MANUAL_ALL
+                    : DailySymbolSelectionMode.MANUAL_EXPLICIT,
+                environment,
+                clock
+            ),
+            BinanceJobProperties.getInt(environment, "daily-ingestion-attempts-per-run", 2),
+            Duration.ofMinutes(BinanceJobProperties.getInt(environment, "ingestion-lease-minutes", 10)),
+            Duration.ofMinutes(BinanceJobProperties.getInt(environment, "daily-pipeline-lease-minutes", 10)),
+            featureIntervals(sourceIntervals),
             BinanceJobProperties.getCsv(
                 environment,
                 "feature-window-sizes",
@@ -88,8 +126,9 @@ public record DailyMarketDataPipelineRequest(
 
     private void validate() {
         List<String> sourceIntervals = sourceCheckRequest.intervals();
-        if (sourceIntervals.size() != BinanceJobProperties.TARGET_INTERVALS.size()
-            || !Set.copyOf(sourceIntervals).equals(Set.copyOf(BinanceJobProperties.TARGET_INTERVALS))) {
+        if (sourceCheckRequest.symbolSelectionMode() == DailySymbolSelectionMode.AUTOMATIC_ELIGIBLE
+            && (sourceIntervals.size() != BinanceJobProperties.TARGET_INTERVALS.size()
+            || !Set.copyOf(sourceIntervals).equals(Set.copyOf(BinanceJobProperties.TARGET_INTERVALS)))) {
             throw new IllegalArgumentException(
                 "run-daily-pipeline requires all source intervals: "
                     + String.join(",", BinanceJobProperties.TARGET_INTERVALS)
@@ -105,5 +144,16 @@ public record DailyMarketDataPipelineRequest(
             throw new IllegalArgumentException("daily-pipeline-lease-minutes must be greater than zero.");
         }
         featureRequest(List.of("__VALIDATION__"));
+    }
+
+    private static List<String> featureIntervals(List<String> sourceIntervals) {
+        return ChartWindowFeaturePolicy.SUPPORTED_INTERVALS.stream()
+            .filter(interval -> switch (interval) {
+                case "5m", "15m", "30m" -> sourceIntervals.contains("5m");
+                case "1h", "4h" -> sourceIntervals.contains("1h");
+                case "1d", "3d", "1w" -> sourceIntervals.contains("1d");
+                default -> false;
+            })
+            .toList();
     }
 }

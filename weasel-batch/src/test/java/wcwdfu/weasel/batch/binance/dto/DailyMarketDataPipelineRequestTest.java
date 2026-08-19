@@ -5,8 +5,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.Clock;
+import java.time.ZoneOffset;
+import java.time.LocalDate;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataManualRequest;
 
 class DailyMarketDataPipelineRequestTest {
 
@@ -51,5 +56,32 @@ class DailyMarketDataPipelineRequestTest {
         assertThatThrownBy(() -> DailyMarketDataPipelineRequest.from(environment))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessage("run-daily-pipeline requires all source intervals: 5m,1h,1d");
+    }
+
+    @Test
+    void manualShouldAllowSelectedSourceFamiliesAndDeriveFeatureIntervals() {
+        DailyMarketDataManualRequest manualRequest = new DailyMarketDataManualRequest(
+            LocalDate.parse("2026-08-13"),
+            List.of("SPOT", "USD_M_FUTURES"),
+            List.of("BTCUSDT"),
+            List.of("1h", "1d"),
+            List.of("USDT"),
+            1L,
+            "admin@example.com",
+            null,
+            Instant.parse("2026-08-19T00:00:00Z")
+        );
+
+        DailyMarketDataPipelineRequest request = DailyMarketDataPipelineRequest.manual(
+            manualRequest,
+            new MockEnvironment(),
+            Clock.fixed(Instant.parse("2026-08-19T00:00:00Z"), ZoneOffset.UTC)
+        );
+
+        assertThat(request.sourceCheckRequest().intervals()).containsExactly("1h", "1d");
+        assertThat(request.sourceCheckRequest().symbolSelectionMode())
+            .isEqualTo(DailySymbolSelectionMode.MANUAL_EXPLICIT);
+        assertThat(request.sourceCheckRequest().scopeKey()).endsWith("|MANUAL");
+        assertThat(request.featureIntervals()).containsExactly("1h", "4h", "1d", "3d", "1w");
     }
 }
