@@ -10,6 +10,7 @@ import wcwdfu.weasel.batch.binance.job.BinanceJobProperties;
 import wcwdfu.weasel.batch.search.dto.ChartWindowFeatureGenerationRequest;
 import wcwdfu.weasel.batch.search.feature.ChartWindowFeaturePolicy;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataManualRequest;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataManualSymbolSelectionMode;
 import wcwdfu.weasel.market.symbol.domain.MarketType;
 
 public record DailyMarketDataPipelineRequest(
@@ -65,6 +66,9 @@ public record DailyMarketDataPipelineRequest(
                 manualRequest.getSymbols(),
                 manualRequest.getQuoteAssets(),
                 sourceIntervals,
+                manualRequest.getSymbolSelectionMode() == DailyMarketDataManualSymbolSelectionMode.ALL
+                    ? DailySymbolSelectionMode.MANUAL_ALL
+                    : DailySymbolSelectionMode.MANUAL_EXPLICIT,
                 environment,
                 clock
             ),

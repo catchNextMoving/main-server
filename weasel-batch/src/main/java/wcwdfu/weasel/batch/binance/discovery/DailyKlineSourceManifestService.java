@@ -3,8 +3,9 @@ package wcwdfu.weasel.batch.binance.discovery;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.Map;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -47,9 +48,11 @@ public class DailyKlineSourceManifestService {
         }
 
         Instant targetEnd = request.targetDay().plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC);
-        List<MarketSymbol> symbols = request.symbolSelectionMode() == DailySymbolSelectionMode.MANUAL_EXPLICIT
-            ? explicitSymbols(request)
-            : automaticSymbols(request, targetEnd);
+        List<MarketSymbol> symbols = switch (request.symbolSelectionMode()) {
+            case MANUAL_EXPLICIT -> explicitSymbols(request);
+            case MANUAL_ALL -> manualAllSymbols(request, targetEnd);
+            case AUTOMATIC_ELIGIBLE -> automaticSymbols(request, targetEnd);
+        };
         int expectedFileCount = symbols.size() * request.intervals().size();
         if (expectedFileCount == 0) {
             throw new IllegalStateException("No Binance symbols matched the daily source collection scope.");
@@ -117,6 +120,25 @@ public class DailyKlineSourceManifestService {
                 targetEnd,
                 observationStartedAt.get(symbol.getMarketType())
             ))
+            .toList();
+    }
+
+    private List<MarketSymbol> manualAllSymbols(DailyKlineSourceCheckRequest request, Instant targetEnd) {
+        Map<MarketType, Instant> observationStartedAt = request.marketTypes().stream()
+            .collect(Collectors.toMap(
+                Function.identity(),
+                marketType -> symbolRepository.findBinanceCatalogObservationStartedAt(marketType.name())
+                    .orElse(Instant.MAX)
+            ));
+        return request.marketTypes().stream()
+            .flatMap(marketType -> symbolRepository.findAllByExchangeAndMarketType("BINANCE", marketType.name()).stream())
+            .filter(symbol -> request.quoteAssets().contains(symbol.getQuoteAsset()))
+            .filter(symbol -> wasListedBefore(
+                symbol,
+                targetEnd,
+                observationStartedAt.get(symbol.getMarketType())
+            ))
+            .sorted(Comparator.comparing(MarketSymbol::getMarketTypeCode).thenComparing(MarketSymbol::getSymbol))
             .toList();
     }
 

@@ -92,6 +92,7 @@ public final class AdminBatchResponses {
         String periodType,
         LocalDate targetDay,
         List<String> marketTypes,
+        String symbolSelectionMode,
         List<String> symbols,
         List<String> sourceIntervals,
         List<String> generatedIntervals,

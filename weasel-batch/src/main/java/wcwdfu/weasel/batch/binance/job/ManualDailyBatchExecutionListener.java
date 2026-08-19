@@ -20,6 +20,7 @@ public class ManualDailyBatchExecutionListener implements JobExecutionListener {
 
     @Override
     public void beforeJob(JobExecution jobExecution) {
+        if (!supports(jobExecution)) return;
         Long requestId = requestId(jobExecution);
         var manualRequest = requestService.require(requestId);
         requestService.markRunning(requestId);
@@ -35,6 +36,7 @@ public class ManualDailyBatchExecutionListener implements JobExecutionListener {
 
     @Override
     public void afterJob(JobExecution jobExecution) {
+        if (!supports(jobExecution)) return;
         auditService.complete(
             jobExecution.getId(),
             DailyMarketDataBatchExecutionStatus.valueOf(jobExecution.getStatus().name()),
@@ -53,5 +55,12 @@ public class ManualDailyBatchExecutionListener implements JobExecutionListener {
             throw new IllegalArgumentException("manual-request-id is required.");
         }
         return Long.valueOf(value);
+    }
+
+    private boolean supports(JobExecution jobExecution) {
+        return jobExecution.getJobParameters().getString("manualRequestId") != null
+            && BinanceKlineIngestionJobConfig.RUN_MANUAL_DAILY_PIPELINE_JOB_NAME.equals(
+                jobExecution.getJobInstance().getJobName()
+            );
     }
 }

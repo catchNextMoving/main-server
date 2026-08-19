@@ -27,6 +27,7 @@
   "targetDay": "2026-07-29",
   "marketTypes": ["SPOT", "USD_M_FUTURES"],
   "sourceIntervals": ["5m", "1h", "1d"],
+  "symbolSelectionMode": "EXPLICIT",
   "symbols": ["BTCUSDT", "ETHUSDT"],
   "reason": "운영 데이터 복구"
 }
@@ -34,7 +35,10 @@
 
 - `marketTypes`가 없거나 빈 배열이면 `SPOT`, `USD_M_FUTURES` 전체를 확정값으로 저장한다.
 - `sourceIntervals`가 없거나 빈 배열이면 `5m`, `1h`, `1d` 전체를 확정값으로 저장한다.
-- `symbols`는 하나 이상 필요하며 대문자로 정규화한다.
+- `symbolSelectionMode` 기본값은 `EXPLICIT`이다. 이때 `symbols`는 하나 이상 필요하며 대문자로 정규화한다.
+- `symbolSelectionMode=ALL`이면 `symbols`는 비워야 한다. 선택 시장·USDT의 카탈로그 전체를 대상으로 하며,
+  현재 거래 상태 때문에 제외하지 않는다. 다만 provider 상장 시각이 대상일 이후로 명확한 심볼은 제외하고
+  나머지는 해당 날짜 ZIP/CHECKSUM 존재 여부로 처리한다.
 - quote asset은 현재 `USDT`로 고정한다.
 - `5m` 선택은 `5m,15m,30m`, `1h` 선택은 `1h,2h,4h,6h,8h,12h`,
   `1d` 선택은 `1d,3d,1w` 캔들 생성을 의미한다.

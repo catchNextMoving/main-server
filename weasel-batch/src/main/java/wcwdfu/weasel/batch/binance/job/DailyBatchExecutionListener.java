@@ -20,6 +20,7 @@ public class DailyBatchExecutionListener implements JobExecutionListener {
 
     @Override
     public void beforeJob(JobExecution jobExecution) {
+        if (!supports(jobExecution)) return;
         auditService.start(
             jobExecution.getId(),
             DailyMarketDataCoordinatorRequest.from(environment, clock).pipelineRequest().sourceCheckRequest().scopeKey(),
@@ -29,10 +30,18 @@ public class DailyBatchExecutionListener implements JobExecutionListener {
 
     @Override
     public void afterJob(JobExecution jobExecution) {
+        if (!supports(jobExecution)) return;
         auditService.complete(
             jobExecution.getId(),
             DailyMarketDataBatchExecutionStatus.valueOf(jobExecution.getStatus().name()),
             Instant.now(clock)
         );
+    }
+
+    private boolean supports(JobExecution jobExecution) {
+        return jobExecution.getJobParameters().getString("manualRequestId") == null
+            && BinanceKlineIngestionJobConfig.RUN_DAILY_PIPELINE_JOB_NAME.equals(
+                jobExecution.getJobInstance().getJobName()
+            );
     }
 }

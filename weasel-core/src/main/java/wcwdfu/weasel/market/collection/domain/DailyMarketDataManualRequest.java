@@ -85,10 +85,38 @@ public class DailyMarketDataManualRequest {
         String requestReason,
         Instant createdAt
     ) {
+        this(
+            targetDay,
+            marketTypes,
+            DailyMarketDataManualSymbolSelectionMode.EXPLICIT,
+            symbols,
+            sourceIntervals,
+            quoteAssets,
+            requestedByUserId,
+            requestedByEmail,
+            requestReason,
+            createdAt
+        );
+    }
+
+    public DailyMarketDataManualRequest(
+        LocalDate targetDay,
+        List<String> marketTypes,
+        DailyMarketDataManualSymbolSelectionMode symbolSelectionMode,
+        List<String> symbols,
+        List<String> sourceIntervals,
+        List<String> quoteAssets,
+        Long requestedByUserId,
+        String requestedByEmail,
+        String requestReason,
+        Instant createdAt
+    ) {
         this.periodType = DailyMarketDataManualRequestPeriodType.DAILY;
         this.targetDay = targetDay;
         this.marketTypes = csv(marketTypes);
-        this.symbols = csv(symbols);
+        this.symbols = symbolSelectionMode == DailyMarketDataManualSymbolSelectionMode.ALL
+            ? DailyMarketDataManualSymbolSelectionMode.ALL.name()
+            : csv(symbols);
         this.sourceIntervals = csv(sourceIntervals);
         this.quoteAssets = csv(quoteAssets);
         this.status = DailyMarketDataManualRequestStatus.QUEUED;
@@ -103,7 +131,16 @@ public class DailyMarketDataManualRequest {
     public LocalDate getTargetDay() { return targetDay; }
     public LocalDate getTargetMonth() { return targetMonth; }
     public List<String> getMarketTypes() { return values(marketTypes); }
-    public List<String> getSymbols() { return values(symbols); }
+    public DailyMarketDataManualSymbolSelectionMode getSymbolSelectionMode() {
+        return DailyMarketDataManualSymbolSelectionMode.ALL.name().equals(symbols)
+            ? DailyMarketDataManualSymbolSelectionMode.ALL
+            : DailyMarketDataManualSymbolSelectionMode.EXPLICIT;
+    }
+    public List<String> getSymbols() {
+        return getSymbolSelectionMode() == DailyMarketDataManualSymbolSelectionMode.ALL
+            ? List.of()
+            : values(symbols);
+    }
     public List<String> getSourceIntervals() { return values(sourceIntervals); }
     public List<String> getQuoteAssets() { return values(quoteAssets); }
     public DailyMarketDataManualRequestStatus getStatus() { return status; }

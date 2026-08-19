@@ -17,6 +17,7 @@ import wcwdfu.weasel.admin.batch.api.request.AdminManualDailyBatchRequest;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.ManualBatchRequestPage;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.ManualBatchRequestSummary;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataManualRequest;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataManualSymbolSelectionMode;
 import wcwdfu.weasel.market.collection.infra.DailyMarketDataManualRequestRepository;
 import wcwdfu.weasel.market.symbol.domain.MarketType;
 import wcwdfu.weasel.user.account.domain.UserAccount;
@@ -48,6 +49,7 @@ public class AdminManualDailyBatchService {
         DailyMarketDataManualRequest request = requestRepository.saveAndFlush(new DailyMarketDataManualRequest(
             resolved.targetDay(),
             resolved.marketTypes().stream().map(Enum::name).toList(),
+            resolved.symbolSelectionMode(),
             resolved.symbols(),
             resolved.sourceIntervals(),
             QUOTE_ASSETS,
@@ -106,14 +108,20 @@ public class AdminManualDailyBatchService {
             throw badRequest("MANUAL_BATCH_INTERVAL_UNSUPPORTED", "기준봉은 5m, 1h, 1d만 선택할 수 있습니다.");
         }
         intervals = intervals.stream().sorted(Comparator.comparingInt(DEFAULT_SOURCE_INTERVALS::indexOf)).toList();
+        DailyMarketDataManualSymbolSelectionMode symbolSelectionMode = input.symbolSelectionMode() == null
+            ? DailyMarketDataManualSymbolSelectionMode.EXPLICIT
+            : input.symbolSelectionMode();
         List<String> symbols = input.symbols() == null ? List.of() : input.symbols().stream()
             .map(symbol -> symbol == null ? "" : symbol.trim().toUpperCase(Locale.ROOT))
             .filter(symbol -> !symbol.isBlank())
             .distinct()
             .sorted()
             .toList();
-        if (symbols.isEmpty()) {
+        if (symbolSelectionMode == DailyMarketDataManualSymbolSelectionMode.EXPLICIT && symbols.isEmpty()) {
             throw badRequest("MANUAL_BATCH_SYMBOL_REQUIRED", "수동 실행할 심볼을 하나 이상 선택해야 합니다.");
+        }
+        if (symbolSelectionMode == DailyMarketDataManualSymbolSelectionMode.ALL && !symbols.isEmpty()) {
+            throw badRequest("MANUAL_BATCH_SYMBOL_SCOPE_CONFLICT", "전체 심볼 실행에서는 개별 심볼을 함께 지정할 수 없습니다.");
         }
         if (symbols.stream().anyMatch(symbol -> !symbol.matches("[A-Z0-9]{2,40}"))) {
             throw badRequest("MANUAL_BATCH_SYMBOL_INVALID", "심볼 형식이 올바르지 않습니다.");
@@ -122,7 +130,7 @@ public class AdminManualDailyBatchService {
         if (reason != null && reason.length() > 500) {
             throw badRequest("MANUAL_BATCH_REASON_TOO_LONG", "실행 사유는 500자 이하여야 합니다.");
         }
-        return new ResolvedRequest(input.targetDay(), markets, intervals, symbols, reason);
+        return new ResolvedRequest(input.targetDay(), markets, intervals, symbolSelectionMode, symbols, reason);
     }
 
     private DailyMarketDataManualRequest require(Long requestId) {
@@ -143,6 +151,7 @@ public class AdminManualDailyBatchService {
             request.getPeriodType().name(),
             request.getTargetDay(),
             request.getMarketTypes(),
+            request.getSymbolSelectionMode().name(),
             request.getSymbols(),
             request.getSourceIntervals(),
             derivedIntervals(request.getSourceIntervals()),
@@ -180,6 +189,7 @@ public class AdminManualDailyBatchService {
         LocalDate targetDay,
         List<MarketType> marketTypes,
         List<String> sourceIntervals,
+        DailyMarketDataManualSymbolSelectionMode symbolSelectionMode,
         List<String> symbols,
         String reason
     ) {

@@ -111,6 +111,7 @@ public record DailyKlineSourceCheckRequest(
         List<String> symbols,
         List<String> quoteAssets,
         List<String> intervals,
+        DailySymbolSelectionMode symbolSelectionMode,
         Environment environment,
         Clock clock
     ) {
@@ -125,11 +126,14 @@ public record DailyKlineSourceCheckRequest(
             BinanceJobProperties.getInt(environment, "pipeline-failure-limit", 3),
             Duration.ofMinutes(BinanceJobProperties.getInt(environment, "source-check-retry-minutes", 240)),
             BinanceJobProperties.getInt(environment, "source-check-worker-count", 12),
-            DailySymbolSelectionMode.MANUAL_EXPLICIT
+            symbolSelectionMode
         );
         validate(request, LocalDate.now(clock.withZone(ZoneOffset.UTC)));
-        if (request.symbols().isEmpty()) {
+        if (symbolSelectionMode == DailySymbolSelectionMode.MANUAL_EXPLICIT && request.symbols().isEmpty()) {
             throw new IllegalArgumentException("Manual daily source check requires at least one symbol.");
+        }
+        if (symbolSelectionMode == DailySymbolSelectionMode.MANUAL_ALL && !request.symbols().isEmpty()) {
+            throw new IllegalArgumentException("Manual all-symbol source check must not contain explicit symbols.");
         }
         return request;
     }
@@ -147,7 +151,7 @@ public record DailyKlineSourceCheckRequest(
         String intervalScope = intervals.stream().sorted(Comparator.naturalOrder())
             .reduce((left, right) -> left + "," + right)
             .orElseThrow();
-        String selectionScope = symbolSelectionMode == DailySymbolSelectionMode.MANUAL_EXPLICIT
+        String selectionScope = symbolSelectionMode != DailySymbolSelectionMode.AUTOMATIC_ELIGIBLE
             ? "|MANUAL"
             : "";
         return "BINANCE|" + marketScope + "|" + symbolScope + "|" + quoteScope + "|" + intervalScope

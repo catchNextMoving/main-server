@@ -16,6 +16,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 import wcwdfu.weasel.admin.batch.api.request.AdminManualDailyBatchRequest;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataManualRequest;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataManualSymbolSelectionMode;
 import wcwdfu.weasel.market.collection.infra.DailyMarketDataManualRequestRepository;
 import wcwdfu.weasel.user.account.domain.UserAccount;
 
@@ -46,6 +47,7 @@ class AdminManualDailyBatchServiceTest {
                 LocalDate.parse("2026-08-18"),
                 null,
                 List.of(),
+                null,
                 List.of("btcusdt"),
                 "repair"
             ),
@@ -64,5 +66,46 @@ class AdminManualDailyBatchServiceTest {
         );
         assertThat(response.status()).isEqualTo("LAUNCH_REQUESTED");
         assertThat(response.launchMode()).isEqualTo("SYSTEMD");
+    }
+
+    @Test
+    void allSymbolSelectionPersistsAnUnambiguousAllScopeWithoutExplicitSymbols() {
+        DailyMarketDataManualRequestRepository repository = mock(DailyMarketDataManualRequestRepository.class);
+        ManualBatchLauncher launcher = mock(ManualBatchLauncher.class);
+        AdminManualDailyBatchService service = new AdminManualDailyBatchService(
+            repository,
+            launcher,
+            Clock.fixed(Instant.parse("2026-08-19T00:00:00Z"), ZoneOffset.UTC)
+        );
+        UserAccount actor = mock(UserAccount.class);
+        when(actor.getId()).thenReturn(7L);
+        when(actor.getEmail()).thenReturn("admin@example.com");
+        when(repository.saveAndFlush(any(DailyMarketDataManualRequest.class))).thenAnswer(invocation -> {
+            DailyMarketDataManualRequest request = invocation.getArgument(0);
+            if (request.getId() == null) ReflectionTestUtils.setField(request, "id", 12L);
+            return request;
+        });
+        when(launcher.launch(12L)).thenReturn(new ManualBatchLauncher.LaunchResult(
+            true,
+            "SYSTEMD",
+            "START_REQUESTED"
+        ));
+
+        var response = service.create(
+            new AdminManualDailyBatchRequest(
+                LocalDate.parse("2026-08-18"),
+                null,
+                null,
+                DailyMarketDataManualSymbolSelectionMode.ALL,
+                List.of(),
+                null
+            ),
+            actor
+        );
+
+        assertThat(response.symbolSelectionMode()).isEqualTo("ALL");
+        assertThat(response.symbols()).isEmpty();
+        assertThat(response.marketTypes()).containsExactly("SPOT", "USD_M_FUTURES");
+        assertThat(response.sourceIntervals()).containsExactly("5m", "1h", "1d");
     }
 }
