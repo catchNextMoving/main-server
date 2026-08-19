@@ -62,9 +62,6 @@ public class MarketDataFile {
     @Column(name = "source_url", nullable = false, columnDefinition = "text")
     private String sourceUrl;
 
-    @Column(name = "storage_path", columnDefinition = "text")
-    private String storagePath;
-
     @Column(length = 128)
     private String checksum;
 
@@ -177,10 +174,6 @@ public class MarketDataFile {
         return status;
     }
 
-    public String getStoragePath() {
-        return storagePath;
-    }
-
     public String getChecksum() {
         return checksum;
     }
@@ -245,8 +238,7 @@ public class MarketDataFile {
         return updatedAt;
     }
 
-    public void markDownloaded(String storagePath, String checksum, String checksumAlgorithm, long fileSizeBytes) {
-        this.storagePath = storagePath;
+    public void markDownloaded(String checksum, String checksumAlgorithm, long fileSizeBytes) {
         this.checksum = checksum;
         this.checksumAlgorithm = checksumAlgorithm;
         this.fileSizeBytes = fileSizeBytes;

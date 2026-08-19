@@ -338,7 +338,7 @@ wcwdfu.weasel.batch.search.feature
 - `kline_candle` is a monthly range partitioned table by `open_time`.
 - Required monthly partitions are prepared by `ensureCandlePartitionsJob` before ingestion workers run.
 - Derived intervals are generated from base intervals by `aggregateKlineCandlesJob`; derived intervals should not be used as the source for another derived interval when base data is available.
-- Downloaded ZIP bytes are not stored in the database. The database stores source URL, storage path, checksum, status,
+- Downloaded ZIP bytes are not stored in the database and the local file is deleted after the candle import commits. The database stores source URL, checksum, file size, status,
   source/imported/deduplicated row counts, and an ingestion warning when identical rows were collapsed.
 
 ## Current Limits

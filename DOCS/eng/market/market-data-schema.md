@@ -93,7 +93,6 @@ interval_code varchar(10) FK -> kline_interval(code)
 period_type varchar(10)
 period_start date
 source_url text
-storage_path text
 checksum varchar(128)
 checksum_algorithm varchar(20)
 file_size_bytes bigint

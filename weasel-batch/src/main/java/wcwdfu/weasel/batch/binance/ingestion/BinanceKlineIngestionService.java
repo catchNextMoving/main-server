@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import wcwdfu.weasel.batch.binance.dto.BinanceKlineIngestionRequest;
 import wcwdfu.weasel.batch.binance.dto.BinanceKlineIngestionResult;
 import wcwdfu.weasel.batch.binance.infra.BinancePublicDataUrlBuilder;
+import wcwdfu.weasel.batch.binance.infra.BinanceDownloadedFileCleanupService;
 import wcwdfu.weasel.batch.binance.infra.BinanceZipDownloader;
 import wcwdfu.weasel.batch.binance.infra.DownloadedBinanceFile;
 import wcwdfu.weasel.market.candle.infra.KlineIntervalRepository;
@@ -28,6 +29,7 @@ public class BinanceKlineIngestionService {
 
     private final BinancePublicDataUrlBuilder urlBuilder;
     private final BinanceZipDownloader downloader;
+    private final BinanceDownloadedFileCleanupService downloadedFileCleanupService;
     private final BinanceKlineZipParser parser;
     private final BinanceKlineCandleValidator candleValidator;
     private final BinanceKlineCandleWriter candleWriter;
@@ -78,7 +80,6 @@ public class BinanceKlineIngestionService {
             dataFile = dataFileRepository.saveAndFlush(dataFile);
             DownloadedBinanceFile downloadedFile = downloader.download(request, sourceUrl);
             dataFile.markDownloaded(
-                downloadedFile.path().toString(),
                 downloadedFile.checksum(),
                 downloadedFile.checksumAlgorithm(),
                 downloadedFile.fileSizeBytes()
@@ -116,6 +117,7 @@ public class BinanceKlineIngestionService {
                 warningMessage
             );
             dataFileRepository.save(dataFile);
+            downloadedFileCleanupService.deleteAfterCommit(downloadedFile);
             log.debug(
                 "Completed Binance kline ingestion. sourceUrl={}, parsedRowCount={}, importedRowCount={}, affectedRowCount={}, deduplicatedRowCount={}",
                 sourceUrl,

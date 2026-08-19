@@ -320,7 +320,7 @@ wcwdfu.weasel.batch.search.feature
 - `kline_candle`은 `open_time` 기준 월별 range partition table이다.
 - 필요한 월별 파티션은 ingestion worker 실행 전에 `ensureCandlePartitionsJob`으로 준비한다.
 - 파생 interval은 `aggregateKlineCandlesJob`으로 기본 interval에서 생성한다. 기본 데이터가 있으면 파생 interval을 다시 다른 파생 interval의 재료로 사용하지 않는다.
-- 다운로드한 ZIP은 DB에 저장하지 않는다. DB에는 source URL, storage path, checksum, status, 원본·적재·축약 row count와 ingestion warning을 저장한다.
+- 다운로드한 ZIP은 DB에 저장하지 않으며 캔들 적재 commit 후 로컬 파일도 삭제한다. DB에는 source URL, checksum, 파일 크기, status, 원본·적재·축약 row count와 ingestion warning을 저장한다.
 
 ## 현재 구현 한계
 - `ingestPendingKlineJob`은 `statuses`로 처리할 파일 상태를 선택할 수 있다. 기본값은 `DISCOVERED,FAILED`이며,

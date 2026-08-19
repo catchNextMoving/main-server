@@ -258,7 +258,7 @@ CHECKSUM은 파일이 공식 archive와 바이트 단위로 같은지만 검증�
 {storage-root}/futures-um/monthly/{symbol}/{interval}/{month}.zip
 ```
 
-다운로드 중에는 고유한 임시 파일을 사용하고, CHECKSUM 검증 후 최종 경로로 원자적 이동한다. 같은 최종 경로에 이미 파일이 있더라도 공식 CHECKSUM을 다시 읽어 로컬 SHA-256과 일치할 때만 재사용한다. 다운로드 결과의 저장 경로, 공식 checksum, `SHA-256`, 파일 크기는 `market_data_file`에 기록한다.
+다운로드 중에는 고유한 임시 파일을 사용하고, CHECKSUM 검증 후 최종 경로로 원자적 이동한다. 같은 최종 경로에 이미 파일이 있더라도 공식 CHECKSUM을 다시 읽어 로컬 SHA-256과 일치할 때만 재사용한다. 공식 checksum, `SHA-256`, 파일 크기와 row 수는 `market_data_file`에 기록한다. 검증된 캔들이 DB에 적재되고 해당 트랜잭션이 commit된 뒤 로컬 ZIP은 삭제한다. 삭제 실패는 적재 성공을 되돌리지 않으며 로그로 남긴다.
 
 Binance가 제공하는 중국어 등 Unicode 심볼도 동일한 경로 구조로 저장한다. 심볼 경로에는 Unicode 문자·숫자와 `_`, `-`만 허용하고 경로 구분자, 점 경로와 제어문자는 거부해 로컬 저장 루트 밖으로 벗어나는 것을 막는다.
 
@@ -279,7 +279,7 @@ smoke test는 모든 경계조건을 증명하는 전체 테스트가 아니라,
 - 날짜 run과 심볼 run 모두 `COMPLETED`
 - Spring Batch와 JVM 종료 코드 `0`
 - 같은 날짜 재실행은 완료 선행 gate에서 차단되어 심볼 동기화, 원격 조회, 다운로드, 적재, 집계와 feature 생성을 수행하지 않고 Job 실행 자체는 약 `97ms`에 종료
-- 저장 경로는 `binance-data/spot/daily/BTCUSDT/{interval}/2024-01-03.zip`으로 시장·주기별 분리 확인
+- 다운로드 작업 경로는 `binance-data/spot/daily/BTCUSDT/{interval}/2024-01-03.zip`으로 시장·주기별 분리하고, 적재 commit 후 ZIP을 삭제
 
 초기 smoke 실행에서는 신규 manifest를 `READY`로 커밋한 직후 같은 Step의 조회가 이전 심볼 상태를 읽어 실제 pipeline이 다음 실행으로 밀리는 문제가 발견됐다. processable 심볼 조회, 최종 결과 조회와 현재 상태 조회를 별도 `REQUIRES_NEW` read-only transaction으로 분리했고, 다른 날짜인 `2024-01-03`으로 최초 실행 한 번에 완료되는 것을 재검증했다.
 
