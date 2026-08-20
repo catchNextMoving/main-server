@@ -53,6 +53,7 @@ generateChartWindowFeaturesJob
 runDailyMarketDataPipelineJob
 runManualDailyMarketDataPipelineJob
 auditHistoricalBinanceDayJob
+runHistoricalMonthRecoveryJob
 ```
 
 지원하는 CLI alias는 다음과 같다.
@@ -68,11 +69,52 @@ auditHistoricalBinanceDayJob
 --job=run-daily-pipeline -> runDailyMarketDataPipelineJob
 --job=run-manual-daily-pipeline -> runManualDailyMarketDataPipelineJob
 --job=audit-historical-day -> auditHistoricalBinanceDayJob
+--job=run-historical-month-recovery -> runHistoricalMonthRecoveryJob
 ```
 
 각 실행은 Batch metadata에 실제 Job 이름으로 남고, `requestedJob`, `marketType`, `symbol(s)`, `interval(s)`, `limit` 같은 주요 입력은 JobParameters에 기록한다.
 
 ## Job별 역할
+### runHistoricalMonthRecoveryJob
+현재 `exchangeInfo`가 아니라 Data Vision 월별 kline 심볼 디렉터리를 끝까지 페이지네이션해 과거
+심볼 후보를 만든다. 지정한 완료 월에 대해 각 심볼의 `5m`, `1h`, `1d` monthly ZIP 객체를 직접
+확인하고, 기존 `market_data_file`이 `IMPORTED`가 아닌 심볼만 복구 manifest에 등록한다. 그 달에
+신규 상장하거나 거래 종료된 심볼도 월 ZIP 내부의 실제 행만 적재하므로 날짜별 전수 조사는 하지 않는다.
+
+복구 작업은 심볼 단위로 격리하며 다음 순서로 실행한다.
+
+```text
+monthly 5m·1h·1d 적재
+→ 15m·30m, 2h·4h·6h·8h·12h, 3d·1w 집계
+→ 대상 월에 끝나는 fixed-window Feature 생성
+```
+
+원본 ZIP은 기존 ingestion 정책에 따라 파일별 DB commit 직후 삭제한다. `V29`의
+`historical_month_recovery_task`가 적재·집계·Feature 완료 시각과 결과를 저장하므로 프로세스가
+중단되면 최초 미완료 단계부터 재개한다. 한 심볼의 실패는 해당 task에만 `FAILED`로 남고 다른 심볼은
+계속 처리한다. 월 복구 Job 전체는 PostgreSQL advisory lock으로 한 프로세스만 실행한다.
+
+가장 오래된 월부터 다음처럼 월 하나씩 실행한다.
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=run-historical-month-recovery --target-month=2023-07 --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --worker-count=2 --source-check-worker-count=16"
+```
+
+실제 적재 전 단일 심볼 smoke 범위:
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=run-historical-month-recovery --target-month=2023-07 --market-types=SPOT --symbols=BTCUSDT --quote-assets=USDT --worker-count=1"
+```
+
+`target-month`는 현재 UTC 월보다 이전이어야 한다. `symbols`를 생략하거나 `ALL`로 지정하면 전체
+과거 심볼을 검사한다. 월별 원격 확인 오류는 manifest 누락으로 오판하지 않고 Job을 실패시킨다.
+세 원본 ZIP 중 일부만 존재하면 해당 task는 `SOURCE_INCOMPLETE`로 남겨 파생봉과 Feature를 실행하지
+않는다.
+
+Feature는 단일 월 실행마다 과거 최대 window 문맥을 읽고 해당 월 말까지 완성된 window만 생성한다.
+따라서 과거 월부터 순차 실행할 때 미래 캔들을 미리 읽지 않는다. 현재 정책상 `5m`, `15m`, `30m`
+Feature는 BTCUSDT와 ETHUSDT만 생성한다.
+
 ### auditHistoricalBinanceDayJob
 과거 월별 수집이 현재 `exchangeInfo` 심볼만 기준으로 실행되어 당시 거래 중이던 심볼을 빠뜨렸는지
 UTC 하루 단위로 읽기 전용 검사한다. Data Vision 월별 kline 최상위 S3 listing을 `NextMarker`가 없을

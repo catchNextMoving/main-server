@@ -8,6 +8,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import javax.xml.XMLConstants;
@@ -57,6 +58,20 @@ public class BinanceHistoricalArchiveClient {
 
     public boolean dailyKlineZipExists(MarketType marketType, String symbol, LocalDate targetDay) {
         String url = urlBuilder.buildDailyKlineZipUrl(marketType, symbol, "1d", targetDay);
+        return klineZipExists(url);
+    }
+
+    public boolean monthlyKlineZipExists(
+        MarketType marketType,
+        String symbol,
+        String interval,
+        YearMonth targetMonth
+    ) {
+        String url = urlBuilder.buildMonthlyKlineZipUrl(marketType, symbol, interval, targetMonth);
+        return klineZipExists(url);
+    }
+
+    private boolean klineZipExists(String url) {
         RuntimeException lastFailure = null;
         for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             try {

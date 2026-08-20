@@ -119,6 +119,21 @@ public class BinancePublicDataUrlBuilder {
         ));
     }
 
+    public String buildMonthlyKlineZipUrl(
+        MarketType marketType,
+        String symbol,
+        String interval,
+        YearMonth month
+    ) {
+        return buildKlineZipUrl(new BinanceKlineIngestionRequest(
+            marketType,
+            symbol,
+            interval,
+            MarketDataPeriodType.MONTHLY,
+            month.atDay(1)
+        ));
+    }
+
     public String buildMonthlyKlineSymbolListingUrl(MarketType marketType, String marker) {
         String url = "%s?delimiter=%%2F&prefix=%s".formatted(
             S3_LISTING_URL,

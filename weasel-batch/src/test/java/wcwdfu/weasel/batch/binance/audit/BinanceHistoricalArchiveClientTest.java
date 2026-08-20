@@ -3,6 +3,7 @@ package wcwdfu.weasel.batch.binance.audit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
+import java.time.YearMonth;
 import wcwdfu.weasel.batch.binance.infra.BinancePublicDataUrlBuilder;
 import wcwdfu.weasel.market.symbol.domain.MarketType;
 
@@ -43,5 +44,17 @@ class BinanceHistoricalArchiveClientTest {
             .contains("delimiter=%2F")
             .contains("prefix=data%2Ffutures%2Fum%2Fmonthly%2Fklines%2F")
             .contains("marker=data%2Ffutures%2Fum%2Fmonthly%2Fklines%2FBTCUSDT%2F");
+    }
+
+    @Test
+    void shouldBuildMonthlyArchiveZipUrl() {
+        assertThat(urlBuilder.buildMonthlyKlineZipUrl(
+            MarketType.SPOT,
+            "OLDUSDT",
+            "1h",
+            YearMonth.parse("2023-07")
+        )).isEqualTo(
+            "https://data.binance.vision/data/spot/monthly/klines/OLDUSDT/1h/OLDUSDT-1h-2023-07.zip"
+        );
     }
 }

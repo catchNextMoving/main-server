@@ -21,6 +21,7 @@ public class BinanceKlineIngestionJobConfig {
     public static final String RUN_DAILY_PIPELINE_JOB_NAME = "runDailyMarketDataPipelineJob";
     public static final String RUN_MANUAL_DAILY_PIPELINE_JOB_NAME = "runManualDailyMarketDataPipelineJob";
     public static final String AUDIT_HISTORICAL_DAY_JOB_NAME = "auditHistoricalBinanceDayJob";
+    public static final String RUN_HISTORICAL_MONTH_RECOVERY_JOB_NAME = "runHistoricalMonthRecoveryJob";
 
     @Bean
     Job discoverMonthlyKlineJob(
@@ -127,6 +128,16 @@ public class BinanceKlineIngestionJobConfig {
     ) {
         return new JobBuilder(AUDIT_HISTORICAL_DAY_JOB_NAME, jobRepository)
             .start(auditHistoricalBinanceDayStep)
+            .build();
+    }
+
+    @Bean
+    Job runHistoricalMonthRecoveryJob(
+        JobRepository jobRepository,
+        @Qualifier("runHistoricalMonthRecoveryStep") Step runHistoricalMonthRecoveryStep
+    ) {
+        return new JobBuilder(RUN_HISTORICAL_MONTH_RECOVERY_JOB_NAME, jobRepository)
+            .start(runHistoricalMonthRecoveryStep)
             .build();
     }
 }
