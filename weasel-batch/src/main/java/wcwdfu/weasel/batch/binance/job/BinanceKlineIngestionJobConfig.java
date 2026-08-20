@@ -20,6 +20,7 @@ public class BinanceKlineIngestionJobConfig {
     public static final String GENERATE_CHART_WINDOW_FEATURES_JOB_NAME = "generateChartWindowFeaturesJob";
     public static final String RUN_DAILY_PIPELINE_JOB_NAME = "runDailyMarketDataPipelineJob";
     public static final String RUN_MANUAL_DAILY_PIPELINE_JOB_NAME = "runManualDailyMarketDataPipelineJob";
+    public static final String AUDIT_HISTORICAL_DAY_JOB_NAME = "auditHistoricalBinanceDayJob";
 
     @Bean
     Job discoverMonthlyKlineJob(
@@ -116,6 +117,16 @@ public class BinanceKlineIngestionJobConfig {
         return new JobBuilder(RUN_MANUAL_DAILY_PIPELINE_JOB_NAME, jobRepository)
             .listener(executionListener)
             .start(runManualDailyMarketDataPipelineStep)
+            .build();
+    }
+
+    @Bean
+    Job auditHistoricalBinanceDayJob(
+        JobRepository jobRepository,
+        @Qualifier("auditHistoricalBinanceDayStep") Step auditHistoricalBinanceDayStep
+    ) {
+        return new JobBuilder(AUDIT_HISTORICAL_DAY_JOB_NAME, jobRepository)
+            .start(auditHistoricalBinanceDayStep)
             .build();
     }
 }

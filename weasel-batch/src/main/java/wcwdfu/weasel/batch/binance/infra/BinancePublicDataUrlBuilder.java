@@ -1,5 +1,7 @@
 package wcwdfu.weasel.batch.binance.infra;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
@@ -102,6 +104,34 @@ public class BinancePublicDataUrlBuilder {
         return "%s?prefix=%s".formatted(S3_LISTING_URL, prefix);
     }
 
+    public String buildDailyKlineZipUrl(
+        MarketType marketType,
+        String symbol,
+        String interval,
+        LocalDate day
+    ) {
+        return buildKlineZipUrl(new BinanceKlineIngestionRequest(
+            marketType,
+            symbol,
+            interval,
+            MarketDataPeriodType.DAILY,
+            day
+        ));
+    }
+
+    public String buildMonthlyKlineSymbolListingUrl(MarketType marketType, String marker) {
+        String url = "%s?delimiter=%%2F&prefix=%s".formatted(
+            S3_LISTING_URL,
+            encodeQueryParameter(monthlyKlineSymbolPrefix(marketType))
+        );
+        if (marker == null || marker.isBlank()) return url;
+        return url + "&marker=" + encodeQueryParameter(marker);
+    }
+
+    public String monthlyKlineSymbolPrefix(MarketType marketType) {
+        return "data/%s/monthly/klines/".formatted(tradingTypePath(marketType));
+    }
+
     private String tradingTypePath(MarketType marketType) {
         return switch (marketType) {
             case SPOT -> "spot";
@@ -115,5 +145,9 @@ public class BinancePublicDataUrlBuilder {
             return request.periodStart().format(MONTH_FORMATTER);
         }
         return request.periodStart().toString();
+    }
+
+    private String encodeQueryParameter(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 }

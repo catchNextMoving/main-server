@@ -40,7 +40,7 @@ SKIPPED    : 스킵 처리용 상태
 `market_data_file`은 수집 계획이자 작업 큐 역할을 한다. 동일 파일은 `market_symbol_id + data_type + interval_code + period_type + period_start` unique key로 중복 생성하지 않는다.
 
 ## 현재 Job 구조
-Binance kline 수집과 검색 feature 생성은 Spring Batch Job 열 개로 분리되어 있다.
+Binance kline 수집, 검색 feature 생성과 과거 데이터 감사는 독립 Spring Batch Job으로 분리되어 있다.
 
 ```text
 discoverMonthlyKlineJob
@@ -50,9 +50,9 @@ discoverAndIngestKlineJob
 ensureCandlePartitionsJob
 aggregateKlineCandlesJob
 generateChartWindowFeaturesJob
-syncBinanceSymbolCatalogJob
-checkDailyKlineSourceJob
 runDailyMarketDataPipelineJob
+runManualDailyMarketDataPipelineJob
+auditHistoricalBinanceDayJob
 ```
 
 지원하는 CLI alias는 다음과 같다.
@@ -66,11 +66,32 @@ runDailyMarketDataPipelineJob
 --job=aggregate-candles -> aggregateKlineCandlesJob
 --job=generate-chart-window-features -> generateChartWindowFeaturesJob
 --job=run-daily-pipeline -> runDailyMarketDataPipelineJob
+--job=run-manual-daily-pipeline -> runManualDailyMarketDataPipelineJob
+--job=audit-historical-day -> auditHistoricalBinanceDayJob
 ```
 
 각 실행은 Batch metadata에 실제 Job 이름으로 남고, `requestedJob`, `marketType`, `symbol(s)`, `interval(s)`, `limit` 같은 주요 입력은 JobParameters에 기록한다.
 
 ## Job별 역할
+### auditHistoricalBinanceDayJob
+과거 월별 수집이 현재 `exchangeInfo` 심볼만 기준으로 실행되어 당시 거래 중이던 심볼을 빠뜨렸는지
+UTC 하루 단위로 읽기 전용 검사한다. Data Vision 월별 kline 최상위 S3 listing을 `NextMarker`가 없을
+때까지 페이지네이션해 과거 심볼 원장을 만들고, 선택한 quote asset 심볼마다 해당 날짜의 일별 `1d`
+ZIP에 HEAD 요청을 보내 실제 존재하는 파일만 확정한다. 그 집합을 같은 날짜의 DB `1d` 캔들 보유
+심볼과 일괄 비교한다.
+
+ZIP 다운로드, `market_data_file` 생성, 캔들 적재, 파생봉과 feature 생성은 전혀 수행하지 않는다.
+INFO 로그와 Step execution context에는 시장별·전체 원장 심볼 수, 해당 날짜 ZIP 존재 심볼 수, DB
+보유 심볼 수와 누락 심볼 수만 남기며 심볼명 목록은 출력하지 않는다. 원격 확인 오류는 누락으로
+세지 않고 Job을 실패시킨다.
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=audit-historical-day --target-day=2023-08-15 --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --worker-count=16"
+```
+
+이 검사는 과거에 거래된 심볼 자체가 통째로 빠졌는지 찾는 1차 감사다. DB에 `1d`는 있지만 `5m`
+또는 `1h` 일부가 비어 있는 interval·캔들 단위 gap은 별도 정밀 검사가 필요하다.
+
 ### runDailyMarketDataPipelineJob
 어제 UTC와 같은 scope의 과거 미완료 날짜를 오래된 순서로 계획한다. 처리 대상이 있으면 준비 단계에서 Binance `exchangeInfo`를 조회해 `market_symbol`과 생명주기 이벤트를 동기화하고, 대상일의 기대 파일 manifest를 고정한다. 이어서 ZIP/CHECKSUM 준비 상태를 검사하고 준비된 심볼을 독립적으로 `ingestion -> 파생봉 집계 -> fixed-window 생성`까지 처리한다. 별도 `sync-symbols`, `check-daily-source` Job은 제공하지 않는다.
 

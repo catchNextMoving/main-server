@@ -32,6 +32,7 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
     private final Job generateChartWindowFeaturesJob;
     private final Job runDailyMarketDataPipelineJob;
     private final Job runManualDailyMarketDataPipelineJob;
+    private final Job auditHistoricalBinanceDayJob;
     private final Environment environment;
     private final BinanceJobParameterFactory parameterFactory;
     private final PostgresSessionAdvisoryLockManager advisoryLockManager;
@@ -49,6 +50,7 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
         @Qualifier("generateChartWindowFeaturesJob") Job generateChartWindowFeaturesJob,
         @Qualifier("runDailyMarketDataPipelineJob") Job runDailyMarketDataPipelineJob,
         @Qualifier("runManualDailyMarketDataPipelineJob") Job runManualDailyMarketDataPipelineJob,
+        @Qualifier("auditHistoricalBinanceDayJob") Job auditHistoricalBinanceDayJob,
         Environment environment,
         BinanceJobParameterFactory parameterFactory,
         PostgresSessionAdvisoryLockManager advisoryLockManager,
@@ -64,6 +66,7 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
         this.generateChartWindowFeaturesJob = generateChartWindowFeaturesJob;
         this.runDailyMarketDataPipelineJob = runDailyMarketDataPipelineJob;
         this.runManualDailyMarketDataPipelineJob = runManualDailyMarketDataPipelineJob;
+        this.auditHistoricalBinanceDayJob = auditHistoricalBinanceDayJob;
         this.environment = environment;
         this.parameterFactory = parameterFactory;
         this.advisoryLockManager = advisoryLockManager;
@@ -158,6 +161,8 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
                 runDailyMarketDataPipelineJob;
             case "run-manual-daily-pipeline", BinanceKlineIngestionJobConfig.RUN_MANUAL_DAILY_PIPELINE_JOB_NAME ->
                 runManualDailyMarketDataPipelineJob;
+            case "audit-historical-day", BinanceKlineIngestionJobConfig.AUDIT_HISTORICAL_DAY_JOB_NAME ->
+                auditHistoricalBinanceDayJob;
             default -> throw new IllegalArgumentException("Unsupported Binance ingestion job: " + requestedJob);
         };
     }

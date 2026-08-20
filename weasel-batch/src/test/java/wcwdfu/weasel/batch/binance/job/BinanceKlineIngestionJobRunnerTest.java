@@ -133,6 +133,7 @@ class BinanceKlineIngestionJobRunnerTest {
             job,
             job,
             job,
+            job,
             environment,
             parameterFactory,
             advisoryLockManager,
