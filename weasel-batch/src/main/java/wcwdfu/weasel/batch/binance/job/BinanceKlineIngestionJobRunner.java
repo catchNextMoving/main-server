@@ -32,6 +32,8 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
     private final Job generateChartWindowFeaturesJob;
     private final Job runDailyMarketDataPipelineJob;
     private final Job runManualDailyMarketDataPipelineJob;
+    private final Job auditHistoricalBinanceDayJob;
+    private final Job runHistoricalMonthRecoveryJob;
     private final Environment environment;
     private final BinanceJobParameterFactory parameterFactory;
     private final PostgresSessionAdvisoryLockManager advisoryLockManager;
@@ -49,6 +51,8 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
         @Qualifier("generateChartWindowFeaturesJob") Job generateChartWindowFeaturesJob,
         @Qualifier("runDailyMarketDataPipelineJob") Job runDailyMarketDataPipelineJob,
         @Qualifier("runManualDailyMarketDataPipelineJob") Job runManualDailyMarketDataPipelineJob,
+        @Qualifier("auditHistoricalBinanceDayJob") Job auditHistoricalBinanceDayJob,
+        @Qualifier("runHistoricalMonthRecoveryJob") Job runHistoricalMonthRecoveryJob,
         Environment environment,
         BinanceJobParameterFactory parameterFactory,
         PostgresSessionAdvisoryLockManager advisoryLockManager,
@@ -64,6 +68,8 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
         this.generateChartWindowFeaturesJob = generateChartWindowFeaturesJob;
         this.runDailyMarketDataPipelineJob = runDailyMarketDataPipelineJob;
         this.runManualDailyMarketDataPipelineJob = runManualDailyMarketDataPipelineJob;
+        this.auditHistoricalBinanceDayJob = auditHistoricalBinanceDayJob;
+        this.runHistoricalMonthRecoveryJob = runHistoricalMonthRecoveryJob;
         this.environment = environment;
         this.parameterFactory = parameterFactory;
         this.advisoryLockManager = advisoryLockManager;
@@ -78,6 +84,10 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
 
         String requestedJob = requestedJob();
         JobParameters parameters = parameterFactory.build(requestedJob);
+        if (isHistoricalMonthRecoveryJob(requestedJob)) {
+            runHistoricalMonthRecoveryWithLock(requestedJob, parameters);
+            return;
+        }
         if (isDailyPipelineJob(requestedJob)) {
             runDailyPipelineWithLock(requestedJob, parameters);
             return;
@@ -118,6 +128,18 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
         }
     }
 
+    private void runHistoricalMonthRecoveryWithLock(String requestedJob, JobParameters parameters) throws Exception {
+        var lockHandle = advisoryLockManager.tryAcquire(BinanceBatchAdvisoryLocks.HISTORICAL_MONTH_RECOVERY);
+        if (lockHandle.isEmpty()) {
+            log.warn("Historical Binance month recovery skipped: ALREADY_RUNNING");
+            exitCode = TEMPORARY_LOCK_CONTENTION_EXIT_CODE;
+            return;
+        }
+        try (var ignored = lockHandle.orElseThrow()) {
+            runSelectedJob(requestedJob, parameters);
+        }
+    }
+
     private void runSelectedJob(String requestedJob, JobParameters parameters) throws Exception {
         JobExecution execution = jobOperator.start(selectJob(requestedJob), parameters);
         exitCode = execution.getStatus() == BatchStatus.COMPLETED ? 0 : 1;
@@ -132,6 +154,11 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
     private boolean isManualDailyPipelineJob(String requestedJob) {
         return "run-manual-daily-pipeline".equals(requestedJob)
             || BinanceKlineIngestionJobConfig.RUN_MANUAL_DAILY_PIPELINE_JOB_NAME.equals(requestedJob);
+    }
+
+    private boolean isHistoricalMonthRecoveryJob(String requestedJob) {
+        return "run-historical-month-recovery".equals(requestedJob)
+            || BinanceKlineIngestionJobConfig.RUN_HISTORICAL_MONTH_RECOVERY_JOB_NAME.equals(requestedJob);
     }
 
     private Long manualRequestId() {
@@ -158,6 +185,11 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
                 runDailyMarketDataPipelineJob;
             case "run-manual-daily-pipeline", BinanceKlineIngestionJobConfig.RUN_MANUAL_DAILY_PIPELINE_JOB_NAME ->
                 runManualDailyMarketDataPipelineJob;
+            case "audit-historical-day", BinanceKlineIngestionJobConfig.AUDIT_HISTORICAL_DAY_JOB_NAME ->
+                auditHistoricalBinanceDayJob;
+            case "run-historical-month-recovery",
+                BinanceKlineIngestionJobConfig.RUN_HISTORICAL_MONTH_RECOVERY_JOB_NAME ->
+                runHistoricalMonthRecoveryJob;
             default -> throw new IllegalArgumentException("Unsupported Binance ingestion job: " + requestedJob);
         };
     }

@@ -28,6 +28,14 @@ public interface MarketDataFileRepository extends JpaRepository<MarketDataFile, 
         LocalDate periodStart
     );
 
+    List<MarketDataFile> findAllByMarketSymbolIdAndDataTypeAndPeriodTypeAndPeriodStartAndIntervalInOrderByIdAsc(
+        Long marketSymbolId,
+        MarketDataType dataType,
+        MarketDataPeriodType periodType,
+        LocalDate periodStart,
+        List<String> intervals
+    );
+
     @Query(
         value = """
             select f.id

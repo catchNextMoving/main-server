@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Method;
@@ -19,6 +20,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.transaction.annotation.Transactional;
+import wcwdfu.weasel.batch.binance.infra.BinanceDownloadedFileCleanupService;
 import wcwdfu.weasel.batch.binance.infra.BinancePublicDataUrlBuilder;
 import wcwdfu.weasel.batch.binance.infra.BinanceZipDownloader;
 import wcwdfu.weasel.batch.binance.infra.DownloadedBinanceFile;
@@ -40,6 +42,9 @@ class BinanceKlineIngestionServiceTest {
 
     private final BinancePublicDataUrlBuilder urlBuilder = Mockito.mock(BinancePublicDataUrlBuilder.class);
     private final BinanceZipDownloader downloader = Mockito.mock(BinanceZipDownloader.class);
+    private final BinanceDownloadedFileCleanupService downloadedFileCleanupService = Mockito.mock(
+        BinanceDownloadedFileCleanupService.class
+    );
     private final BinanceKlineZipParser parser = Mockito.mock(BinanceKlineZipParser.class);
     private final BinanceKlineCandleValidator candleValidator = Mockito.mock(BinanceKlineCandleValidator.class);
     private final BinanceKlineCandleWriter candleWriter = Mockito.mock(BinanceKlineCandleWriter.class);
@@ -50,6 +55,7 @@ class BinanceKlineIngestionServiceTest {
     private final BinanceKlineIngestionService service = new BinanceKlineIngestionService(
         urlBuilder,
         downloader,
+        downloadedFileCleanupService,
         parser,
         candleValidator,
         candleWriter,
@@ -74,6 +80,7 @@ class BinanceKlineIngestionServiceTest {
 
         assertThat(dataFile.getStatus()).isEqualTo(MarketDataFileStatus.FAILED);
         verify(dataFileRepository).save(dataFile);
+        verifyNoInteractions(downloadedFileCleanupService);
     }
 
     @Test
@@ -100,22 +107,28 @@ class BinanceKlineIngestionServiceTest {
     void successfulDownloadShouldPersistVerifiedFileMetadata() {
         MarketDataFile dataFile = dataFile();
         Path downloadedPath = Path.of("build/binance-data/spot/monthly/BTCUSDT/1h/2024-01.zip");
+        DownloadedBinanceFile downloadedFile = new DownloadedBinanceFile(
+            downloadedPath,
+            123L,
+            "abc123",
+            "SHA-256"
+        );
         when(intervalRepository.findById("1h")).thenReturn(java.util.Optional.of(interval()));
         when(dataFileRepository.saveAndFlush(any(MarketDataFile.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(dataFileRepository.save(any(MarketDataFile.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(downloader.download(any(), eq(dataFile.getSourceUrl())))
-            .thenReturn(new DownloadedBinanceFile(downloadedPath, 123L, "abc123", "SHA-256"));
+            .thenReturn(downloadedFile);
         when(parser.parse(downloadedPath)).thenReturn(List.of());
         when(candleValidator.validate(any(), anyInt(), eq(List.of())))
             .thenReturn(new BinanceKlineValidationResult(List.of(), 0, List.of()));
 
         service.ingest(dataFile);
 
-        assertThat(dataFile.getStoragePath()).isEqualTo(downloadedPath.toString());
         assertThat(dataFile.getChecksum()).isEqualTo("abc123");
         assertThat(dataFile.getChecksumAlgorithm()).isEqualTo("SHA-256");
         assertThat(dataFile.getFileSizeBytes()).isEqualTo(123L);
         assertThat(dataFile.getStatus()).isEqualTo(MarketDataFileStatus.IMPORTED);
+        verify(downloadedFileCleanupService).deleteAfterCommit(downloadedFile);
     }
 
     @Test
@@ -154,6 +167,7 @@ class BinanceKlineIngestionServiceTest {
             .hasMessageContaining("does not match");
 
         assertThat(dataFile.getStatus()).isEqualTo(MarketDataFileStatus.FAILED);
+        verifyNoInteractions(downloadedFileCleanupService);
     }
 
     @Test
@@ -181,6 +195,36 @@ class BinanceKlineIngestionServiceTest {
         assertThat(dataFile.getDeduplicatedRowCount()).isEqualTo(1);
         assertThat(dataFile.getIngestionWarningMessage()).contains("exact duplicate");
         verify(candleWriter).upsertAll(any(), eq("1h"), any(), eq(List.of(candle)));
+    }
+
+    @Test
+    void alignedSourceGapShouldBeImportedAndRecordedAsAWarning() {
+        MarketDataFile dataFile = dataFile();
+        Path downloadedPath = Path.of("build/binance-data/spot/monthly/BTCUSDT/1h/2024-01.zip");
+        ParsedKlineCandle candle = candle();
+        BinanceKlineContinuityGap gap = new BinanceKlineContinuityGap(
+            Instant.parse("2024-01-01T01:00:00Z"),
+            Instant.parse("2024-01-01T02:00:00Z"),
+            1
+        );
+        when(intervalRepository.findById("1h")).thenReturn(java.util.Optional.of(interval()));
+        when(dataFileRepository.saveAndFlush(any(MarketDataFile.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(dataFileRepository.save(any(MarketDataFile.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(downloader.download(any(), eq(dataFile.getSourceUrl())))
+            .thenReturn(new DownloadedBinanceFile(downloadedPath, 123L, "abc123", "SHA-256"));
+        when(parser.parse(downloadedPath)).thenReturn(List.of(candle));
+        when(candleValidator.validate(any(), anyInt(), eq(List.of(candle))))
+            .thenReturn(new BinanceKlineValidationResult(List.of(candle), 0, List.of(), List.of(gap)));
+        when(candleWriter.upsertAll(any(), eq("1h"), any(), eq(List.of(candle)))).thenReturn(1);
+        when(candleWriter.countBySourceFileId(any())).thenReturn(1);
+
+        service.ingest(dataFile);
+
+        assertThat(dataFile.getStatus()).isEqualTo(MarketDataFileStatus.IMPORTED);
+        assertThat(dataFile.getDeduplicatedRowCount()).isZero();
+        assertThat(dataFile.getIngestionWarningMessage())
+            .contains("source gap")
+            .contains("1 missing interval");
     }
 
     @Test

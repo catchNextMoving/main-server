@@ -127,7 +127,6 @@ public class AdminDailyRunResponseAssembler {
             file.getDeduplicatedRowCount(),
             file.getIngestionWarningMessage(),
             file.getErrorMessage(),
-            file.getStoragePath(),
             file.getFileSizeBytes(),
             file.getDiscoveredAt(),
             file.getDownloadedAt(),

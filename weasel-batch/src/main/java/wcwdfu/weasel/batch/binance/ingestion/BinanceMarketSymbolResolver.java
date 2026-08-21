@@ -37,6 +37,37 @@ public class BinanceMarketSymbolResolver {
             )));
     }
 
+    public MarketSymbol findOrCreateHistorical(MarketType marketType, String symbol, String quoteAsset) {
+        String normalizedSymbol = symbol.toUpperCase(Locale.ROOT);
+        String normalizedQuoteAsset = quoteAsset.toUpperCase(Locale.ROOT);
+        if (!normalizedSymbol.endsWith(normalizedQuoteAsset)
+            || normalizedSymbol.length() == normalizedQuoteAsset.length()) {
+            throw new IllegalArgumentException("Historical symbol does not match quote asset: " + normalizedSymbol);
+        }
+        String baseAsset = normalizedSymbol.substring(0, normalizedSymbol.length() - normalizedQuoteAsset.length());
+        return marketSymbolRepository
+            .findByExchangeAndMarketTypeAndSymbol(
+                Exchange.BINANCE.name(),
+                marketType.name(),
+                normalizedSymbol
+            )
+            .map(existing -> {
+                if (existing.getBaseAsset() == null || existing.getQuoteAsset() == null) {
+                    existing.updateMetadata(baseAsset, normalizedQuoteAsset, existing.getStatus());
+                    return marketSymbolRepository.saveAndFlush(existing);
+                }
+                return existing;
+            })
+            .orElseGet(() -> marketSymbolRepository.saveAndFlush(new MarketSymbol(
+                Exchange.BINANCE,
+                marketType,
+                normalizedSymbol,
+                baseAsset,
+                normalizedQuoteAsset,
+                MarketSymbolStatus.UNKNOWN
+            )));
+    }
+
     public MarketSymbol findOrCreate(BinanceSymbolInfo symbolInfo) {
         Instant observedAt = Instant.now(clock);
         return marketSymbolRepository

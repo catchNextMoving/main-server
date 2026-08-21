@@ -246,7 +246,6 @@ public final class AdminBatchResponses {
         int deduplicatedRowCount,
         String ingestionWarningMessage,
         String errorMessage,
-        String storagePath,
         Long fileSizeBytes,
         Instant discoveredAt,
         Instant downloadedAt,

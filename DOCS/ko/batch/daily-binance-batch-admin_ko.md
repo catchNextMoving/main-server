@@ -13,6 +13,19 @@
 날짜 run은 `targetDay + scopeKey`의 장기 누적 상태이고, batch execution은
 `runDailyMarketDataPipelineJob` 한 번의 실제 실행이다. 둘은 같은 단위가 아니다.
 
+## 계약 범위
+
+이 어드민 계약은 자동·수동 **일일** 배치만 다룬다. `runHistoricalMonthRecoveryJob`의 심볼별 결과는
+`historical_month_recovery_task`에 별도로 저장되며 현재 이 컨트롤러의 `/executions`, `/runs`,
+`/symbol-runs` 응답에는 포함되지 않는다. Spring Batch 공통 metadata에 Job 실행 이력이 남더라도
+현재 `/executions`는 공통 metadata가 아니라 `daily_market_data_batch_execution`을 조회하므로 월별
+복구 실행은 표시되지 않는다.
+
+따라서 현재 프론트 어드민에서는 월별 누락 복구의 실행 여부, 진행 단계, 성공·실패 심볼, 처리량과 오류를
+볼 수 없다. 월별 복구 관측을 제공하려면 `historical_month_recovery_task` 전용 summary/list/detail API와
+프론트 영역을 별도로 추가해야 한다. 구현 전 운영 확인 방법은 `binance-market-data-ingestion_ko.md`의
+월별 복구 결과 SQL을 따른다.
+
 ## 수동 일일 실행
 
 - `POST /manual-requests`
