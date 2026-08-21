@@ -18,9 +18,12 @@ import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.BatchExecution
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.BatchExecutionSummary;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.BatchExecutionTargetSummary;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.CurrentBatchExecution;
+import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.CurrentJobExecutions;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.DailyRunPage;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.DailyRunSummary;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.Pagination;
+import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.JobExecutionPage;
+import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.JobExecutionSummary;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.SymbolLifecycleSummary;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.SymbolLifecycleEventItem;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.SymbolLifecycleEventPage;
@@ -28,6 +31,7 @@ import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.SymbolLifecycl
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.DailySymbolRunPage;
 import wcwdfu.weasel.admin.batch.service.AdminActorResolver;
 import wcwdfu.weasel.admin.batch.service.AdminBatchExecutionQueryService;
+import wcwdfu.weasel.admin.batch.service.AdminCommonBatchExecutionQueryService;
 import wcwdfu.weasel.admin.batch.service.AdminBatchQueryService;
 import wcwdfu.weasel.admin.batch.service.AdminManualDailyBatchService;
 import wcwdfu.weasel.admin.batch.service.AdminSymbolLifecycleEventType;
@@ -40,6 +44,8 @@ class AdminBatchControllerContractTest {
     private final AdminBatchQueryService queryService = mock(AdminBatchQueryService.class);
     private final AdminBatchExecutionQueryService executionQueryService =
         mock(AdminBatchExecutionQueryService.class);
+    private final AdminCommonBatchExecutionQueryService commonExecutionQueryService =
+        mock(AdminCommonBatchExecutionQueryService.class);
     private final AdminSymbolLifecycleQueryService lifecycleQueryService =
         mock(AdminSymbolLifecycleQueryService.class);
     private final AdminManualDailyBatchService manualBatchService = mock(AdminManualDailyBatchService.class);
@@ -47,6 +53,7 @@ class AdminBatchControllerContractTest {
         actorResolver,
         queryService,
         executionQueryService,
+        commonExecutionQueryService,
         lifecycleQueryService,
         manualBatchService
     )).setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
@@ -85,6 +92,48 @@ class AdminBatchControllerContractTest {
             .andExpect(jsonPath("$.items[0].targets[0].selectionReason").value("REQUESTED"))
             .andExpect(jsonPath("$.items[0].targets[0].durationMs").value(615000));
         verify(executionQueryService).executions(executedOn, 1, 20);
+    }
+
+    @Test
+    void commonJobExecutionEndpointsExposeAllJobTypesWithoutChangingDailyEndpoints() throws Exception {
+        JobExecutionSummary execution = new JobExecutionSummary(
+            77L,
+            "runHistoricalMonthRecoveryJob",
+            "HISTORICAL_MONTH_RECOVERY",
+            "RECOVERY",
+            "MANUAL",
+            "COMPLETED",
+            "COMPLETED_WITH_WARNINGS",
+            Instant.parse("2026-08-20T01:00:00Z"),
+            Instant.parse("2026-08-20T01:00:00Z"),
+            Instant.parse("2026-08-20T01:10:00Z"),
+            Instant.parse("2026-08-20T01:10:00Z"),
+            600_000L,
+            1,
+            1,
+            null,
+            0,
+            0,
+            0,
+            0,
+            "COMPLETED",
+            null,
+            java.util.Map.of("targetMonth", "2018-01")
+        );
+        when(commonExecutionQueryService.executions(null, null, null, 1, 20)).thenReturn(
+            new JobExecutionPage(List.of(execution), new Pagination(1, 20, 1, 1))
+        );
+        when(commonExecutionQueryService.currentExecutions()).thenReturn(new CurrentJobExecutions(List.of()));
+
+        mockMvc.perform(get("/api/v1/admin/batch/binance/job-executions"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].jobType").value("HISTORICAL_MONTH_RECOVERY"))
+            .andExpect(jsonPath("$.items[0].effectiveStatus").value("COMPLETED_WITH_WARNINGS"))
+            .andExpect(jsonPath("$.items[0].parameters.targetMonth").value("2018-01"));
+
+        mockMvc.perform(get("/api/v1/admin/batch/binance/job-executions/current"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items").isArray());
     }
 
     @Test

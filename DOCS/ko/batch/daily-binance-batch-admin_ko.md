@@ -15,16 +15,9 @@
 
 ## 계약 범위
 
-이 어드민 계약은 자동·수동 **일일** 배치만 다룬다. `runHistoricalMonthRecoveryJob`의 심볼별 결과는
-`historical_month_recovery_task`에 별도로 저장되며 현재 이 컨트롤러의 `/executions`, `/runs`,
-`/symbol-runs` 응답에는 포함되지 않는다. Spring Batch 공통 metadata에 Job 실행 이력이 남더라도
-현재 `/executions`는 공통 metadata가 아니라 `daily_market_data_batch_execution`을 조회하므로 월별
-복구 실행은 표시되지 않는다.
-
-따라서 현재 프론트 어드민에서는 월별 누락 복구의 실행 여부, 진행 단계, 성공·실패 심볼, 처리량과 오류를
-볼 수 없다. 월별 복구 관측을 제공하려면 `historical_month_recovery_task` 전용 summary/list/detail API와
-프론트 영역을 별도로 추가해야 한다. 구현 전 운영 확인 방법은 `binance-market-data-ingestion_ko.md`의
-월별 복구 결과 SQL을 따른다.
+이 문서의 `/executions`, `/runs`, `/symbol-runs`는 자동·수동 **일일** 배치의 상세 계약이다. 모든 Job의
+공통 실행 목록·현재 실행·step 처리량과 월별 복구 집계는 `common-binance-batch-admin_ko.md`의
+`/job-executions` 계열을 사용한다. 기존 일일 응답과 필드는 그대로 유지한다.
 
 ## 수동 일일 실행
 
@@ -255,7 +248,8 @@ worker는 이 lock의 대상이 아니다.
 
 ## 프론트 표시 기준
 
-- 상단 현재 실행은 `/executions/current`, 이력은 `/executions`만 사용한다.
+- 공통 상단 현재 실행과 전체 이력은 `/job-executions/current`, `/job-executions`를 사용한다.
+- 일일 배치를 선택한 뒤 backlog 대상일과 심볼 상세는 기존 `/executions`, `/runs`, `/symbol-runs`를 사용한다.
 - 전체 작업시간은 execution `durationMs`, 날짜별 처리시간은 target `durationMs`로 표시하고 서로 합산하지 않는다.
 - 날짜 run 카드의 처리시간은 `DailyRunSummary.targetDurationMs`를 사용한다. `null`이면 처리 중 또는 기록 없음으로 표시한다.
 - 진행률은 `completedTargetCount / plannedTargetCount`, 현재 위치는 `currentStage`와 `currentTargetDay`로 표시한다.

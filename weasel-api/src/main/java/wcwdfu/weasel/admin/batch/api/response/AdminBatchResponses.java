@@ -35,6 +35,125 @@ public final class AdminBatchResponses {
     ) {
     }
 
+    public record JobExecutionPage(
+        List<JobExecutionSummary> items,
+        Pagination pagination
+    ) {
+    }
+
+    public record CurrentJobExecutions(
+        List<JobExecutionSummary> items
+    ) {
+    }
+
+    public record JobExecutionSummary(
+        Long executionId,
+        String jobName,
+        String jobType,
+        String category,
+        String triggerType,
+        String status,
+        String effectiveStatus,
+        Instant createdAt,
+        Instant startedAt,
+        Instant completedAt,
+        Instant lastUpdatedAt,
+        Long durationMs,
+        int stepCount,
+        int completedStepCount,
+        String currentStepName,
+        long readCount,
+        long writeCount,
+        long filterCount,
+        long skipCount,
+        String exitCode,
+        String exitMessage,
+        Map<String, String> parameters
+    ) {
+    }
+
+    public record JobExecutionDetail(
+        JobExecutionSummary execution,
+        List<JobStepExecutionSummary> steps,
+        BatchExecutionSummary dailyExecution,
+        HistoricalRecoverySnapshot historicalRecovery
+    ) {
+    }
+
+    public record JobStepExecutionSummary(
+        Long stepExecutionId,
+        String stepName,
+        String status,
+        Instant startedAt,
+        Instant completedAt,
+        Instant lastUpdatedAt,
+        Long durationMs,
+        long commitCount,
+        long rollbackCount,
+        long readCount,
+        long writeCount,
+        long filterCount,
+        long skipCount,
+        String exitCode,
+        String exitMessage,
+        Map<String, Object> metrics
+    ) {
+    }
+
+    public record HistoricalRecoverySnapshot(
+        String scope,
+        String targetMonth,
+        int taskCount,
+        Map<String, Long> statusCounts,
+        long expectedFileCount,
+        long availableFileCount,
+        long importedFileCount,
+        long failedFileCount,
+        long sourceCandleRowCount,
+        long aggregatedRowCount,
+        long generatedFeatureCount,
+        long affectedFeatureCount,
+        long skippedFeatureCount,
+        Instant lastUpdatedAt
+    ) {
+    }
+
+    public record HistoricalRecoveryTaskPage(
+        String targetMonth,
+        List<HistoricalRecoveryTaskSummary> items,
+        Pagination pagination
+    ) {
+    }
+
+    public record HistoricalRecoveryTaskSummary(
+        Long taskId,
+        String targetMonth,
+        String marketType,
+        String symbol,
+        String status,
+        int expectedFileCount,
+        int availableFileCount,
+        int importedFileCount,
+        int failedFileCount,
+        long sourceCandleRowCount,
+        int aggregatedRowCount,
+        long generatedFeatureCount,
+        long affectedFeatureCount,
+        long skippedFeatureCount,
+        int pipelineAttemptCount,
+        Instant pipelineLeaseUntil,
+        Instant ingestionCompletedAt,
+        Instant aggregationCompletedAt,
+        Instant featureCompletedAt,
+        Instant completedAt,
+        Instant failedAt,
+        String failureStage,
+        String errorMessage,
+        Instant createdAt,
+        Instant updatedAt
+    ) {
+    }
+
     public record BatchExecutionSummary(
         Long batchExecutionId,
         String triggerType,

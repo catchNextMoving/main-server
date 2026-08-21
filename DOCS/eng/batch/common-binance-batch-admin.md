@@ -1,0 +1,43 @@
+# Common Binance Batch Administrator API Contract
+
+## Scope
+
+The base path is `/api/v1/admin/batch/binance`. The common API reads Spring Batch metadata, so every registered Job
+and future unknown Jobs are visible through the same execution model. Flyway owns the Spring Batch metadata tables;
+runtime schema initialization is disabled and the API and batch servers must use the same database.
+The batch application explicitly enables the JDBC JobRepository instead of the Spring Boot 4 / Spring Batch 6
+resourceless default.
+
+- `GET /job-executions?executedOn=&jobName=&status=&page=1&size=20`
+- `GET /job-executions/current`
+- `GET /job-executions/{executionId}`
+
+`executedOn` is interpreted in `Asia/Seoul`. The current endpoint returns every `STARTING`, `STARTED`, and `STOPPING`
+execution in descending order, allowing independently locked Jobs to be shown at the same time.
+
+Each summary includes the Spring Batch `executionId`, `jobName`, stable `jobType` and `category`, `triggerType`, raw
+`status`, `effectiveStatus`, timestamps, step progress, aggregate read/write/filter/skip counts, exit information, and
+an allowlisted parameter map. Unknown future Jobs use `OTHER` while retaining their raw name and execution state.
+
+`effectiveStatus` is `COMPLETED_WITH_WARNINGS` when the Job completed but an allowlisted step metric reports isolated
+file, daily-run, retry-exhaustion, recovery-task, or incomplete-source failures. This preserves the raw Spring Batch
+status while preventing isolated failures from being hidden.
+
+The detail response contains step timings, built-in counts, exit results, and allowlisted execution-context metrics.
+Raw serialized contexts and non-allowlisted parameters are never returned.
+
+## Domain Details
+
+- `dailyExecution` contains the existing daily execution target snapshot for automatic and manual daily Jobs.
+- `historicalRecovery` contains the current `historical_month_recovery_task` aggregate for the target month.
+
+`historicalRecovery.scope` is `CURRENT_TARGET_MONTH_STATE`; it is resumable current state, not an immutable snapshot of
+the selected execution. Use `steps[].metrics` for counts recorded by that execution and `historicalRecovery` for the
+latest recovery state.
+
+Use `GET /historical-recovery/tasks?targetMonth=2018-02&status=FAILED&marketType=SPOT&query=BCC&page=1&size=50`
+and `GET /historical-recovery/tasks/{taskId}` to inspect current per-symbol recovery counts, stage timestamps, attempts,
+failure stage, and error message. Filters are applied before database pagination.
+
+The existing daily `/executions`, `/executions/current`, `/runs`, and `/symbol-runs` endpoints are unchanged. Use the
+common endpoints for the top-level all-Job view, then use the daily endpoints for backlog-day and symbol details.

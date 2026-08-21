@@ -82,6 +82,16 @@ public class AdminBatchExecutionQueryService {
         ));
     }
 
+    @Transactional(readOnly = true)
+    public BatchExecutionSummary findBySpringBatchExecutionId(Long springBatchExecutionId) {
+        return executionRepository.findBySpringBatchExecutionId(springBatchExecutionId)
+            .map(execution -> summary(
+                execution,
+                targetRepository.findAllByBatchExecutionIdOrderByTargetDayAsc(execution.getId())
+            ))
+            .orElse(null);
+    }
+
     private Map<Long, List<DailyMarketDataBatchExecutionTarget>> targetsByExecutionId(
         List<DailyMarketDataBatchExecution> executions
     ) {

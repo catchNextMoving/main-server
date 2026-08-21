@@ -15,7 +15,8 @@
 
 `symbols`를 생략하면 해당 시장의 전체 과거 심볼을 검사한다. 심볼별 상태는
 `historical_month_recovery_task`에 저장되어 실패가 다른 심볼로 전파되지 않으며, 재실행은 최초 미완료
-단계부터 이어진다. 현재 일일 배치 어드민 API에는 이 결과가 노출되지 않으므로 운영 확인은
+단계부터 이어진다. 실행과 step 결과는 공통 어드민 `/job-executions`에서, 대상 월의 현재 복구 집계는
+실행 상세의 `historicalRecovery`에서 확인한다. 운영 교차 점검은
 `binance-market-data-ingestion_ko.md`의 월별 복구 결과 SQL을 사용한다.
 
 ```powershell
