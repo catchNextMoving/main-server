@@ -1,0 +1,99 @@
+package wcwdfu.weasel.global.config;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oauth2Login;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import jakarta.servlet.http.Cookie;
+import java.util.Objects;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import wcwdfu.weasel.admin.batch.api.AdminAuthenticationEntryPoint;
+import wcwdfu.weasel.auth.service.CustomOAuth2UserService;
+import wcwdfu.weasel.auth.service.CustomOidcUserService;
+import wcwdfu.weasel.common.api.PublicController;
+import wcwdfu.weasel.community.api.CommunityAuthenticationEntryPoint;
+import wcwdfu.weasel.payment.api.PortOneWebhookController;
+import wcwdfu.weasel.payment.api.response.PortOneWebhookResponse;
+import wcwdfu.weasel.payment.service.PortOneWebhookService;
+
+@WebMvcTest({PublicController.class, PortOneWebhookController.class})
+@ContextConfiguration(classes = {
+    SecurityConfig.class,
+    FrontendProperties.class,
+    PublicController.class,
+    PortOneWebhookController.class
+})
+class SecurityConfigTest {
+
+    private static final String CSRF_COOKIE_NAME = "XSRF-TOKEN";
+    private static final String CSRF_HEADER_NAME = "X-XSRF-TOKEN";
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockitoBean
+    private CustomOAuth2UserService customOAuth2UserService;
+
+    @MockitoBean
+    private CustomOidcUserService customOidcUserService;
+
+    @MockitoBean
+    private CommunityAuthenticationEntryPoint communityAuthenticationEntryPoint;
+
+    @MockitoBean
+    private AdminAuthenticationEntryPoint adminAuthenticationEntryPoint;
+
+    @MockitoBean
+    private PortOneWebhookService portOneWebhookService;
+
+    @Test
+    void safeRequestIssuesSpaCsrfCookie() throws Exception {
+        mockMvc.perform(get("/api/v1/public/ping"))
+            .andExpect(status().isOk())
+            .andExpect(cookie().exists(CSRF_COOKIE_NAME));
+    }
+
+    @Test
+    void logoutRejectsRequestWithoutCsrfToken() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/logout").with(oauth2Login()))
+            .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void logoutAcceptsCookieAndHeaderCsrfToken() throws Exception {
+        MvcResult tokenResponse = mockMvc.perform(get("/api/v1/public/ping"))
+            .andExpect(status().isOk())
+            .andReturn();
+        Cookie csrfCookie = Objects.requireNonNull(tokenResponse.getResponse().getCookie(CSRF_COOKIE_NAME));
+
+        mockMvc.perform(post("/api/v1/auth/logout")
+                .with(oauth2Login())
+                .cookie(csrfCookie)
+                .header(CSRF_HEADER_NAME, csrfCookie.getValue()))
+            .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void portOneWebhookDoesNotRequireCsrfToken() throws Exception {
+        when(portOneWebhookService.handle(eq("{}"), any(HttpHeaders.class)))
+            .thenReturn(new PortOneWebhookResponse(true, false, true, "event-1", "payment-1"));
+
+        mockMvc.perform(post("/api/v1/payments/portone/webhook")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"))
+            .andExpect(status().isOk());
+    }
+}

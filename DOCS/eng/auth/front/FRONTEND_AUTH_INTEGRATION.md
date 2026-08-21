@@ -9,9 +9,34 @@ The backend currently uses **Spring Security session-cookie based OAuth2 login**
 - Login provider: Google OAuth2.
 - Login flow: backend OAuth2 redirect flow.
 - Auth state: session cookie.
+- State-changing request protection: `XSRF-TOKEN` cookie and `X-XSRF-TOKEN` header.
 - The frontend starts login by moving the browser to the backend login URL.
 - After login, the frontend calls `/api/v1/auth/me` to resolve the current user.
 - Logout is requested through `/api/v1/auth/logout`.
+
+## CSRF Token Handling
+The backend uses Spring Security's SPA CSRF protection. A safe request such as `GET`, `HEAD`, or
+`OPTIONS` issues an `XSRF-TOKEN` cookie that JavaScript can read. Every `POST`, `PUT`, `PATCH`, and
+`DELETE` request must copy that cookie value into the `X-XSRF-TOKEN` request header.
+
+```ts
+function csrfToken(): string {
+  const value = document.cookie
+    .split("; ")
+    .find((cookie) => cookie.startsWith("XSRF-TOKEN="))
+    ?.split("=")[1];
+
+  if (!value) throw new Error("CSRF token is not available");
+  return decodeURIComponent(value);
+}
+```
+
+On initial application load and after Google authentication, call `GET /api/v1/auth/me` or
+`GET /api/v1/public/ping` first to receive a fresh cookie. Authentication success and logout clear
+the previous CSRF token, so perform another safe GET before the next state-changing request.
+
+This contract assumes that the frontend and API are served through the same host. Production Nginx
+should continue to proxy `/api`, `/oauth2`, and `/login` through the same origin.
 
 ## Login Start URL
 When the frontend login button is clicked, move the browser to:
@@ -124,6 +149,9 @@ fetch example:
 await fetch(`${BACKEND_BASE_URL}/api/v1/auth/logout`, {
   method: "POST",
   credentials: "include",
+  headers: {
+    "X-XSRF-TOKEN": csrfToken(),
+  },
 });
 ```
 
@@ -132,6 +160,9 @@ axios example:
 ```ts
 await axios.post(`${BACKEND_BASE_URL}/api/v1/auth/logout`, null, {
   withCredentials: true,
+  headers: {
+    "X-XSRF-TOKEN": csrfToken(),
+  },
 });
 ```
 
@@ -168,6 +199,10 @@ When logout button is clicked:
 POST /api/v1/auth/logout
 success -> move to the logged-out screen or main screen
 ```
+
+Every state-changing request, including logout, must include the `X-XSRF-TOKEN` header. Only the
+external PortOne webhook is excluded from CSRF validation; its webhook signature validation remains
+required.
 
 ## CORS / Cookie Notes
 If frontend and backend origins differ, credentialed requests are required.
