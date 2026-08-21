@@ -1,5 +1,9 @@
 package wcwdfu.weasel.batch.binance.job;
 
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.CREATED_FILE_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.EXISTING_FILE_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.SCANNED_FILE_COUNT;
+
 import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.step.Step;
 import org.springframework.batch.core.step.builder.StepBuilder;
@@ -28,9 +32,9 @@ public class BinanceKlineDiscoveryStepConfig {
                     BinanceMonthlyDiscoveryRequest.from(environment)
                 );
                 var context = contribution.getStepExecution().getExecutionContext();
-                context.putInt("scannedFileCount", result.scannedFileCount());
-                context.putInt("createdFileCount", result.createdFileCount());
-                context.putInt("existingFileCount", result.existingFileCount());
+                context.putInt(SCANNED_FILE_COUNT, result.scannedFileCount());
+                context.putInt(CREATED_FILE_COUNT, result.createdFileCount());
+                context.putInt(EXISTING_FILE_COUNT, result.existingFileCount());
                 return RepeatStatus.FINISHED;
             }, transactionManager)
             .build();

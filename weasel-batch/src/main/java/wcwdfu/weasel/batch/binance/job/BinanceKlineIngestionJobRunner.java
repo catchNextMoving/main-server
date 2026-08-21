@@ -15,6 +15,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import wcwdfu.weasel.batch.binance.pipeline.BinanceBatchAdvisoryLocks;
 import wcwdfu.weasel.batch.binance.pipeline.PostgresSessionAdvisoryLockManager;
+import wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract;
 
 @Component
 public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCodeGenerator {
@@ -42,17 +43,17 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
 
     public BinanceKlineIngestionJobRunner(
         JobOperator jobOperator,
-        @Qualifier("discoverMonthlyKlineJob") Job discoverMonthlyKlineJob,
-        @Qualifier("ingestPendingKlineJob") Job ingestPendingKlineJob,
-        @Qualifier("ingestSingleKlineFileJob") Job ingestSingleKlineFileJob,
-        @Qualifier("discoverAndIngestKlineJob") Job discoverAndIngestKlineJob,
-        @Qualifier("ensureCandlePartitionsJob") Job ensureCandlePartitionsJob,
-        @Qualifier("aggregateKlineCandlesJob") Job aggregateKlineCandlesJob,
-        @Qualifier("generateChartWindowFeaturesJob") Job generateChartWindowFeaturesJob,
-        @Qualifier("runDailyMarketDataPipelineJob") Job runDailyMarketDataPipelineJob,
-        @Qualifier("runManualDailyMarketDataPipelineJob") Job runManualDailyMarketDataPipelineJob,
-        @Qualifier("auditHistoricalBinanceDayJob") Job auditHistoricalBinanceDayJob,
-        @Qualifier("runHistoricalMonthRecoveryJob") Job runHistoricalMonthRecoveryJob,
+        @Qualifier(BinanceBatchObservationContract.DISCOVER_MONTHLY_JOB) Job discoverMonthlyKlineJob,
+        @Qualifier(BinanceBatchObservationContract.INGEST_PENDING_JOB) Job ingestPendingKlineJob,
+        @Qualifier(BinanceBatchObservationContract.INGEST_SINGLE_JOB) Job ingestSingleKlineFileJob,
+        @Qualifier(BinanceBatchObservationContract.DISCOVER_AND_INGEST_JOB) Job discoverAndIngestKlineJob,
+        @Qualifier(BinanceBatchObservationContract.ENSURE_CANDLE_PARTITIONS_JOB) Job ensureCandlePartitionsJob,
+        @Qualifier(BinanceBatchObservationContract.AGGREGATE_CANDLES_JOB) Job aggregateKlineCandlesJob,
+        @Qualifier(BinanceBatchObservationContract.GENERATE_CHART_WINDOW_FEATURES_JOB) Job generateChartWindowFeaturesJob,
+        @Qualifier(BinanceBatchObservationContract.RUN_DAILY_PIPELINE_JOB) Job runDailyMarketDataPipelineJob,
+        @Qualifier(BinanceBatchObservationContract.RUN_MANUAL_DAILY_PIPELINE_JOB) Job runManualDailyMarketDataPipelineJob,
+        @Qualifier(BinanceBatchObservationContract.AUDIT_HISTORICAL_DAY_JOB) Job auditHistoricalBinanceDayJob,
+        @Qualifier(BinanceBatchObservationContract.RUN_HISTORICAL_MONTH_RECOVERY_JOB) Job runHistoricalMonthRecoveryJob,
         Environment environment,
         BinanceJobParameterFactory parameterFactory,
         PostgresSessionAdvisoryLockManager advisoryLockManager,
@@ -147,18 +148,18 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
 
     private boolean isDailyPipelineJob(String requestedJob) {
         return "run-daily-pipeline".equals(requestedJob)
-            || BinanceKlineIngestionJobConfig.RUN_DAILY_PIPELINE_JOB_NAME.equals(requestedJob)
+            || BinanceBatchObservationContract.RUN_DAILY_PIPELINE_JOB.equals(requestedJob)
             || isManualDailyPipelineJob(requestedJob);
     }
 
     private boolean isManualDailyPipelineJob(String requestedJob) {
         return "run-manual-daily-pipeline".equals(requestedJob)
-            || BinanceKlineIngestionJobConfig.RUN_MANUAL_DAILY_PIPELINE_JOB_NAME.equals(requestedJob);
+            || BinanceBatchObservationContract.RUN_MANUAL_DAILY_PIPELINE_JOB.equals(requestedJob);
     }
 
     private boolean isHistoricalMonthRecoveryJob(String requestedJob) {
         return "run-historical-month-recovery".equals(requestedJob)
-            || BinanceKlineIngestionJobConfig.RUN_HISTORICAL_MONTH_RECOVERY_JOB_NAME.equals(requestedJob);
+            || BinanceBatchObservationContract.RUN_HISTORICAL_MONTH_RECOVERY_JOB.equals(requestedJob);
     }
 
     private Long manualRequestId() {
@@ -169,26 +170,26 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
 
     private Job selectJob(String requestedJob) {
         return switch (requestedJob) {
-            case "discover-monthly", BinanceKlineIngestionJobConfig.DISCOVER_MONTHLY_JOB_NAME -> discoverMonthlyKlineJob;
-            case "ingest-pending", BinanceKlineIngestionJobConfig.INGEST_PENDING_JOB_NAME -> ingestPendingKlineJob;
-            case "ingest-one", "ingest-single", BinanceKlineIngestionJobConfig.INGEST_SINGLE_JOB_NAME ->
+            case "discover-monthly", BinanceBatchObservationContract.DISCOVER_MONTHLY_JOB -> discoverMonthlyKlineJob;
+            case "ingest-pending", BinanceBatchObservationContract.INGEST_PENDING_JOB -> ingestPendingKlineJob;
+            case "ingest-one", "ingest-single", BinanceBatchObservationContract.INGEST_SINGLE_JOB ->
                 ingestSingleKlineFileJob;
-            case "discover-and-ingest", BinanceKlineIngestionJobConfig.DISCOVER_AND_INGEST_JOB_NAME ->
+            case "discover-and-ingest", BinanceBatchObservationContract.DISCOVER_AND_INGEST_JOB ->
                 discoverAndIngestKlineJob;
-            case "ensure-candle-partitions", BinanceKlineIngestionJobConfig.ENSURE_CANDLE_PARTITIONS_JOB_NAME ->
+            case "ensure-candle-partitions", BinanceBatchObservationContract.ENSURE_CANDLE_PARTITIONS_JOB ->
                 ensureCandlePartitionsJob;
-            case "aggregate-candles", BinanceKlineIngestionJobConfig.AGGREGATE_CANDLES_JOB_NAME ->
+            case "aggregate-candles", BinanceBatchObservationContract.AGGREGATE_CANDLES_JOB ->
                 aggregateKlineCandlesJob;
-            case "generate-chart-window-features", BinanceKlineIngestionJobConfig.GENERATE_CHART_WINDOW_FEATURES_JOB_NAME ->
+            case "generate-chart-window-features", BinanceBatchObservationContract.GENERATE_CHART_WINDOW_FEATURES_JOB ->
                 generateChartWindowFeaturesJob;
-            case "run-daily-pipeline", BinanceKlineIngestionJobConfig.RUN_DAILY_PIPELINE_JOB_NAME ->
+            case "run-daily-pipeline", BinanceBatchObservationContract.RUN_DAILY_PIPELINE_JOB ->
                 runDailyMarketDataPipelineJob;
-            case "run-manual-daily-pipeline", BinanceKlineIngestionJobConfig.RUN_MANUAL_DAILY_PIPELINE_JOB_NAME ->
+            case "run-manual-daily-pipeline", BinanceBatchObservationContract.RUN_MANUAL_DAILY_PIPELINE_JOB ->
                 runManualDailyMarketDataPipelineJob;
-            case "audit-historical-day", BinanceKlineIngestionJobConfig.AUDIT_HISTORICAL_DAY_JOB_NAME ->
+            case "audit-historical-day", BinanceBatchObservationContract.AUDIT_HISTORICAL_DAY_JOB ->
                 auditHistoricalBinanceDayJob;
             case "run-historical-month-recovery",
-                BinanceKlineIngestionJobConfig.RUN_HISTORICAL_MONTH_RECOVERY_JOB_NAME ->
+                BinanceBatchObservationContract.RUN_HISTORICAL_MONTH_RECOVERY_JOB ->
                 runHistoricalMonthRecoveryJob;
             default -> throw new IllegalArgumentException("Unsupported Binance ingestion job: " + requestedJob);
         };

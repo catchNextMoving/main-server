@@ -412,6 +412,7 @@ target month 자리를 포함하지만 현재 API·Job은 `DAILY`만 허용한�
 - 운영 JDK와 PostgreSQL/네트워크 연결 설정
 - batch executable JAR 배포 방식
 - 4시간 주기의 systemd service와 timer 작성
+- API와 모든 batch systemd service의 Java 실행 옵션에 `-Duser.timezone=Asia/Seoul` 명시
 - 동일 systemd service가 이미 실행 중이면 다음 timer tick이 두 번째 배치 프로세스를 기동하지 않도록 단일 활성 인스턴스 정책 적용
 - SIGTERM 등 종료 신호를 받았을 때 신규 심볼 claim을 중단하고 진행 상태와 lease를 안전하게 남기는지 검증
 - systemd 중복 방지와 별개로 PostgreSQL advisory lock이 실제 두 프로세스에서도 한 coordinator만 허용하는지 배포 환경에서 E2E 검증

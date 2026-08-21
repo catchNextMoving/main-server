@@ -1,5 +1,10 @@
 package wcwdfu.weasel.batch.binance.job;
 
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.ARCHIVE_AVAILABLE_SYMBOL_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.ARCHIVE_CATALOG_SYMBOL_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.DATABASE_PRESENT_SYMBOL_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.MISSING_SYMBOL_COUNT;
+
 import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.step.Step;
 import org.springframework.batch.core.step.builder.StepBuilder;
@@ -26,10 +31,10 @@ public class HistoricalDayAuditStepConfig {
             .tasklet((contribution, chunkContext) -> {
                 HistoricalDayAuditResult result = auditService.audit(HistoricalDayAuditRequest.from(environment));
                 var context = contribution.getStepExecution().getExecutionContext();
-                context.putInt("archiveCatalogSymbolCount", result.archiveCatalogSymbolCount());
-                context.putInt("archiveAvailableSymbolCount", result.archiveAvailableSymbolCount());
-                context.putInt("databasePresentSymbolCount", result.databasePresentSymbolCount());
-                context.putInt("missingSymbolCount", result.missingSymbolCount());
+                context.putInt(ARCHIVE_CATALOG_SYMBOL_COUNT, result.archiveCatalogSymbolCount());
+                context.putInt(ARCHIVE_AVAILABLE_SYMBOL_COUNT, result.archiveAvailableSymbolCount());
+                context.putInt(DATABASE_PRESENT_SYMBOL_COUNT, result.databasePresentSymbolCount());
+                context.putInt(MISSING_SYMBOL_COUNT, result.missingSymbolCount());
                 return RepeatStatus.FINISHED;
             }, transactionManager)
             .build();

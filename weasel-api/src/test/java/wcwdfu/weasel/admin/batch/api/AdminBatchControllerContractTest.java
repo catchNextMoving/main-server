@@ -32,6 +32,7 @@ import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.DailySymbolRun
 import wcwdfu.weasel.admin.batch.service.AdminActorResolver;
 import wcwdfu.weasel.admin.batch.service.AdminBatchExecutionQueryService;
 import wcwdfu.weasel.admin.batch.service.AdminCommonBatchExecutionQueryService;
+import wcwdfu.weasel.admin.batch.service.AdminHistoricalRecoveryQueryService;
 import wcwdfu.weasel.admin.batch.service.AdminBatchQueryService;
 import wcwdfu.weasel.admin.batch.service.AdminManualDailyBatchService;
 import wcwdfu.weasel.admin.batch.service.AdminSymbolLifecycleEventType;
@@ -46,6 +47,8 @@ class AdminBatchControllerContractTest {
         mock(AdminBatchExecutionQueryService.class);
     private final AdminCommonBatchExecutionQueryService commonExecutionQueryService =
         mock(AdminCommonBatchExecutionQueryService.class);
+    private final AdminHistoricalRecoveryQueryService historicalRecoveryQueryService =
+        mock(AdminHistoricalRecoveryQueryService.class);
     private final AdminSymbolLifecycleQueryService lifecycleQueryService =
         mock(AdminSymbolLifecycleQueryService.class);
     private final AdminManualDailyBatchService manualBatchService = mock(AdminManualDailyBatchService.class);
@@ -54,6 +57,7 @@ class AdminBatchControllerContractTest {
         queryService,
         executionQueryService,
         commonExecutionQueryService,
+        historicalRecoveryQueryService,
         lifecycleQueryService,
         manualBatchService
     )).setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
@@ -104,6 +108,8 @@ class AdminBatchControllerContractTest {
             "MANUAL",
             "COMPLETED",
             "COMPLETED_WITH_WARNINGS",
+            true,
+            null,
             Instant.parse("2026-08-20T01:00:00Z"),
             Instant.parse("2026-08-20T01:00:00Z"),
             Instant.parse("2026-08-20T01:10:00Z"),
@@ -129,6 +135,8 @@ class AdminBatchControllerContractTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items[0].jobType").value("HISTORICAL_MONTH_RECOVERY"))
             .andExpect(jsonPath("$.items[0].effectiveStatus").value("COMPLETED_WITH_WARNINGS"))
+            .andExpect(jsonPath("$.items[0].metricsAvailable").value(true))
+            .andExpect(jsonPath("$.items[0].metricsErrorCode").doesNotExist())
             .andExpect(jsonPath("$.items[0].parameters.targetMonth").value("2018-01"));
 
         mockMvc.perform(get("/api/v1/admin/batch/binance/job-executions/current"))

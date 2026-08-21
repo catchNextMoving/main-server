@@ -6,6 +6,8 @@ import org.springframework.batch.core.job.parameters.JobParameters;
 import org.springframework.batch.core.job.parameters.JobParametersBuilder;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
+import wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract;
+import wcwdfu.weasel.market.collection.observability.BinanceBatchOption;
 
 @Component
 @RequiredArgsConstructor
@@ -15,11 +17,11 @@ public class BinanceJobParameterFactory {
 
     public JobParameters build(String requestedJob) {
         JobParametersBuilder builder = new JobParametersBuilder()
-            .addString("requestedJob", requestedJob)
-            .addString("triggerType", triggerType(requestedJob))
-            .addLong("requestedAt", System.currentTimeMillis());
+            .addString(BinanceBatchObservationContract.REQUESTED_JOB_PARAMETER, requestedJob)
+            .addString(BinanceBatchObservationContract.TRIGGER_TYPE_PARAMETER, triggerType(requestedJob))
+            .addLong(BinanceBatchObservationContract.REQUESTED_AT_PARAMETER, System.currentTimeMillis());
 
-        for (BinanceJobOption option : BinanceJobOption.values()) {
+        for (BinanceBatchOption option : BinanceBatchOption.values()) {
             addOptionalString(builder, option.parameterName(), BinanceJobProperties.get(environment, option.propertyName()));
         }
         return builder.toJobParameters();
@@ -29,17 +31,20 @@ public class BinanceJobParameterFactory {
         String configured = BinanceJobProperties.get(environment, "trigger-type");
         if (configured != null && !configured.isBlank()) {
             String normalized = configured.trim().toUpperCase(Locale.ROOT);
-            if (!normalized.equals("AUTOMATIC") && !normalized.equals("MANUAL")) {
+            if (!normalized.equals(BinanceBatchObservationContract.AUTOMATIC_TRIGGER_TYPE)
+                && !normalized.equals(BinanceBatchObservationContract.MANUAL_TRIGGER_TYPE)) {
                 throw new IllegalArgumentException("trigger-type must be AUTOMATIC or MANUAL.");
             }
             return normalized;
         }
-        return isAutomaticDailyJob(requestedJob) ? "AUTOMATIC" : "MANUAL";
+        return isAutomaticDailyJob(requestedJob)
+            ? BinanceBatchObservationContract.AUTOMATIC_TRIGGER_TYPE
+            : BinanceBatchObservationContract.MANUAL_TRIGGER_TYPE;
     }
 
     private boolean isAutomaticDailyJob(String requestedJob) {
         return "run-daily-pipeline".equals(requestedJob)
-            || BinanceKlineIngestionJobConfig.RUN_DAILY_PIPELINE_JOB_NAME.equals(requestedJob);
+            || BinanceBatchObservationContract.RUN_DAILY_PIPELINE_JOB.equals(requestedJob);
     }
 
     private void addOptionalString(JobParametersBuilder builder, String key, String value) {

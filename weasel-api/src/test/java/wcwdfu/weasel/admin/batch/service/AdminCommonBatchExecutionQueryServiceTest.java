@@ -2,32 +2,36 @@ package wcwdfu.weasel.admin.batch.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayOutputStream;
 import java.time.LocalDateTime;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.batch.core.repository.dao.DefaultExecutionContextSerializer;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.JobExecutionDetail;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.JobExecutionPage;
-import wcwdfu.weasel.admin.batch.service.SpringBatchMetadataQueryRepository.ExecutionRow;
-import wcwdfu.weasel.admin.batch.service.SpringBatchMetadataQueryRepository.ExecutionSlice;
-import wcwdfu.weasel.admin.batch.service.SpringBatchMetadataQueryRepository.HistoricalRecoveryRow;
-import wcwdfu.weasel.admin.batch.service.SpringBatchMetadataQueryRepository.HistoricalRecoveryTaskRow;
-import wcwdfu.weasel.admin.batch.service.SpringBatchMetadataQueryRepository.HistoricalRecoveryTaskSlice;
-import wcwdfu.weasel.admin.batch.service.SpringBatchMetadataQueryRepository.StepRow;
+import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.HistoricalRecoverySnapshot;
+import wcwdfu.weasel.admin.batch.service.SpringBatchExecutionQueryRepository.ExecutionRow;
+import wcwdfu.weasel.admin.batch.service.SpringBatchExecutionQueryRepository.ExecutionSlice;
+import wcwdfu.weasel.admin.batch.service.SpringBatchExecutionQueryRepository.StepRow;
 
 class AdminCommonBatchExecutionQueryServiceTest {
 
-    private final SpringBatchMetadataQueryRepository repository = mock(SpringBatchMetadataQueryRepository.class);
+    private final SpringBatchExecutionQueryRepository repository = mock(SpringBatchExecutionQueryRepository.class);
     private final AdminBatchExecutionQueryService dailyExecutionQueryService =
         mock(AdminBatchExecutionQueryService.class);
+    private final AdminHistoricalRecoveryQueryService historicalRecoveryQueryService =
+        mock(AdminHistoricalRecoveryQueryService.class);
     private final AdminCommonBatchExecutionQueryService service =
-        new AdminCommonBatchExecutionQueryService(repository, dailyExecutionQueryService);
+        new AdminCommonBatchExecutionQueryService(
+            repository,
+            dailyExecutionQueryService,
+            historicalRecoveryQueryService,
+            new BatchExecutionContextMetricReader()
+        );
 
     @Test
     void executionsExposeEveryJobWithSafeParametersAndWarningStatus() throws Exception {
@@ -70,13 +74,15 @@ class AdminCommonBatchExecutionQueryServiceTest {
             "triggerType", "MANUAL"
         )));
         when(repository.findSteps(List.of(8L))).thenReturn(Map.of(8L, List.of(step)));
-        when(repository.findHistoricalRecoverySnapshot(java.time.LocalDate.of(2018, 2, 1)))
-            .thenReturn(java.util.Optional.of(new HistoricalRecoveryRow(
-                12, 36, 36, 36, 0, 1000, 500, 200, 180, 20,
-                OffsetDateTime.of(2018, 3, 1, 0, 0, 0, 0, ZoneOffset.UTC)
-            )));
-        when(repository.findHistoricalRecoveryStatusCounts(java.time.LocalDate.of(2018, 2, 1)))
-            .thenReturn(Map.of("COMPLETED", 12L));
+        HistoricalRecoverySnapshot snapshot = new HistoricalRecoverySnapshot(
+            "CURRENT_TARGET_MONTH_STATE", "2018-02", 12, Map.of("COMPLETED", 12L),
+            36, 36, 36, 0, 1000, 500, 200, 180, 20,
+            java.time.Instant.parse("2018-03-01T00:00:00Z")
+        );
+        when(historicalRecoveryQueryService.snapshot("runHistoricalMonthRecoveryJob", Map.of(
+            "targetMonth", "2018-02",
+            "triggerType", "MANUAL"
+        ))).thenReturn(snapshot);
 
         JobExecutionDetail result = service.execution(8L);
 
@@ -86,49 +92,30 @@ class AdminCommonBatchExecutionQueryServiceTest {
         assertThat(result.historicalRecovery().scope()).isEqualTo("CURRENT_TARGET_MONTH_STATE");
         assertThat(result.historicalRecovery().statusCounts()).containsEntry("COMPLETED", 12L);
         assertThat(result.historicalRecovery().sourceCandleRowCount()).isEqualTo(1000);
+        verifyNoInteractions(dailyExecutionQueryService);
     }
 
     @Test
-    void historicalRecoveryTasksExposeSymbolFailureCauseWithServerSideFilters() {
-        HistoricalRecoveryTaskRow task = new HistoricalRecoveryTaskRow(
-            91L,
-            java.time.LocalDate.of(2018, 2, 1),
-            "SPOT",
-            "BCCUSDT",
-            "FAILED",
-            3,
-            3,
-            2,
-            1,
-            100,
-            50,
-            20,
-            18,
-            2,
-            2,
-            null,
-            null,
-            null,
-            null,
-            null,
-            OffsetDateTime.of(2018, 3, 1, 0, 0, 0, 0, ZoneOffset.UTC),
-            "INGESTING",
-            "source failed",
-            OffsetDateTime.of(2018, 2, 1, 0, 0, 0, 0, ZoneOffset.UTC),
-            OffsetDateTime.of(2018, 3, 1, 0, 0, 0, 0, ZoneOffset.UTC)
-        );
-        when(repository.findHistoricalRecoveryTasks(
-            java.time.LocalDate.of(2018, 2, 1), "FAILED", "SPOT", "BCC", 0, 50
-        )).thenReturn(new HistoricalRecoveryTaskSlice(List.of(task), 1));
+    void unreadableStepContextIsExposedWithoutHidingTheExecution() {
+        ExecutionRow execution = execution(9L, "ingestPendingKlineJob", "COMPLETED");
+        StepRow step = step(90L, 9L, "ingestPendingKlineStep", "COMPLETED", "not-serialized-context");
+        when(repository.findExecution(9L)).thenReturn(java.util.Optional.of(execution));
+        when(repository.findParameters(List.of(9L))).thenReturn(Map.of());
+        when(repository.findSteps(List.of(9L))).thenReturn(Map.of(9L, List.of(step)));
 
-        var result = service.historicalRecoveryTasks("2018-02", "failed", "spot", "bcc", 1, 50);
+        JobExecutionDetail result = service.execution(9L);
 
-        assertThat(result.items()).singleElement().satisfies(item -> {
-            assertThat(item.taskId()).isEqualTo(91L);
-            assertThat(item.symbol()).isEqualTo("BCCUSDT");
-            assertThat(item.failureStage()).isEqualTo("INGESTING");
-            assertThat(item.errorMessage()).isEqualTo("source failed");
+        assertThat(result.execution()).satisfies(item -> {
+            assertThat(item.metricsAvailable()).isFalse();
+            assertThat(item.metricsErrorCode()).isEqualTo("EXECUTION_CONTEXT_UNREADABLE");
+            assertThat(item.status()).isEqualTo("COMPLETED");
         });
+        assertThat(result.steps()).singleElement().satisfies(item -> {
+            assertThat(item.metricsAvailable()).isFalse();
+            assertThat(item.metricsErrorCode()).isEqualTo("EXECUTION_CONTEXT_UNREADABLE");
+            assertThat(item.metrics()).isEmpty();
+        });
+        verifyNoInteractions(dailyExecutionQueryService);
     }
 
     private ExecutionRow execution(long id, String jobName, String status) {
@@ -173,6 +160,35 @@ class AdminCommonBatchExecutionQueryServiceTest {
             "COMPLETED",
             "",
             output.toString(java.nio.charset.StandardCharsets.UTF_8)
+        );
+    }
+
+    private StepRow step(
+        long stepId,
+        long executionId,
+        String stepName,
+        String status,
+        String serializedContext
+    ) {
+        return new StepRow(
+            stepId,
+            executionId,
+            stepName,
+            status,
+            LocalDateTime.of(2026, 8, 20, 1, 0),
+            LocalDateTime.of(2026, 8, 20, 1, 10),
+            LocalDateTime.of(2026, 8, 20, 1, 10),
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            "COMPLETED",
+            "",
+            serializedContext
         );
     }
 }

@@ -54,6 +54,8 @@ public final class AdminBatchResponses {
         String triggerType,
         String status,
         String effectiveStatus,
+        boolean metricsAvailable,
+        String metricsErrorCode,
         Instant createdAt,
         Instant startedAt,
         Instant completedAt,
@@ -96,6 +98,8 @@ public final class AdminBatchResponses {
         long skipCount,
         String exitCode,
         String exitMessage,
+        boolean metricsAvailable,
+        String metricsErrorCode,
         Map<String, Object> metrics
     ) {
     }

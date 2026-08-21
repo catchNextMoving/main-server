@@ -9,6 +9,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import wcwdfu.weasel.batch.binance.dto.DailyMarketDataCoordinatorRequest;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataBatchExecutionStatus;
+import wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract;
 
 @Component
 @RequiredArgsConstructor
@@ -39,8 +40,8 @@ public class DailyBatchExecutionListener implements JobExecutionListener {
     }
 
     private boolean supports(JobExecution jobExecution) {
-        return jobExecution.getJobParameters().getString("manualRequestId") == null
-            && BinanceKlineIngestionJobConfig.RUN_DAILY_PIPELINE_JOB_NAME.equals(
+        return jobExecution.getJobParameters().getString(BinanceBatchObservationContract.MANUAL_REQUEST_ID) == null
+            && BinanceBatchObservationContract.RUN_DAILY_PIPELINE_JOB.equals(
                 jobExecution.getJobInstance().getJobName()
             );
     }

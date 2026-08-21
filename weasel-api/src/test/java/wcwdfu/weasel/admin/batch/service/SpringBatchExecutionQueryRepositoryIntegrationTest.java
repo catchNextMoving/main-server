@@ -11,14 +11,14 @@ import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
 @Transactional
-class SpringBatchMetadataQueryRepositoryIntegrationTest {
+class SpringBatchExecutionQueryRepositoryIntegrationTest {
 
-    private final SpringBatchMetadataQueryRepository repository;
+    private final SpringBatchExecutionQueryRepository repository;
     private final JdbcTemplate jdbcTemplate;
 
     @Autowired
-    SpringBatchMetadataQueryRepositoryIntegrationTest(
-        SpringBatchMetadataQueryRepository repository,
+    SpringBatchExecutionQueryRepositoryIntegrationTest(
+        SpringBatchExecutionQueryRepository repository,
         JdbcTemplate jdbcTemplate
     ) {
         this.repository = repository;

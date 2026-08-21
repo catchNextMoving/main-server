@@ -35,6 +35,7 @@ import wcwdfu.weasel.admin.batch.service.AdminActorResolver;
 import wcwdfu.weasel.admin.batch.service.AdminBatchExecutionQueryService;
 import wcwdfu.weasel.admin.batch.service.AdminBatchQueryService;
 import wcwdfu.weasel.admin.batch.service.AdminCommonBatchExecutionQueryService;
+import wcwdfu.weasel.admin.batch.service.AdminHistoricalRecoveryQueryService;
 import wcwdfu.weasel.admin.batch.service.AdminManualDailyBatchService;
 import wcwdfu.weasel.admin.batch.service.AdminSymbolLifecycleCategory;
 import wcwdfu.weasel.admin.batch.service.AdminSymbolLifecycleEventType;
@@ -50,6 +51,7 @@ public class AdminBatchController {
     private final AdminBatchQueryService queryService;
     private final AdminBatchExecutionQueryService executionQueryService;
     private final AdminCommonBatchExecutionQueryService commonExecutionQueryService;
+    private final AdminHistoricalRecoveryQueryService historicalRecoveryQueryService;
     private final AdminSymbolLifecycleQueryService lifecycleQueryService;
     private final AdminManualDailyBatchService manualBatchService;
 
@@ -58,6 +60,7 @@ public class AdminBatchController {
         AdminBatchQueryService queryService,
         AdminBatchExecutionQueryService executionQueryService,
         AdminCommonBatchExecutionQueryService commonExecutionQueryService,
+        AdminHistoricalRecoveryQueryService historicalRecoveryQueryService,
         AdminSymbolLifecycleQueryService lifecycleQueryService,
         AdminManualDailyBatchService manualBatchService
     ) {
@@ -65,6 +68,7 @@ public class AdminBatchController {
         this.queryService = queryService;
         this.executionQueryService = executionQueryService;
         this.commonExecutionQueryService = commonExecutionQueryService;
+        this.historicalRecoveryQueryService = historicalRecoveryQueryService;
         this.lifecycleQueryService = lifecycleQueryService;
         this.manualBatchService = manualBatchService;
     }
@@ -140,7 +144,7 @@ public class AdminBatchController {
         @RequestParam(defaultValue = "50") int size
     ) {
         actorResolver.requireAdmin(principal);
-        return commonExecutionQueryService.historicalRecoveryTasks(
+        return historicalRecoveryQueryService.tasks(
             targetMonth, status, marketType, query, page, size
         );
     }
@@ -151,7 +155,7 @@ public class AdminBatchController {
         @PathVariable Long taskId
     ) {
         actorResolver.requireAdmin(principal);
-        return commonExecutionQueryService.historicalRecoveryTask(taskId);
+        return historicalRecoveryQueryService.task(taskId);
     }
 
     @PostMapping("/manual-requests")

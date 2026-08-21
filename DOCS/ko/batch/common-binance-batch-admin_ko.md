@@ -28,6 +28,8 @@ Spring Batch metadata 테이블과 sequence는 Flyway가 관리한다. API 서�
 - `triggerType`: `AUTOMATIC` 또는 `MANUAL`. 신규 실행부터 JobParameters에 명시적으로 저장한다.
 - `status`: Spring Batch 원본 상태
 - `effectiveStatus`: 내부 격리 실패가 있으면 `COMPLETED_WITH_WARNINGS`, 아니면 원본 상태
+- `metricsAvailable`: 모든 step의 공개 메트릭을 정상적으로 읽었는지 여부
+- `metricsErrorCode`: 메트릭을 읽지 못하면 `EXECUTION_CONTEXT_UNREADABLE`, 정상일 때는 `null`
 - `stepCount`, `completedStepCount`, `currentStepName`: 단계 진행 정보
 - `readCount`, `writeCount`, `filterCount`, `skipCount`: 모든 step의 Spring Batch 기본 처리량 합계
 - `parameters`: 시장·심볼·interval·대상일/월 등 공개 허용된 JobParameters만 포함
@@ -38,8 +40,18 @@ Spring Batch metadata 테이블과 sequence는 Flyway가 관리한다. API 서�
 `sourceIncompleteTaskCount` 중 하나가 0보다 큰 경우다. 심볼 실패 격리 정책 때문에 Job `status`만 보고
 운영 성공으로 판단하지 않도록 두 상태를 함께 제공한다.
 
-상세 응답의 `steps`는 단계별 시각, 처리량, exit 결과와 공개 허용된 내부 `metrics`를 제공한다. execution
-context 원문과 공개 목록에 없는 parameter는 반환하지 않는다.
+상세 응답의 `steps`는 단계별 시각, 처리량, exit 결과와 공개 허용된 내부 `metrics`를 제공한다. 각 step도
+`metricsAvailable`, `metricsErrorCode`를 가진다. execution context를 읽지 못한 경우 실행 자체와 Spring Batch
+원본 상태는 그대로 반환하고, 해당 메트릭만 빈 객체로 반환한다. execution context 원문과 공개 목록에 없는
+parameter는 반환하지 않는다.
+
+Job 이름·분류, 공개 parameter와 metric, 경고 metric은 `weasel-core`의
+`BinanceBatchObservationContract`를 batch 기록과 API 해석이 함께 사용한다. 새 Job이나 metric을 추가할 때
+양쪽 문자열 계약이 어긋나지 않도록 이 공통 계약을 먼저 갱신한다.
+
+Spring Batch metadata의 시각 컬럼은 timezone 없는 timestamp다. API와 batch JVM은 모두
+`-Duser.timezone=Asia/Seoul`로 실행해야 한다. systemd 예시는 이 옵션을 포함한다. 캔들 대상일과 캔들 시각은
+이 관측 시각 정책과 별개로 기존처럼 UTC를 사용한다.
 
 ## 도메인 상세 연결
 

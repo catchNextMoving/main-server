@@ -1,5 +1,11 @@
 package wcwdfu.weasel.batch.binance.job;
 
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.AFFECTED_ROW_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.FAILED_FILE_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.IMPORTED_FILE_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.PARSED_ROW_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.SELECTED_FILE_COUNT;
+
 import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.step.Step;
 import org.springframework.batch.core.step.builder.StepBuilder;
@@ -31,11 +37,11 @@ public class BinanceKlineIngestionStepConfig {
                     BinancePendingIngestionRequest.from(environment)
                 );
                 var context = contribution.getStepExecution().getExecutionContext();
-                context.putInt("selectedFileCount", result.selectedFileCount());
-                context.putInt("importedFileCount", result.importedFileCount());
-                context.putInt("failedFileCount", result.failedFileCount());
-                context.putInt("parsedRowCount", result.parsedRowCount());
-                context.putInt("affectedRowCount", result.affectedRowCount());
+                context.putInt(SELECTED_FILE_COUNT, result.selectedFileCount());
+                context.putInt(IMPORTED_FILE_COUNT, result.importedFileCount());
+                context.putInt(FAILED_FILE_COUNT, result.failedFileCount());
+                context.putInt(PARSED_ROW_COUNT, result.parsedRowCount());
+                context.putInt(AFFECTED_ROW_COUNT, result.affectedRowCount());
                 return RepeatStatus.FINISHED;
             }, transactionManager)
             .build();
@@ -55,8 +61,8 @@ public class BinanceKlineIngestionStepConfig {
                 );
                 var context = contribution.getStepExecution().getExecutionContext();
                 context.putString("sourceUrl", result.sourceUrl());
-                context.putInt("parsedRowCount", result.parsedRowCount());
-                context.putInt("affectedRowCount", result.affectedRowCount());
+                context.putInt(PARSED_ROW_COUNT, result.parsedRowCount());
+                context.putInt(AFFECTED_ROW_COUNT, result.affectedRowCount());
                 return RepeatStatus.FINISHED;
             }, transactionManager)
             .build();
