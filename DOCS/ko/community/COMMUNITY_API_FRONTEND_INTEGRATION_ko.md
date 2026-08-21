@@ -597,7 +597,8 @@ app.community.attachment-storage.deletion-retry-batch-size=100
 app.community.attachment-storage.cleanup-batch-size=500
 ```
 
-현재 Redis rate limit, 조회 수 중복 방지, 공용 오브젝트 스토리지는 구현되지 않았다.
+현재 Redis rate limit과 조회 수 중복 방지는 구현되지 않았다. 운영 이미지는 온프레미스 호스트
+SSD의 영속 경로를 사용하고, 블루/그린 API 컨테이너가 같은 경로를 마운트해야 한다.
 
 배포 전 인프라·백엔드 TODO:
 

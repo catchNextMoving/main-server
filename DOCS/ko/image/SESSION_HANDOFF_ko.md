@@ -33,7 +33,7 @@ display
 - hard max size: 700KB
 - 업스케일 금지
 - metadata 제거
-- local/S3 저장
+- 로컬 파일 시스템 저장
 
 preview
 - long edge 후보: 512px -> 384px
@@ -42,7 +42,7 @@ preview
 - hard max size: 150KB
 - 업스케일 금지
 - metadata 제거
-- local/S3 저장
+- 로컬 파일 시스템 저장
 
 analysis
 - long edge max: 4096px
@@ -73,7 +73,7 @@ decode 실패: 400
 6. display 생성
 7. preview 생성
 8. 첫 번째 검색 이미지용 analysis 임시 이미지 생성
-9. local 또는 S3에 display/preview 저장
+9. 로컬 파일 시스템에 display/preview 저장
 10. chat_attachment 1 row 저장
 11. variant 정보는 metadataJson에 저장
 12. chart_search_request.analysis_image_json에 analysis 임시 이미지 참조 저장
@@ -138,7 +138,7 @@ raw/debug는 기본 비활성화하고 lifecycle 7~30일 삭제 대상으로 둔
 
 ## 설정값
 ```properties
-app.chat.attachment-storage.type=local|s3
+app.chat.attachment-storage.type=local
 app.chat.attachment-storage.keep-raw=false
 app.chat.attachment-storage.display-long-edge=1920
 app.chat.attachment-storage.display-jpeg-quality=86
@@ -157,9 +157,9 @@ app.chat.attachment-storage.max-pixel-count=16000000
 
 ## 다음 구현 작업
 1. local storage 기준 display/preview 저장과 analysis 임시 이미지 생성/삭제는 구현되어 있다.
-2. S3 저장소 구현이 추가되면 동일한 analysis 임시 저장/삭제 계약을 맞춘다.
+2. 온프레미스 배포에서는 블루/그린 컨테이너가 같은 호스트 SSD 경로를 마운트한다.
 3. 실제 검색엔진 서버를 띄운 E2E smoke test로 analysis 이미지 전송을 검증한다.
-4. 필요 시 운영 환경에서 누락 임시 파일 정리용 cleanup job을 별도 작업으로 추가한다.
+4. 운영 저장 경로의 백업·복구와 누락 임시 파일 정리를 검증한다.
 
 ## 주의
 `DOCS/*/image/image-input-policy*`는 예전 검색 메타데이터 정책을 포함한다.

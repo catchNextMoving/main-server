@@ -32,7 +32,7 @@ display
 - hard max size: 700KB
 - no upscale
 - strip metadata
-- store in local/S3
+- store on the local filesystem
 
 preview
 - long edge candidates: 512px -> 384px
@@ -41,7 +41,7 @@ preview
 - hard max size: 150KB
 - no upscale
 - strip metadata
-- store in local/S3
+- store on the local filesystem
 
 analysis
 - long edge max: 4096px
@@ -72,7 +72,7 @@ decode failure: 400
 6. Generate display
 7. Generate preview
 8. Generate temporary analysis image for the first search image
-9. Store display/preview in local or S3
+9. Store display/preview on the local filesystem
 10. Store 1 chat_attachment row
 11. Store variant info in metadataJson
 12. Store the temporary analysis image reference on chart_search_request.analysis_image_json
@@ -137,7 +137,7 @@ raw/debug storage is disabled by default and should use a 7-30 day lifecycle del
 
 ## Configuration
 ```properties
-app.chat.attachment-storage.type=local|s3
+app.chat.attachment-storage.type=local
 app.chat.attachment-storage.keep-raw=false
 app.chat.attachment-storage.display-long-edge=1920
 app.chat.attachment-storage.display-jpeg-quality=86
@@ -156,9 +156,9 @@ app.chat.attachment-storage.max-pixel-count=16000000
 
 ## Next Work
 1. Local storage supports display/preview storage and temporary analysis image creation/deletion.
-2. When S3 storage is added, implement the same temporary analysis storage/deletion contract there.
+2. In the on-premises deployment, mount the same host SSD path into both blue and green containers.
 3. Verify analysis image delivery with a live search-engine E2E smoke test.
-4. Add a cleanup job later only if leaked temporary analysis files become an operational concern.
+4. Verify backup, restoration, and leaked temporary-file cleanup for the production storage path.
 
 ## Note
 `DOCS/*/image/image-input-policy*` contains older search metadata assumptions.
