@@ -115,6 +115,44 @@ Feature는 단일 월 실행마다 과거 최대 window 문맥을 읽고 해당 
 따라서 과거 월부터 순차 실행할 때 미래 캔들을 미리 읽지 않는다. 현재 정책상 `5m`, `15m`, `30m`
 Feature는 BTCUSDT와 ETHUSDT만 생성한다.
 
+공식 월 ZIP 내부에 interval 경계에 맞는 시간 공백이 있으면 파일 전체를 버리지 않는다. 존재하는 원본
+캔들을 적재하고 `market_data_file.ingestion_warning_message`에 공백 구간과 누락 interval 수를 남긴다.
+파생봉은 완전한 source bucket만 생성하고 Feature는 공백을 가로지르는 window를 저장하지 않는다.
+역순, interval 경계에 맞지 않는 open time, 같은 open time의 충돌 행은 계속 파일 실패로 처리한다.
+
+#### 월별 복구 결과 관측
+
+심볼별 단일 원천은 `historical_month_recovery_task`다. 상태는 `PENDING`, `SOURCE_INCOMPLETE`,
+`INGESTING`, `AGGREGATING`, `GENERATING_FEATURES`, `COMPLETED`, `FAILED`이며 원본 파일 수,
+원본 캔들 수, 파생봉 수, Feature 수, 단계별 완료 시각, 실패 단계와 오류를 저장한다. 심볼 실패를
+격리하므로 Spring Batch Job이 `COMPLETED`여도 내부 task에 `FAILED`가 있을 수 있다. 운영 성공 여부는
+Job 종료 코드만 보지 말고 task 상태를 함께 확인한다.
+
+```sql
+select
+    task.target_month,
+    symbol.market_type,
+    symbol.symbol,
+    task.status,
+    task.available_file_count,
+    task.imported_file_count,
+    task.failed_file_count,
+    task.source_candle_row_count,
+    task.aggregated_row_count,
+    task.generated_feature_count,
+    task.failure_stage,
+    task.error_message,
+    task.updated_at
+from historical_month_recovery_task task
+join market_symbol symbol on symbol.id = task.market_symbol_id
+where task.target_month = date '2023-07-01'
+order by symbol.market_type, symbol.symbol;
+```
+
+현재 어드민 API와 프론트는 이 테이블을 조회하지 않는다. `/api/v1/admin/batch/binance/executions`,
+`/runs`, `/symbol-runs`는 `runDailyMarketDataPipelineJob`과 수동 일일 실행 전용이다. 따라서 월별 복구
+결과는 현재 배치 로그와 위 SQL로만 관측할 수 있으며, 어드민 노출에는 별도 조회 API와 화면이 필요하다.
+
 ### auditHistoricalBinanceDayJob
 과거 월별 수집이 현재 `exchangeInfo` 심볼만 기준으로 실행되어 당시 거래 중이던 심볼을 빠뜨렸는지
 UTC 하루 단위로 읽기 전용 검사한다. Data Vision 월별 kline 최상위 S3 listing을 `NextMarker`가 없을
@@ -197,12 +235,17 @@ INFO 로그와 Step execution context에는 시장별·전체 원장 심볼 수,
 2. market_data_file DOWNLOADED 기록
 3. CSV 파싱
 4. 같은 open time의 완전히 동일한 행은 하나로 축약하고 경고 이력 기록
-5. JDBC batch upsert
-6. 성공 시 IMPORTED, 실패 시 FAILED 기록
+5. 정렬된 원본의 interval 공백은 경고 이력으로 기록
+6. JDBC batch upsert
+7. 성공 시 IMPORTED, 실패 시 FAILED 기록
+```
 
 중복 행의 값이 하나라도 다르면 데이터 충돌로 보고 파일을 실패 처리한다. 완전히 동일한 행만
 안전하게 축약하며, 원본 행 수와 축약 후 적재 행 수는 `market_data_file`에 각각 보존한다.
-```
+Binance 공식 원본이 interval 경계에 맞게 앞으로 건너뛴 경우에는 존재하는 캔들을 적재하고
+`ingestion_warning_message`에 공백 구간과 누락 interval 수를 기록한다. 역순이거나 interval 경계에
+맞지 않는 open time은 계속 파일 실패로 처리한다. 파생봉은 완전한 source bucket만 생성하고,
+Feature는 공백을 가로지르는 window를 저장하지 않는다.
 
 예시:
 
@@ -373,6 +416,9 @@ wcwdfu.weasel.batch.binance.infra
 wcwdfu.weasel.batch.binance.pipeline
   일별 coordinator, 심볼별 상태 전이, 제한된 worker pool 실행
 
+wcwdfu.weasel.batch.binance.recovery
+  Data Vision 월 원장 기반 과거 누락 manifest, 심볼별 단계 재개와 실패 격리
+
 wcwdfu.weasel.batch.search.feature
   저장된 kline_candle에서 chart window embedding 생성, metadata summary 계산, pgvector feature table upsert
 ```
@@ -397,5 +443,5 @@ wcwdfu.weasel.batch.search.feature
 
 ## 다음 개선
 1. `COIN_M_FUTURES symbols=ALL` 지원
-2. 일별 어드민의 배치 실행·수동 복구 기능
+2. 월별 누락 복구 task의 어드민 조회 API와 화면
 3. 필요 시 ZIP 내부 CSV row 단위 chunk 처리로 import step 개선

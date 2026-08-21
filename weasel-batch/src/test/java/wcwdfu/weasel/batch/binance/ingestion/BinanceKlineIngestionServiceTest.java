@@ -198,6 +198,36 @@ class BinanceKlineIngestionServiceTest {
     }
 
     @Test
+    void alignedSourceGapShouldBeImportedAndRecordedAsAWarning() {
+        MarketDataFile dataFile = dataFile();
+        Path downloadedPath = Path.of("build/binance-data/spot/monthly/BTCUSDT/1h/2024-01.zip");
+        ParsedKlineCandle candle = candle();
+        BinanceKlineContinuityGap gap = new BinanceKlineContinuityGap(
+            Instant.parse("2024-01-01T01:00:00Z"),
+            Instant.parse("2024-01-01T02:00:00Z"),
+            1
+        );
+        when(intervalRepository.findById("1h")).thenReturn(java.util.Optional.of(interval()));
+        when(dataFileRepository.saveAndFlush(any(MarketDataFile.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(dataFileRepository.save(any(MarketDataFile.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(downloader.download(any(), eq(dataFile.getSourceUrl())))
+            .thenReturn(new DownloadedBinanceFile(downloadedPath, 123L, "abc123", "SHA-256"));
+        when(parser.parse(downloadedPath)).thenReturn(List.of(candle));
+        when(candleValidator.validate(any(), anyInt(), eq(List.of(candle))))
+            .thenReturn(new BinanceKlineValidationResult(List.of(candle), 0, List.of(), List.of(gap)));
+        when(candleWriter.upsertAll(any(), eq("1h"), any(), eq(List.of(candle)))).thenReturn(1);
+        when(candleWriter.countBySourceFileId(any())).thenReturn(1);
+
+        service.ingest(dataFile);
+
+        assertThat(dataFile.getStatus()).isEqualTo(MarketDataFileStatus.IMPORTED);
+        assertThat(dataFile.getDeduplicatedRowCount()).isZero();
+        assertThat(dataFile.getIngestionWarningMessage())
+            .contains("source gap")
+            .contains("1 missing interval");
+    }
+
+    @Test
     void ingestionServiceShouldNotWrapWholeFileProcessingInRollbackTransaction() throws Exception {
         Method ingestDataFile = BinanceKlineIngestionService.class.getDeclaredMethod("ingest", MarketDataFile.class);
 

@@ -3,6 +3,7 @@ package wcwdfu.weasel.batch.binance.ingestion;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -145,12 +146,24 @@ public class BinanceKlineIngestionService {
     }
 
     private String warningMessage(BinanceKlineValidationResult validationResult) {
-        if (validationResult.deduplicatedRowCount() == 0) return null;
-        int displayedOpenTimeCount = Math.min(10, validationResult.duplicateOpenTimes().size());
-        List<Instant> displayedOpenTimes = validationResult.duplicateOpenTimes().subList(0, displayedOpenTimeCount);
-        String omittedSuffix = validationResult.duplicateOpenTimes().size() > displayedOpenTimeCount ? ", ..." : "";
-        return "Collapsed " + validationResult.deduplicatedRowCount()
-            + " exact duplicate Binance kline row(s). duplicateOpenTimes=" + displayedOpenTimes + omittedSuffix;
+        List<String> warnings = new ArrayList<>();
+        if (validationResult.deduplicatedRowCount() > 0) {
+            int displayedOpenTimeCount = Math.min(10, validationResult.duplicateOpenTimes().size());
+            List<Instant> displayedOpenTimes = validationResult.duplicateOpenTimes().subList(0, displayedOpenTimeCount);
+            String omittedSuffix = validationResult.duplicateOpenTimes().size() > displayedOpenTimeCount ? ", ..." : "";
+            warnings.add("Collapsed " + validationResult.deduplicatedRowCount()
+                + " exact duplicate Binance kline row(s). duplicateOpenTimes=" + displayedOpenTimes + omittedSuffix);
+        }
+        if (!validationResult.continuityGaps().isEmpty()) {
+            int displayedGapCount = Math.min(10, validationResult.continuityGaps().size());
+            List<BinanceKlineContinuityGap> displayedGaps = validationResult.continuityGaps()
+                .subList(0, displayedGapCount);
+            String omittedSuffix = validationResult.continuityGaps().size() > displayedGapCount ? ", ..." : "";
+            warnings.add("Accepted " + validationResult.continuityGaps().size()
+                + " Binance source gap(s) containing " + validationResult.missingIntervalCount()
+                + " missing interval(s). gaps=" + displayedGaps + omittedSuffix);
+        }
+        return warnings.isEmpty() ? null : String.join(" ", warnings);
     }
 
 }

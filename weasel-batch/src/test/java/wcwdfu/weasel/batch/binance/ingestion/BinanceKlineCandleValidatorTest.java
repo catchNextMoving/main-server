@@ -40,15 +40,45 @@ class BinanceKlineCandleValidatorTest {
     }
 
     @Test
-    void shouldRejectDuplicateOrMissingIntervalInsideFile() {
+    void shouldAcceptAlignedSourceGapAndReturnWarningMetadata() {
         List<ParsedKlineCandle> candles = List.of(
             candle("2026-08-13T12:00:00Z", "2026-08-13T12:59:59.999Z"),
             candle("2026-08-13T14:00:00Z", "2026-08-13T14:59:59.999Z")
         );
 
+        BinanceKlineValidationResult result = validator.validate(request(), 60, candles);
+
+        assertThat(result.candles()).containsExactlyElementsOf(candles);
+        assertThat(result.missingIntervalCount()).isEqualTo(1);
+        assertThat(result.continuityGaps()).containsExactly(new BinanceKlineContinuityGap(
+            Instant.parse("2026-08-13T13:00:00Z"),
+            Instant.parse("2026-08-13T14:00:00Z"),
+            1
+        ));
+    }
+
+    @Test
+    void shouldRejectOutOfOrderRows() {
+        List<ParsedKlineCandle> candles = List.of(
+            candle("2026-08-13T14:00:00Z", "2026-08-13T14:59:59.999Z"),
+            candle("2026-08-13T12:00:00Z", "2026-08-13T12:59:59.999Z")
+        );
+
         assertThatThrownBy(() -> validator.validate(request(), 60, candles))
             .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("discontinuous");
+            .hasMessageContaining("out of order");
+    }
+
+    @Test
+    void shouldRejectOpenTimeThatIsNotAlignedToInterval() {
+        List<ParsedKlineCandle> candles = List.of(
+            candle("2026-08-13T12:00:00Z", "2026-08-13T12:59:59.999Z"),
+            candle("2026-08-13T13:30:00Z", "2026-08-13T14:29:59.999Z")
+        );
+
+        assertThatThrownBy(() -> validator.validate(request(), 60, candles))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("not aligned");
     }
 
     @Test

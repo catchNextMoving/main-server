@@ -280,8 +280,8 @@ public class MarketDataFile {
         if (importedRowCount + deduplicatedRowCount != rowCount) {
             throw new IllegalArgumentException("Imported and deduplicated row counts must match the source row count.");
         }
-        if ((deduplicatedRowCount == 0) != (ingestionWarningMessage == null)) {
-            throw new IllegalArgumentException("Ingestion warning must exist exactly when rows were deduplicated.");
+        if (deduplicatedRowCount > 0 && ingestionWarningMessage == null) {
+            throw new IllegalArgumentException("Ingestion warning must exist when rows were deduplicated.");
         }
         if (ingestionWarningMessage != null && ingestionWarningMessage.isBlank()) {
             throw new IllegalArgumentException("Ingestion warning must not be blank.");
