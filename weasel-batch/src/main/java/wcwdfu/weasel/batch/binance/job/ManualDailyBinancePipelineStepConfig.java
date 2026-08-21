@@ -1,5 +1,13 @@
 package wcwdfu.weasel.batch.binance.job;
 
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.COMPLETED_RUN_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.FAILED_RUN_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.MANUAL_REQUEST_ID;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.PLANNED_RUN_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.RETRY_EXHAUSTED_RUN_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.STALE_RUN_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.WAITING_RUN_COUNT;
+
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -28,7 +36,7 @@ public class ManualDailyBinancePipelineStepConfig {
         return new StepBuilder("runManualDailyMarketDataPipelineStep", jobRepository)
             .tasklet((contribution, chunkContext) -> {
                 Long requestId = Long.valueOf(contribution.getStepExecution().getJobParameters()
-                    .getString("manualRequestId"));
+                    .getString(MANUAL_REQUEST_ID));
                 var request = requestService.coordinatorRequest(requestId);
                 var targetDay = request.pipelineRequest().sourceCheckRequest().targetDay();
                 Long executionId = contribution.getStepExecution().getJobExecution().getId();
@@ -39,12 +47,12 @@ public class ManualDailyBinancePipelineStepConfig {
                     executionId
                 );
                 var context = contribution.getStepExecution().getExecutionContext();
-                context.putInt("plannedRunCount", result.plannedRunCount());
-                context.putInt("completedRunCount", result.completedRunCount());
-                context.putInt("waitingRunCount", result.waitingRunCount());
-                context.putInt("staleRunCount", result.staleRunCount());
-                context.putInt("failedRunCount", result.failedRunCount());
-                context.putInt("retryExhaustedRunCount", result.retryExhaustedRunCount());
+                context.putInt(PLANNED_RUN_COUNT, result.plannedRunCount());
+                context.putInt(COMPLETED_RUN_COUNT, result.completedRunCount());
+                context.putInt(WAITING_RUN_COUNT, result.waitingRunCount());
+                context.putInt(STALE_RUN_COUNT, result.staleRunCount());
+                context.putInt(FAILED_RUN_COUNT, result.failedRunCount());
+                context.putInt(RETRY_EXHAUSTED_RUN_COUNT, result.retryExhaustedRunCount());
                 if (result.completedRunCount() != 1) {
                     throw new IllegalStateException(
                         "Manual daily pipeline did not complete its exact target day. targetDay=" + targetDay

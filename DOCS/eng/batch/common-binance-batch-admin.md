@@ -16,15 +16,26 @@ resourceless default.
 execution in descending order, allowing independently locked Jobs to be shown at the same time.
 
 Each summary includes the Spring Batch `executionId`, `jobName`, stable `jobType` and `category`, `triggerType`, raw
-`status`, `effectiveStatus`, timestamps, step progress, aggregate read/write/filter/skip counts, exit information, and
-an allowlisted parameter map. Unknown future Jobs use `OTHER` while retaining their raw name and execution state.
+`status`, `effectiveStatus`, `metricsAvailable`, `metricsErrorCode`, timestamps, step progress, aggregate
+read/write/filter/skip counts, exit information, and an allowlisted parameter map. Unknown future Jobs use `OTHER`
+while retaining their raw name and execution state.
 
 `effectiveStatus` is `COMPLETED_WITH_WARNINGS` when the Job completed but an allowlisted step metric reports isolated
 file, daily-run, retry-exhaustion, recovery-task, or incomplete-source failures. This preserves the raw Spring Batch
 status while preventing isolated failures from being hidden.
 
 The detail response contains step timings, built-in counts, exit results, and allowlisted execution-context metrics.
-Raw serialized contexts and non-allowlisted parameters are never returned.
+Each step also contains `metricsAvailable` and `metricsErrorCode`. When a context cannot be decoded,
+`metricsErrorCode` is `EXECUTION_CONTEXT_UNREADABLE`; the execution and raw Spring Batch status remain visible while
+that step's metrics are returned as an empty object. Raw serialized contexts and non-allowlisted parameters are never
+returned.
+
+The batch writer and API reader share job names, descriptors, public parameters and metrics, and warning metrics through
+`BinanceBatchObservationContract` in `weasel-core`.
+
+Spring Batch metadata timestamps do not carry a timezone. Both API and batch JVMs must run with
+`-Duser.timezone=Asia/Seoul`; the systemd examples include this option. Candle ranges and timestamps remain UTC and are
+independent from this observation-time policy.
 
 ## Domain Details
 

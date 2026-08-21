@@ -11,7 +11,7 @@ EnvironmentFile=/opt/weasel/.env
 Environment=ADMIN_BATCH_MANUAL_SYSTEMD_ENABLED=true
 Environment=ADMIN_BATCH_MANUAL_SYSTEMD_USE_SUDO=true
 Environment=ADMIN_BATCH_MANUAL_SYSTEMD_COMMAND=/usr/bin/systemctl
-ExecStart=/usr/bin/java -Xms256m -Xmx768m -jar /opt/weasel/weasel-api.jar --spring.profiles.active=prod
+ExecStart=/usr/bin/java -Duser.timezone=Asia/Seoul -Xms256m -Xmx768m -jar /opt/weasel/weasel-api.jar --spring.profiles.active=prod
 Restart=always
 RestartSec=5
 SuccessExitStatus=143

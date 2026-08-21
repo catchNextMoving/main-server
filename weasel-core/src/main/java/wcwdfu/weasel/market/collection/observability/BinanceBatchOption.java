@@ -1,8 +1,8 @@
-package wcwdfu.weasel.batch.binance.job;
+package wcwdfu.weasel.market.collection.observability;
 
 import java.util.Arrays;
 
-public enum BinanceJobOption {
+public enum BinanceBatchOption {
     MARKET_TYPE("market-type"),
     MARKET_TYPES("market-types"),
     SYMBOL("symbol"),
@@ -53,7 +53,7 @@ public enum BinanceJobOption {
     private final String propertyName;
     private final String parameterName;
 
-    BinanceJobOption(String propertyName) {
+    BinanceBatchOption(String propertyName) {
         this.propertyName = propertyName;
         String[] tokens = propertyName.split("-");
         this.parameterName = tokens[0] + Arrays.stream(tokens)

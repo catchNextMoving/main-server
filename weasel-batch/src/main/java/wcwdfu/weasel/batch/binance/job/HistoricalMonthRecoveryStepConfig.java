@@ -1,5 +1,18 @@
 package wcwdfu.weasel.batch.binance.job;
 
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.AFFECTED_FEATURE_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.AGGREGATED_ROW_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.CATALOG_SYMBOL_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.COMPLETED_TASK_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.FAILED_TASK_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.GENERATED_FEATURE_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.IMPORTED_FILE_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.MONTH_SOURCE_SYMBOL_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.SKIPPED_FEATURE_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.SOURCE_CANDLE_ROW_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.SOURCE_INCOMPLETE_TASK_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.TASK_COUNT;
+
 import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.step.Step;
 import org.springframework.batch.core.step.builder.StepBuilder;
@@ -28,18 +41,18 @@ public class HistoricalMonthRecoveryStepConfig {
                     HistoricalMonthRecoveryRequest.from(environment)
                 );
                 var context = contribution.getStepExecution().getExecutionContext();
-                context.putInt("catalogSymbolCount", result.catalogSymbolCount());
-                context.putInt("monthSourceSymbolCount", result.monthSourceSymbolCount());
-                context.putInt("taskCount", result.taskCount());
-                context.putInt("completedTaskCount", result.completedTaskCount());
-                context.putInt("failedTaskCount", result.failedTaskCount());
-                context.putInt("sourceIncompleteTaskCount", result.sourceIncompleteTaskCount());
-                context.putInt("importedFileCount", result.importedFileCount());
-                context.putLong("sourceCandleRowCount", result.sourceCandleRowCount());
-                context.putInt("aggregatedRowCount", result.aggregatedRowCount());
-                context.putLong("generatedFeatureCount", result.generatedFeatureCount());
-                context.putLong("affectedFeatureCount", result.affectedFeatureCount());
-                context.putLong("skippedFeatureCount", result.skippedFeatureCount());
+                context.putInt(CATALOG_SYMBOL_COUNT, result.catalogSymbolCount());
+                context.putInt(MONTH_SOURCE_SYMBOL_COUNT, result.monthSourceSymbolCount());
+                context.putInt(TASK_COUNT, result.taskCount());
+                context.putInt(COMPLETED_TASK_COUNT, result.completedTaskCount());
+                context.putInt(FAILED_TASK_COUNT, result.failedTaskCount());
+                context.putInt(SOURCE_INCOMPLETE_TASK_COUNT, result.sourceIncompleteTaskCount());
+                context.putInt(IMPORTED_FILE_COUNT, result.importedFileCount());
+                context.putLong(SOURCE_CANDLE_ROW_COUNT, result.sourceCandleRowCount());
+                context.putInt(AGGREGATED_ROW_COUNT, result.aggregatedRowCount());
+                context.putLong(GENERATED_FEATURE_COUNT, result.generatedFeatureCount());
+                context.putLong(AFFECTED_FEATURE_COUNT, result.affectedFeatureCount());
+                context.putLong(SKIPPED_FEATURE_COUNT, result.skippedFeatureCount());
                 return RepeatStatus.FINISHED;
             }, transactionManager)
             .build();
