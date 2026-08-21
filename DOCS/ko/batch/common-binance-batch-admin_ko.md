@@ -1,0 +1,88 @@
+# Binance 공통 배치 어드민 조회 계약
+
+## 목적
+
+기본 경로는 `/api/v1/admin/batch/binance`다. 기존 Google OAuth 세션과 `UserRole.ADMIN` 검증을
+사용한다. 공통 실행 API는 특정 파이프라인 테이블이 아니라 Spring Batch metadata를 기준으로 하므로,
+등록된 모든 Job과 이후 추가될 Job의 실행 자체를 같은 형태로 조회한다.
+
+Spring Batch metadata 테이블과 sequence는 Flyway가 관리한다. API 서버와 batch 서버는 같은 DB를
+사용해야 하며 batch 서버의 자동 schema 초기화는 사용하지 않는다. Spring Boot 4 / Spring Batch 6의
+기본 메모리형 repository를 사용하지 않도록 batch 애플리케이션은 JDBC JobRepository를 명시한다.
+
+## 공통 실행 API
+
+- `GET /job-executions?executedOn=&jobName=&status=&page=1&size=20`
+- `GET /job-executions/current`
+- `GET /job-executions/{executionId}`
+
+`executedOn`은 Spring Batch의 시작 시각을 `Asia/Seoul` 실행일로 해석한다. `status`는 Spring Batch
+상태인 `COMPLETED`, `STARTING`, `STARTED`, `STOPPING`, `STOPPED`, `FAILED`, `ABANDONED`,
+`UNKNOWN`을 지원한다. 현재 실행 API는 `STARTING`, `STARTED`, `STOPPING` 전체를 최신순 배열로
+반환하므로 서로 다른 lock 범위의 Job이 동시에 실행돼도 하나가 가려지지 않는다.
+
+목록 item의 주요 필드는 다음과 같다.
+
+- `executionId`, `jobName`: Spring Batch 실행 ID와 실제 Job 이름
+- `jobType`, `category`: 프론트 표시 분류. 미등록 신규 Job도 `OTHER`로 실행 자체는 노출된다.
+- `triggerType`: `AUTOMATIC` 또는 `MANUAL`. 신규 실행부터 JobParameters에 명시적으로 저장한다.
+- `status`: Spring Batch 원본 상태
+- `effectiveStatus`: 내부 격리 실패가 있으면 `COMPLETED_WITH_WARNINGS`, 아니면 원본 상태
+- `stepCount`, `completedStepCount`, `currentStepName`: 단계 진행 정보
+- `readCount`, `writeCount`, `filterCount`, `skipCount`: 모든 step의 Spring Batch 기본 처리량 합계
+- `parameters`: 시장·심볼·interval·대상일/월 등 공개 허용된 JobParameters만 포함
+- `exitCode`, `exitMessage`: Job 종료 결과. 오류 메시지는 일반 텍스트로 렌더링한다.
+
+`effectiveStatus=COMPLETED_WITH_WARNINGS`는 Job 자체는 정상 종료했지만 step context의
+`failedFileCount`, `failedRunCount`, `retryExhaustedRunCount`, `failedTaskCount`,
+`sourceIncompleteTaskCount` 중 하나가 0보다 큰 경우다. 심볼 실패 격리 정책 때문에 Job `status`만 보고
+운영 성공으로 판단하지 않도록 두 상태를 함께 제공한다.
+
+상세 응답의 `steps`는 단계별 시각, 처리량, exit 결과와 공개 허용된 내부 `metrics`를 제공한다. execution
+context 원문과 공개 목록에 없는 parameter는 반환하지 않는다.
+
+## 도메인 상세 연결
+
+공통 실행 상세는 Job 종류에 따라 다음 보조 결과를 함께 반환한다.
+
+- `dailyExecution`: 자동·수동 일일 Job이면 기존 실행 snapshot과 target 목록을 반환한다. 다른 Job은 `null`이다.
+- `historicalRecovery`: 월별 누락 복구 Job이면 `historical_month_recovery_task`의 대상 월 현재 집계를
+  반환한다. 다른 Job은 `null`이다.
+
+월별 복구의 `historicalRecovery.scope`는 `CURRENT_TARGET_MONTH_STATE`다. task는 심볼·월별 재개 가능한
+현재 상태이므로 과거 execution 시점의 불변 snapshot이 아니다. 실행 당시의 결과 카운트는 해당 상세의
+`steps[].metrics`를 사용하고, 현재 재개·복구 상태는 `historicalRecovery`를 사용한다.
+
+실패 심볼과 원인은 다음 API로 내려가서 확인한다.
+
+- `GET /historical-recovery/tasks?targetMonth=2018-02&status=FAILED&marketType=SPOT&query=BCC&page=1&size=50`
+- `GET /historical-recovery/tasks/{taskId}`
+
+목록 필터는 DB 페이지 조회에 먼저 적용한다. 각 task는 원본 파일/캔들/파생봉/Feature 처리량,
+`pipelineAttemptCount`, 단계별 완료 시각, `failureStage`, `errorMessage`를 반환한다.
+
+## 현재 Job 분류
+
+```text
+discoverMonthlyKlineJob                -> MONTHLY_DISCOVERY / INGESTION
+ingestPendingKlineJob                  -> PENDING_INGESTION / INGESTION
+ingestSingleKlineFileJob               -> SINGLE_FILE_INGESTION / INGESTION
+discoverAndIngestKlineJob              -> DISCOVERY_AND_INGESTION / INGESTION
+ensureCandlePartitionsJob              -> CANDLE_PARTITION_PREPARATION / PROCESSING
+aggregateKlineCandlesJob               -> CANDLE_AGGREGATION / PROCESSING
+generateChartWindowFeaturesJob         -> FEATURE_GENERATION / PROCESSING
+runDailyMarketDataPipelineJob          -> DAILY_PIPELINE / PIPELINE
+runManualDailyMarketDataPipelineJob    -> MANUAL_DAILY_PIPELINE / PIPELINE
+auditHistoricalBinanceDayJob           -> HISTORICAL_DAY_AUDIT / AUDIT
+runHistoricalMonthRecoveryJob          -> HISTORICAL_MONTH_RECOVERY / RECOVERY
+```
+
+## 기존 일일 API와의 관계
+
+기존 `/executions`, `/executions/current`, `/runs`, `/symbol-runs` 계약은 삭제하거나 필드를 줄이지 않는다.
+이 API들은 일일 배치의 backlog 대상일, 심볼별 상태, expected file 같은 상세 화면용이다. 공통 화면의
+최상위 실행 목록과 현재 실행은 `/job-executions` 계열을 사용하고, `DAILY_PIPELINE` 또는
+`MANUAL_DAILY_PIPELINE`을 선택했을 때 기존 일일 상세로 연결한다.
+
+공통 metadata 도입 전 실행은 해당 환경에 Spring Batch metadata가 남아 있던 경우에만 공통 목록에
+나온다. 기존 일일 실행 이력은 계속 `/executions`에서 조회할 수 있다.

@@ -13,6 +13,10 @@ revalidates that the current user row has `UserRole.ADMIN`. List pages are one-b
 A date run is long-lived accumulated state for `targetDay + scopeKey`. A batch execution is one actual
 `runDailyMarketDataPipelineJob` invocation. They are different units.
 
+This document describes daily-only detail endpoints. Use `common-binance-batch-admin.md` and `/job-executions` for the
+top-level execution list and current executions across every Job. The daily endpoints and response fields remain
+available for backlog targets and symbol-level details.
+
 ## Current Execution and History
 
 - `GET /executions/current`

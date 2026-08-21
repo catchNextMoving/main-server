@@ -149,9 +149,11 @@ where task.target_month = date '2023-07-01'
 order by symbol.market_type, symbol.symbol;
 ```
 
-현재 어드민 API와 프론트는 이 테이블을 조회하지 않는다. `/api/v1/admin/batch/binance/executions`,
-`/runs`, `/symbol-runs`는 `runDailyMarketDataPipelineJob`과 수동 일일 실행 전용이다. 따라서 월별 복구
-결과는 현재 배치 로그와 위 SQL로만 관측할 수 있으며, 어드민 노출에는 별도 조회 API와 화면이 필요하다.
+공통 어드민의 `/api/v1/admin/batch/binance/job-executions/{executionId}`는 실행 당시 step metrics와
+`historical_month_recovery_task`의 대상 월 현재 집계를 함께 반환한다. 현재 집계는 재실행으로 갱신될 수
+있으므로 실행 당시 값은 step metrics, 현재 재개 상태는 `historicalRecovery`를 사용한다. 실패 심볼의
+단계와 오류는 `/historical-recovery/tasks` 목록·상세 API로 확인한다. 상세 계약은
+`common-binance-batch-admin_ko.md`를 따른다. 위 SQL은 운영 교차 점검용으로 유지한다.
 
 ### auditHistoricalBinanceDayJob
 과거 월별 수집이 현재 `exchangeInfo` 심볼만 기준으로 실행되어 당시 거래 중이던 심볼을 빠뜨렸는지
@@ -443,5 +445,4 @@ wcwdfu.weasel.batch.search.feature
 
 ## 다음 개선
 1. `COIN_M_FUTURES symbols=ALL` 지원
-2. 월별 누락 복구 task의 어드민 조회 API와 화면
-3. 필요 시 ZIP 내부 CSV row 단위 chunk 처리로 import step 개선
+2. 필요 시 ZIP 내부 CSV row 단위 chunk 처리로 import step 개선
