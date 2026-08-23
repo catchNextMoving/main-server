@@ -1,9 +1,13 @@
 package wcwdfu.weasel.search.service;
 
+import java.util.List;
 import java.util.Map;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import wcwdfu.weasel.chat.domain.ChatThreadStatus;
+import wcwdfu.weasel.chat.infra.ChatThreadRepository;
 import wcwdfu.weasel.chat.service.ChatApiException;
 import wcwdfu.weasel.search.api.response.ChartSearchStatusResponse;
 import wcwdfu.weasel.search.domain.ChartSearchRequest;
@@ -13,16 +17,20 @@ import wcwdfu.weasel.user.account.service.UserAccountService;
 
 @Service
 public class ChartSearchQueryService {
+    private static final int STREAM_SNAPSHOT_LIMIT = 50;
 
     private final UserAccountService userAccountService;
     private final ChartSearchRequestRepository searchRequestRepository;
+    private final ChatThreadRepository threadRepository;
 
     public ChartSearchQueryService(
         UserAccountService userAccountService,
-        ChartSearchRequestRepository searchRequestRepository
+        ChartSearchRequestRepository searchRequestRepository,
+        ChatThreadRepository threadRepository
     ) {
         this.userAccountService = userAccountService;
         this.searchRequestRepository = searchRequestRepository;
+        this.threadRepository = threadRepository;
     }
 
     @Transactional(readOnly = true)
@@ -36,6 +44,39 @@ public class ChartSearchQueryService {
                 Map.of("requestId", requestId)
             ));
 
+        return statusResponse(request);
+    }
+
+    @Transactional(readOnly = true)
+    public Long threadOwnerId(String googleSub, Long threadId) {
+        return requireThreadOwner(googleSub, threadId).getId();
+    }
+
+    @Transactional(readOnly = true)
+    public ChartSearchThreadSnapshot threadSnapshot(String googleSub, Long threadId) {
+        UserAccount user = requireThreadOwner(googleSub, threadId);
+        List<ChartSearchStatusResponse> requests = searchRequestRepository.findByThreadIdOrderByCreatedAtDescIdDesc(
+                threadId,
+                PageRequest.of(0, STREAM_SNAPSHOT_LIMIT)
+            ).stream()
+            .map(this::statusResponse)
+            .toList();
+        return new ChartSearchThreadSnapshot(user.getId(), requests);
+    }
+
+    private UserAccount requireThreadOwner(String googleSub, Long threadId) {
+        UserAccount user = userAccountService.getByGoogleSubOrThrow(googleSub);
+        threadRepository.findByIdAndUserAccountIdAndStatusNot(threadId, user.getId(), ChatThreadStatus.DELETED)
+            .orElseThrow(() -> new ChatApiException(
+                HttpStatus.NOT_FOUND,
+                "CHAT_THREAD_NOT_FOUND",
+                "Chat thread was not found.",
+                Map.of("threadId", threadId)
+            ));
+        return user;
+    }
+
+    private ChartSearchStatusResponse statusResponse(ChartSearchRequest request) {
         return new ChartSearchStatusResponse(
             request.getId(),
             request.getThread().getId(),

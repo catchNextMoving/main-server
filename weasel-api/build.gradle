@@ -10,6 +10,10 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 	implementation 'org.springframework.boot:spring-boot-starter-validation'
 	implementation 'org.springframework.boot:spring-boot-starter-oauth2-client'
+	implementation 'org.springframework.boot:spring-boot-starter-session-data-redis'
+	implementation 'org.springframework.boot:spring-boot-starter-actuator'
+	implementation 'net.javacrumbs.shedlock:shedlock-spring:7.7.0'
+	implementation 'net.javacrumbs.shedlock:shedlock-provider-jdbc-template:7.7.0'
 	implementation 'org.springframework.boot:spring-boot-starter-flyway'
 	implementation 'org.springframework.batch:spring-batch-core'
 	runtimeOnly 'org.postgresql:postgresql'
@@ -55,4 +59,8 @@ tasks.named('test') {
 			environment testName, value
 		}
 	}
+}
+
+tasks.named('bootRun') {
+	workingDir rootProject.projectDir
 }

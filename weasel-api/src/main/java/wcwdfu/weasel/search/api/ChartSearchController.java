@@ -1,6 +1,8 @@
 package wcwdfu.weasel.search.api;
 
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -37,11 +39,14 @@ public class ChartSearchController {
     }
 
     @GetMapping(path = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter stream(
+    public ResponseEntity<SseEmitter> stream(
         @AuthenticationPrincipal OAuth2User principal,
         @RequestParam Long threadId
     ) {
-        return streamService.subscribe(googleSub(principal), threadId);
+        return ResponseEntity.ok()
+            .header(HttpHeaders.CACHE_CONTROL, "no-cache, no-transform")
+            .header("X-Accel-Buffering", "no")
+            .body(streamService.subscribe(googleSub(principal), threadId));
     }
 
     private String googleSub(OAuth2User principal) {

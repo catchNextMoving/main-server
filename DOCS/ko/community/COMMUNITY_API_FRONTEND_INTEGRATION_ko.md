@@ -595,7 +595,13 @@ app.community.attachment-storage.max-total-image-bytes=10485760
 app.community.attachment-storage.deletion-retry-interval-millis=60000
 app.community.attachment-storage.deletion-retry-batch-size=100
 app.community.attachment-storage.cleanup-batch-size=500
+app.community.attachment-storage.cleanup-cron=0 0 4 * * *
+app.community.attachment-storage.cleanup-zone=Asia/Seoul
 ```
+
+파일 삭제는 커밋 직후 즉시 시도한다. 실패하면 1분 간격으로 두 번 더 시도하고, 총 세 번
+실패한 작업은 `DEAD` 상태로 보존한다. 게시글에 연결되지 않은 채 24시간이 지난 첨부는 매일
+04:00에 정리한다.
 
 현재 Redis rate limit과 조회 수 중복 방지는 구현되지 않았다. 운영 이미지는 온프레미스 호스트
 SSD의 영속 경로를 사용하고, 블루/그린 API 컨테이너가 같은 경로를 마운트해야 한다.
