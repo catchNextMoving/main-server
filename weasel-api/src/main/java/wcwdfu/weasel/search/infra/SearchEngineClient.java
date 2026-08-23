@@ -3,6 +3,8 @@ package wcwdfu.weasel.search.infra;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.time.Duration;
+import java.util.function.Supplier;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -13,12 +15,16 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.ResourceAccessException;
 import wcwdfu.weasel.chat.storage.StoredChatAttachmentContent;
 import wcwdfu.weasel.search.config.SearchEngineProperties;
 import wcwdfu.weasel.search.domain.ChartSearchRequest;
 
 @Component
 public class SearchEngineClient {
+
+    private static final int MAX_PROGRESSIVE_ATTEMPTS = 3;
+    private static final Duration DEFAULT_RETRY_DELAY = Duration.ofSeconds(1);
 
     private final RestClient restClient;
     private final SearchEngineProperties properties;
@@ -45,20 +51,26 @@ public class SearchEngineClient {
         String imageFilename,
         StoredChatAttachmentContent imageContent
     ) {
-        return multipartSearch("/api/v1/searches/input-pattern", request, imageFilename, imageContent);
+        String idempotencyKey = idempotencyKey(request.requestId(), "input-pattern");
+        return executeProgressive(() -> multipartSearch(
+            "/api/v1/searches/input-pattern",
+            request,
+            imageFilename,
+            imageContent,
+            idempotencyKey
+        ));
     }
 
     public SearchEngineSearchResponse results(SearchEngineResultsRequest request) {
-        try {
-            return restClient.post()
+        String idempotencyKey = idempotencyKey(request.requestId(), "results");
+        return executeProgressive(() -> restClient.post()
                 .uri("/api/v1/searches/results")
                 .contentType(MediaType.APPLICATION_JSON)
+                .header("Idempotency-Key", idempotencyKey)
                 .body(request)
                 .retrieve()
-                .body(SearchEngineSearchResponse.class);
-        } catch (RestClientResponseException exception) {
-            throw SearchEngineRequestException.from(exception);
-        }
+                .body(SearchEngineSearchResponse.class)
+        );
     }
 
     private SearchEngineSearchResponse multipartSearch(
@@ -75,20 +87,78 @@ public class SearchEngineClient {
         String imageFilename,
         StoredChatAttachmentContent imageContent
     ) {
+        try {
+            return multipartSearch(uri, request, imageFilename, imageContent, null);
+        } catch (RestClientResponseException exception) {
+            throw SearchEngineRequestException.from(exception, objectMapper);
+        }
+    }
+
+    private SearchEngineSearchResponse multipartSearch(
+        String uri,
+        SearchEngineSearchRequest request,
+        String imageFilename,
+        StoredChatAttachmentContent imageContent,
+        String idempotencyKey
+    ) {
         MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
         body.add("request", jsonPart(request));
         body.add("image", imagePart(imageFilename, imageContent));
 
-        try {
-            return restClient.post()
-                .uri(uri)
-                .contentType(MediaType.MULTIPART_FORM_DATA)
-                .body(body)
-                .retrieve()
-                .body(SearchEngineSearchResponse.class);
-        } catch (RestClientResponseException exception) {
-            throw SearchEngineRequestException.from(exception);
+        RestClient.RequestBodySpec requestSpec = restClient.post()
+            .uri(uri)
+            .contentType(MediaType.MULTIPART_FORM_DATA);
+        if (idempotencyKey != null) {
+            requestSpec.header("Idempotency-Key", idempotencyKey);
         }
+        return requestSpec
+            .body(body)
+            .retrieve()
+            .body(SearchEngineSearchResponse.class);
+    }
+
+    private SearchEngineSearchResponse executeProgressive(
+        Supplier<SearchEngineSearchResponse> request
+    ) {
+        for (int attempt = 1; attempt <= MAX_PROGRESSIVE_ATTEMPTS; attempt++) {
+            try {
+                return request.get();
+            } catch (RestClientResponseException exception) {
+                SearchEngineRequestException mapped = SearchEngineRequestException.from(
+                    exception,
+                    objectMapper
+                );
+                if (!mapped.retryable() || attempt == MAX_PROGRESSIVE_ATTEMPTS) throw mapped;
+                waitBeforeRetry(mapped.retryAfterSeconds());
+            } catch (ResourceAccessException exception) {
+                if (attempt == MAX_PROGRESSIVE_ATTEMPTS) {
+                    throw SearchEngineRequestException.unavailable(exception);
+                }
+                waitBeforeRetry(DEFAULT_RETRY_DELAY.toSeconds());
+            }
+        }
+        throw new IllegalStateException("Progressive search retry loop ended unexpectedly.");
+    }
+
+    private void waitBeforeRetry(long retryAfterSeconds) {
+        Duration delay = retryAfterSeconds < 0
+            ? DEFAULT_RETRY_DELAY
+            : Duration.ofSeconds(retryAfterSeconds);
+        try {
+            Thread.sleep(delay.toMillis());
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw SearchEngineRequestException.unavailable(
+                new IllegalStateException("Progressive search retry was interrupted.", exception)
+            );
+        }
+    }
+
+    private String idempotencyKey(String requestId, String stage) {
+        if (requestId == null || requestId.isBlank()) {
+            throw new IllegalArgumentException("Search request id is required for idempotency.");
+        }
+        return "chart-search:%s:%s".formatted(requestId, stage);
     }
 
     private SimpleClientHttpRequestFactory requestFactory(SearchEngineProperties properties) {

@@ -12,9 +12,11 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ByteArrayResource;
@@ -26,6 +28,7 @@ import wcwdfu.weasel.chat.domain.ChatMessageRole;
 import wcwdfu.weasel.chat.domain.ChatThread;
 import wcwdfu.weasel.chat.storage.StoredChatAttachmentContent;
 import wcwdfu.weasel.search.config.SearchEngineProperties;
+import wcwdfu.weasel.search.domain.ChartSearchEffectiveOptions;
 import wcwdfu.weasel.search.domain.ChartSearchAssetScope;
 import wcwdfu.weasel.search.domain.ChartSearchInstrumentTypeScope;
 import wcwdfu.weasel.search.domain.ChartSearchMarketScope;
@@ -107,8 +110,33 @@ class SearchEngineClientTest {
                   },
                   "search_context": {
                     "featureVersion": "chart-window-v1",
+                    "contextSchemaVersion": "search-context-v1",
+                    "effectiveSearchOptionsHash": "effective-options-hash",
                     "sourceChart": {"sourceType": "image", "symbol": null, "exchange": "KRX"}
                   },
+                  "effective_search_options": {
+                    "search_profile": "fixed_window",
+                    "window_size": 48,
+                    "distance_metric": "l2",
+                    "top_k": 20,
+                    "filters": {
+                      "market_types": [],
+                      "timeframe_mode": "ANY_TIMEFRAME",
+                      "symbol_mode": "ANY_SYMBOL",
+                      "asset_scope": "ANY_ASSET_CLASS",
+                      "instrument_type_scope": "ANY",
+                      "product_form_scope": "ANY",
+                      "exclude_symbols": []
+                    },
+                    "rerank_weights": {
+                      "price_shape": 0.3,
+                      "candle_shape": 0.3,
+                      "wick": 0.2,
+                      "volume_pattern": 0.15,
+                      "volatility": 0.05
+                    }
+                  },
+                  "effective_search_options_hash": "effective-options-hash",
                   "warnings": [],
                   "missing_fields": []
                 }
@@ -127,7 +155,11 @@ class SearchEngineClientTest {
             assertThat(response.inputPattern().sourceChart()).isEqualTo(sourceChart());
             assertThat(response.inputPattern().sourceChart().productForm()).isEqualTo("cash");
             assertThat(response.searchContext()).containsEntry("featureVersion", "chart-window-v1");
+            assertThat(response.effectiveSearchOptions().topK()).isEqualTo(20);
+            assertThat(response.effectiveSearchOptionsHash()).isEqualTo("effective-options-hash");
             assertThat(captured.get().path()).isEqualTo("/api/v1/searches/input-pattern");
+            assertThat(captured.get().idempotencyKey())
+                .isEqualTo("chart-search:100:input-pattern");
             assertThat(captured.get().contentType()).startsWith("multipart/form-data");
             assertThat(captured.get().body()).contains("name=\"request\"");
             assertThat(captured.get().body()).contains("name=\"image\"; filename=\"chart.png\"");
@@ -159,6 +191,7 @@ class SearchEngineClientTest {
 
             assertThat(response.resultSet()).containsEntry("resultCount", 0);
             assertThat(captured.get().path()).isEqualTo("/api/v1/searches/results");
+            assertThat(captured.get().idempotencyKey()).isEqualTo("chart-search:100:results");
             assertThat(captured.get().contentType()).startsWith("application/json");
             assertThat(captured.get().body()).contains("\"request_id\":\"100\"");
             assertThat(captured.get().body()).contains("\"symbol\":\"BTCUSDT\"");
@@ -186,6 +219,73 @@ class SearchEngineClientTest {
                 .hasMessage("검색 요청 형식이 잘못되었습니다.")
                 .extracting("errorCode")
                 .isEqualTo("SEARCH_ENGINE_INVALID_REQUEST");
+        }
+    }
+
+    @Test
+    void progressiveRequestShouldRetryRequestInProgressWithTheSameKey() throws IOException {
+        AtomicInteger attempts = new AtomicInteger();
+        List<String> idempotencyKeys = new ArrayList<>();
+        try (TestSearchEngineServer server = TestSearchEngineServer.start(exchange -> {
+            idempotencyKeys.add(exchange.getRequestHeaders().getFirst("Idempotency-Key"));
+            if (attempts.incrementAndGet() == 1) {
+                exchange.getResponseHeaders().set("Retry-After", "0");
+                respond(exchange, 409, """
+                    {"status":"error","error":{"code":"REQUEST_IN_PROGRESS","message":"running"}}
+                    """);
+                return;
+            }
+            respond(exchange, 200, """
+                {"status":"ok","request_id":"100","result_set":{"status":"succeeded","resultCount":0,"results":[]},"warnings":[],"missing_fields":[]}
+                """);
+        })) {
+            SearchEngineSearchResponse response = client(server).results(preparedResultsRequest());
+
+            assertThat(response.status()).isEqualTo("ok");
+            assertThat(attempts).hasValue(2);
+            assertThat(idempotencyKeys).containsOnly("chart-search:100:results");
+        }
+    }
+
+    @Test
+    void progressiveRequestShouldFailAfterIdempotencyStoreRetryExhaustion() throws IOException {
+        AtomicInteger attempts = new AtomicInteger();
+        try (TestSearchEngineServer server = TestSearchEngineServer.start(exchange -> {
+            attempts.incrementAndGet();
+            exchange.getResponseHeaders().set("Retry-After", "0");
+            respond(exchange, 503, """
+                {"status":"error","error":{"code":"IDEMPOTENCY_STORE_UNAVAILABLE","message":"down"}}
+                """);
+        })) {
+            assertThatThrownBy(() -> client(server).results(preparedResultsRequest()))
+                .isInstanceOf(SearchEngineRequestException.class)
+                .extracting("errorCode", "machineCode", "retryAfterSeconds")
+                .containsExactly(
+                    "SEARCH_ENGINE_IDEMPOTENCY_STORE_UNAVAILABLE",
+                    "IDEMPOTENCY_STORE_UNAVAILABLE",
+                    0L
+                );
+            assertThat(attempts).hasValue(3);
+        }
+    }
+
+    @Test
+    void progressiveRequestShouldMapInvalidIdempotencyKeyWithoutRetry() throws IOException {
+        AtomicInteger attempts = new AtomicInteger();
+        try (TestSearchEngineServer server = TestSearchEngineServer.start(exchange -> {
+            attempts.incrementAndGet();
+            respond(exchange, 400, """
+                {"status":"error","error":{"code":"INVALID_IDEMPOTENCY_KEY","message":"invalid"}}
+                """);
+        })) {
+            assertThatThrownBy(() -> client(server).results(preparedResultsRequest()))
+                .isInstanceOf(SearchEngineRequestException.class)
+                .extracting("errorCode", "machineCode")
+                .containsExactly(
+                    "SEARCH_ENGINE_INVALID_IDEMPOTENCY_KEY",
+                    "INVALID_IDEMPOTENCY_KEY"
+                );
+            assertThat(attempts).hasValue(1);
         }
     }
 
@@ -217,16 +317,17 @@ class SearchEngineClientTest {
                 sourceChart()
             ),
             searchContext(),
-            new SearchEngineSearchRequest.SearchOptions(
+            new ChartSearchEffectiveOptions(
                 "fixed_window",
                 48,
                 "l2",
                 20,
-                new SearchEngineSearchRequest.Filters(
+                new ChartSearchEffectiveOptions.Filters(
                     List.of(),
                     "ANY_TIMEFRAME",
                     "ANY_SYMBOL",
                     "ANY_ASSET_CLASS",
+                    "ANY",
                     "ANY",
                     null,
                     null,
@@ -236,7 +337,7 @@ class SearchEngineClientTest {
                     null,
                     null
                 ),
-                new SearchEngineSearchRequest.RerankWeights(0.3, 0.3, 0.2, 0.15, 0.05)
+                new ChartSearchEffectiveOptions.RerankWeights(0.3, 0.3, 0.2, 0.15, 0.05)
             )
         );
     }
@@ -354,12 +455,18 @@ class SearchEngineClientTest {
         exchange.close();
     }
 
-    private record CapturedRequest(String path, String contentType, String body) {
+    private record CapturedRequest(
+        String path,
+        String contentType,
+        String idempotencyKey,
+        String body
+    ) {
 
         static CapturedRequest from(HttpExchange exchange) throws IOException {
             return new CapturedRequest(
                 exchange.getRequestURI().getPath(),
                 exchange.getRequestHeaders().getFirst("Content-Type"),
+                exchange.getRequestHeaders().getFirst("Idempotency-Key"),
                 new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.ISO_8859_1)
             );
         }

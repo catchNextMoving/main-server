@@ -7,8 +7,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import wcwdfu.weasel.search.domain.ChartSearchEffectiveOptions;
 import wcwdfu.weasel.search.domain.ChartSearchMarketScope;
-import wcwdfu.weasel.search.domain.ChartSearchProductFormScope;
 import wcwdfu.weasel.search.domain.ChartSearchRequest;
 import wcwdfu.weasel.search.domain.ChartSearchSourceChart;
 import wcwdfu.weasel.search.domain.ChartSearchSourceDateRange;
@@ -31,7 +31,7 @@ public record SearchEngineSearchRequest(
     DateRange dateRange,
     ChartSearchSourceChart sourceChart,
     @JsonProperty("search_options")
-    SearchOptions searchOptions
+    ChartSearchEffectiveOptions searchOptions
 ) {
 
     private static final String DEFAULT_SEARCH_PROFILE = "fixed_window";
@@ -88,8 +88,11 @@ public record SearchEngineSearchRequest(
         return new ChartSearchSourceDateRange(startTime, endTime);
     }
 
-    private static SearchOptions searchOptions(ChartSearchRequest request, Map<String, Object> settings) {
-        return new SearchOptions(
+    private static ChartSearchEffectiveOptions searchOptions(
+        ChartSearchRequest request,
+        Map<String, Object> settings
+    ) {
+        return new ChartSearchEffectiveOptions(
             stringValue(settings, DEFAULT_SEARCH_PROFILE, "search_options", "searchProfile", "search_profile"),
             optionalIntValue(settings, "search_options", "windowSize", "window_size"),
             stringValue(settings, DEFAULT_DISTANCE_METRIC, "search_options", "distanceMetric", "distance_metric"),
@@ -99,9 +102,12 @@ public record SearchEngineSearchRequest(
         );
     }
 
-    private static Filters filters(ChartSearchRequest request, Map<String, Object> settings) {
+    private static ChartSearchEffectiveOptions.Filters filters(
+        ChartSearchRequest request,
+        Map<String, Object> settings
+    ) {
         Map<String, Object> filters = mapValue(value(settings, "search_options", "filters"));
-        return new Filters(
+        return new ChartSearchEffectiveOptions.Filters(
             marketTypes(request),
             request.getTimeframeMode().name(),
             request.getSymbolMode().name(),
@@ -118,12 +124,14 @@ public record SearchEngineSearchRequest(
         );
     }
 
-    private static RerankWeights rerankWeights(Map<String, Object> settings) {
+    private static ChartSearchEffectiveOptions.RerankWeights rerankWeights(
+        Map<String, Object> settings
+    ) {
         Map<String, Object> weights = mapValue(value(settings, "search_options", "rerankWeights", "rerank_weights"));
         if (weights.isEmpty()) {
-            return new RerankWeights(0.3, 0.3, 0.2, 0.15, 0.05);
+            return new ChartSearchEffectiveOptions.RerankWeights(0.3, 0.3, 0.2, 0.15, 0.05);
         }
-        return new RerankWeights(
+        return new ChartSearchEffectiveOptions.RerankWeights(
             doubleValue(weights, 0.3, "priceShape", "price_shape"),
             doubleValue(weights, 0.3, "candleShape", "candle_shape"),
             doubleValue(weights, 0.2, "wick"),
@@ -319,92 +327,4 @@ public record SearchEngineSearchRequest(
     ) {
     }
 
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record SearchOptions(
-        @JsonProperty("search_profile")
-        String searchProfile,
-        @JsonProperty("window_size")
-        Integer windowSize,
-        @JsonProperty("distance_metric")
-        String distanceMetric,
-        @JsonProperty("top_k")
-        Integer topK,
-        Filters filters,
-        @JsonProperty("rerank_weights")
-        RerankWeights rerankWeights
-    ) {
-    }
-
-    public record Filters(
-        @JsonProperty("market_types")
-        List<String> marketTypes,
-        @JsonProperty("timeframe_mode")
-        String timeframeMode,
-        @JsonProperty("symbol_mode")
-        String symbolMode,
-        @JsonProperty("asset_scope")
-        String assetScope,
-        @JsonProperty("instrument_type_scope")
-        String instrumentTypeScope,
-        @JsonProperty("product_form_scope")
-        String productFormScope,
-        @JsonProperty("start_time_from")
-        Instant startTimeFrom,
-        @JsonProperty("end_time_to")
-        Instant endTimeTo,
-        @JsonProperty("exclude_symbols")
-        List<String> excludeSymbols,
-        @JsonProperty("min_avg_quote_volume")
-        BigDecimal minAvgQuoteVolume,
-        @JsonProperty("min_max_quote_volume")
-        BigDecimal minMaxQuoteVolume,
-        @JsonProperty("min_total_quote_volume")
-        BigDecimal minTotalQuoteVolume,
-        @JsonProperty("min_volume_spike_ratio")
-        BigDecimal minVolumeSpikeRatio
-    ) {
-
-        public Filters(
-            List<String> marketTypes,
-            String timeframeMode,
-            String symbolMode,
-            String assetScope,
-            String instrumentTypeScope,
-            Instant startTimeFrom,
-            Instant endTimeTo,
-            List<String> excludeSymbols,
-            BigDecimal minAvgQuoteVolume,
-            BigDecimal minMaxQuoteVolume,
-            BigDecimal minTotalQuoteVolume,
-            BigDecimal minVolumeSpikeRatio
-        ) {
-            this(
-                marketTypes,
-                timeframeMode,
-                symbolMode,
-                assetScope,
-                instrumentTypeScope,
-                ChartSearchProductFormScope.ANY.name(),
-                startTimeFrom,
-                endTimeTo,
-                excludeSymbols,
-                minAvgQuoteVolume,
-                minMaxQuoteVolume,
-                minTotalQuoteVolume,
-                minVolumeSpikeRatio
-            );
-        }
-    }
-
-    public record RerankWeights(
-        @JsonProperty("price_shape")
-        Double priceShape,
-        @JsonProperty("candle_shape")
-        Double candleShape,
-        Double wick,
-        @JsonProperty("volume_pattern")
-        Double volumePattern,
-        Double volatility
-    ) {
-    }
 }

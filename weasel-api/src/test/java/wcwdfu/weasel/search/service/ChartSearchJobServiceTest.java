@@ -1,6 +1,7 @@
 package wcwdfu.weasel.search.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.same;
@@ -44,6 +45,7 @@ import wcwdfu.weasel.search.domain.ChartSearchTimeframeMode;
 import wcwdfu.weasel.search.api.response.ChartSearchStreamEvent;
 import wcwdfu.weasel.search.config.ChartSearchExecutionIdentity;
 import wcwdfu.weasel.search.config.ChartSearchExecutionProperties;
+import wcwdfu.weasel.search.domain.ChartSearchEffectiveOptions;
 import wcwdfu.weasel.search.infra.ChartSearchRequestRepository;
 import wcwdfu.weasel.search.infra.ChartSearchResultSetRepository;
 import wcwdfu.weasel.search.infra.SearchEngineClient;
@@ -149,7 +151,11 @@ class ChartSearchJobServiceTest {
         assertThat(request.getInputPatternJson().extractionMethod())
             .isEqualTo("database_with_image_tail");
         assertThat(request.getSearchContextJson())
-            .containsEntry("querySource", "db_ohlcv_with_image_tail");
+            .containsEntry("querySource", "db_ohlcv_with_image_tail")
+            .containsEntry("contextSchemaVersion", "search-context-v1")
+            .containsEntry("effectiveSearchOptionsHash", "effective-options-hash");
+        assertThat(request.getEffectiveSearchOptionsJson()).isEqualTo(effectiveSearchOptions());
+        assertThat(request.getEffectiveSearchOptionsHash()).isEqualTo("effective-options-hash");
         assertThat(request.getAssistantMessage().getContentJson())
             .extractingByKey("inputPattern")
             .isInstanceOfSatisfying(
@@ -164,6 +170,8 @@ class ChartSearchJobServiceTest {
             .isEqualTo("database_with_image_tail");
         assertThat(resultsRequestCaptor.getValue().searchContext())
             .containsEntry("querySource", "db_ohlcv_with_image_tail");
+        assertThat(resultsRequestCaptor.getValue().searchOptions())
+            .isEqualTo(effectiveSearchOptions());
 
         ArgumentCaptor<ChartSearchStreamEvent> eventCaptor = ArgumentCaptor.forClass(ChartSearchStreamEvent.class);
         verify(streamService, atLeastOnce()).publish(eq(1L), eq(10L), eventCaptor.capture());
@@ -174,6 +182,27 @@ class ChartSearchJobServiceTest {
                     ChartSearchInputPattern.class,
                     pattern -> assertThat(pattern.extractionMethod()).isEqualTo("database_with_image_tail")
                 ));
+    }
+
+    @Test
+    void mismatchedEffectiveOptionsHashShouldStopBeforeResults() {
+        ChartSearchRequest request = runningRequestWithAnalysisImage();
+        StoredChatAttachmentContent analysisContent = new StoredChatAttachmentContent(
+            new ByteArrayResource(new byte[] {1, 2, 3}),
+            "image/jpeg",
+            3L
+        );
+        when(searchRequestRepository.findById(100L)).thenReturn(Optional.of(request));
+        when(attachmentStorage.load("LOCAL", "analysis-images/test/analysis.jpg", "image/jpeg", 3L))
+            .thenReturn(analysisContent);
+        when(searchEngineClient.inputPattern(any(), eq("analysis.jpg"), same(analysisContent)))
+            .thenReturn(inputPatternResponse("different-context-hash"));
+
+        assertThatThrownBy(() -> service.completeWithSearchEngine(100L))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("does not match search context");
+        verify(searchEngineClient, never()).results(any());
+        verify(attachmentStorage).delete("LOCAL", "analysis-images/test/analysis.jpg");
     }
 
     @Test
@@ -403,6 +432,10 @@ class ChartSearchJobServiceTest {
     }
 
     private SearchEngineSearchResponse inputPatternResponse() {
+        return inputPatternResponse("effective-options-hash");
+    }
+
+    private SearchEngineSearchResponse inputPatternResponse(String contextHash) {
         return new SearchEngineSearchResponse(
             "ok",
             "100",
@@ -412,8 +445,12 @@ class ChartSearchJobServiceTest {
             null,
             Map.of(
                 "featureVersion", "chart-window-v1",
+                "contextSchemaVersion", "search-context-v1",
+                "effectiveSearchOptionsHash", contextHash,
                 "querySource", "db_ohlcv_with_image_tail"
             ),
+            effectiveSearchOptions(),
+            "effective-options-hash",
             null,
             null,
             List.of(),
@@ -546,6 +583,31 @@ class ChartSearchJobServiceTest {
             "database_with_image_tail",
             List.of(Map.of("x", 0, "y", 0.22)),
             null
+        );
+    }
+
+    private ChartSearchEffectiveOptions effectiveSearchOptions() {
+        return new ChartSearchEffectiveOptions(
+            "fixed_window",
+            48,
+            "l2",
+            20,
+            new ChartSearchEffectiveOptions.Filters(
+                List.of("USD_M_FUTURES"),
+                "ANY_TIMEFRAME",
+                "ANY_SYMBOL",
+                "ANY_ASSET_CLASS",
+                "ANY",
+                "ANY",
+                null,
+                null,
+                List.of(),
+                null,
+                null,
+                null,
+                null
+            ),
+            new ChartSearchEffectiveOptions.RerankWeights(0.3, 0.3, 0.2, 0.15, 0.05)
         );
     }
 

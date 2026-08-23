@@ -129,6 +129,13 @@ public class ChartSearchRequest {
     private Map<String, Object> searchContextJson;
 
     @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "effective_search_options_json", columnDefinition = "jsonb")
+    private ChartSearchEffectiveOptions effectiveSearchOptionsJson;
+
+    @Column(name = "effective_search_options_hash", length = 64)
+    private String effectiveSearchOptionsHash;
+
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "analysis_image_json", columnDefinition = "jsonb")
     private Map<String, Object> analysisImageJson;
 
@@ -342,6 +349,14 @@ public class ChartSearchRequest {
         return searchContextJson;
     }
 
+    public ChartSearchEffectiveOptions getEffectiveSearchOptionsJson() {
+        return effectiveSearchOptionsJson;
+    }
+
+    public String getEffectiveSearchOptionsHash() {
+        return effectiveSearchOptionsHash;
+    }
+
     public Map<String, Object> getAnalysisImageJson() {
         return analysisImageJson;
     }
@@ -455,6 +470,17 @@ public class ChartSearchRequest {
         this.searchContextJson = searchContextJson;
     }
 
+    public void attachEffectiveSearchOptions(
+        ChartSearchEffectiveOptions effectiveSearchOptionsJson,
+        String effectiveSearchOptionsHash
+    ) {
+        if (effectiveSearchOptionsJson == null) {
+            return;
+        }
+        this.effectiveSearchOptionsJson = effectiveSearchOptionsJson;
+        this.effectiveSearchOptionsHash = normalizeBlankToNull(effectiveSearchOptionsHash);
+    }
+
     public void attachAnalysisImage(Map<String, Object> analysisImageJson) {
         if (analysisImageJson == null || analysisImageJson.isEmpty()) {
             return;
@@ -491,5 +517,9 @@ public class ChartSearchRequest {
     @PreUpdate
     void onUpdate() {
         this.updatedAt = Instant.now();
+    }
+
+    private String normalizeBlankToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
     }
 }

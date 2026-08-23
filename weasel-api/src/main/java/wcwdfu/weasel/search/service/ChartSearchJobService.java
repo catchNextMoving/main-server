@@ -20,6 +20,7 @@ import wcwdfu.weasel.chat.storage.StoredChatAttachmentContent;
 import wcwdfu.weasel.search.api.response.ChartSearchStreamEvent;
 import wcwdfu.weasel.search.config.ChartSearchExecutionIdentity;
 import wcwdfu.weasel.search.config.ChartSearchExecutionProperties;
+import wcwdfu.weasel.search.domain.ChartSearchEffectiveOptions;
 import wcwdfu.weasel.search.domain.ChartSearchInputPattern;
 import wcwdfu.weasel.search.domain.ChartSearchRequest;
 import wcwdfu.weasel.search.domain.ChartSearchRequestStatus;
@@ -130,6 +131,7 @@ public class ChartSearchJobService {
                 "search_context",
                 ChartSearchResultPayloadMapper.searchContext(inputPatternResponse)
             );
+            validateEffectiveOptionsContract(inputPatternResponse);
             List<String> missingScopedMetadata = ChartSearchScopeMetadataValidator.missingRequiredMetadata(
                 input.request(),
                 ChartSearchResultPayloadMapper.inputPattern(inputPatternResponse)
@@ -194,6 +196,25 @@ public class ChartSearchJobService {
         );
     }
 
+    private void validateEffectiveOptionsContract(SearchEngineSearchResponse response) {
+        ChartSearchEffectiveOptions effectiveOptions = response.effectiveSearchOptions();
+        String effectiveOptionsHash = normalizeBlankToNull(response.effectiveSearchOptionsHash());
+        if (effectiveOptions == null && effectiveOptionsHash == null) {
+            return;
+        }
+        if (effectiveOptions == null || effectiveOptionsHash == null) {
+            throw new IllegalStateException(
+                "Search engine effective options and hash must be returned together."
+            );
+        }
+        Object contextHash = response.searchContext().get("effectiveSearchOptionsHash");
+        if (!effectiveOptionsHash.equals(contextHash)) {
+            throw new IllegalStateException(
+                "Search engine effective options hash does not match search context."
+            );
+        }
+    }
+
     private JobInput loadJobInput(Long searchRequestId) {
         return transactionTemplate.execute(status -> {
             ChartSearchRequest request = searchRequestRepository.findById(searchRequestId)
@@ -217,6 +238,13 @@ public class ChartSearchJobService {
             }
             request.attachInputPattern(ChartSearchResultPayloadMapper.inputPattern(response));
             request.attachSearchContext(ChartSearchResultPayloadMapper.searchContext(response));
+            ChartSearchEffectiveOptions effectiveOptions = response.effectiveSearchOptions() == null
+                ? SearchEngineSearchRequest.from(request).searchOptions()
+                : response.effectiveSearchOptions();
+            request.attachEffectiveSearchOptions(
+                effectiveOptions,
+                response.effectiveSearchOptionsHash()
+            );
             request.renewExecutionLease(
                 executionIdentity.ownerId(),
                 executionProperties.leaseExpiresAt(Instant.now())
@@ -397,6 +425,10 @@ public class ChartSearchJobService {
             return "Missing chart metadata.";
         }
         return "Missing chart metadata: " + String.join(", ", missingFields);
+    }
+
+    private String normalizeBlankToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
     }
 
     public boolean failIfActive(Long searchRequestId, String errorCode, String errorMessage) {

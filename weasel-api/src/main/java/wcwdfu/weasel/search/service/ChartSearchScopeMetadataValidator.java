@@ -2,6 +2,7 @@ package wcwdfu.weasel.search.service;
 
 import java.util.ArrayList;
 import java.util.List;
+import wcwdfu.weasel.search.domain.ChartSearchEffectiveOptions;
 import wcwdfu.weasel.search.domain.ChartSearchInputPattern;
 import wcwdfu.weasel.search.domain.ChartSearchSourceChart;
 import wcwdfu.weasel.search.infra.SearchEngineSearchRequest;
@@ -15,7 +16,7 @@ final class ChartSearchScopeMetadataValidator {
         SearchEngineSearchRequest request,
         ChartSearchInputPattern inputPattern
     ) {
-        SearchEngineSearchRequest.Filters filters = request.searchOptions().filters();
+        ChartSearchEffectiveOptions.Filters filters = request.searchOptions().filters();
         ChartSearchSourceChart sourceChart = inputPattern.sourceChart();
         List<String> missingFields = new ArrayList<>();
         addIfRequiredAndMissing(
