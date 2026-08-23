@@ -8,10 +8,35 @@
 ## 인증 방식 요약
 - 로그인 provider: Google OAuth2
 - 로그인 방식: 백엔드 OAuth2 redirect flow
-- 인증 상태 유지: 세션 쿠키
+- 인증 상태 유지: HttpOnly `WEASEL_SESSION` 쿠키, 서버 측 세션 데이터는 Redis 저장
+- 상태 변경 요청 보호: `XSRF-TOKEN` 쿠키와 `X-XSRF-TOKEN` 헤더
 - 프론트는 로그인 시작 시 백엔드 로그인 URL로 브라우저를 이동시킨다.
 - 로그인 후 프론트는 `/api/v1/auth/me`를 호출해 현재 로그인 사용자를 확인한다.
 - 로그아웃은 `/api/v1/auth/logout`으로 요청한다.
+
+## CSRF 토큰 처리
+백엔드는 Spring Security의 SPA CSRF 보호를 사용한다. `GET`, `HEAD`, `OPTIONS` 같은 안전한
+요청을 보내면 JavaScript에서 읽을 수 있는 `XSRF-TOKEN` 쿠키가 발급된다. `POST`, `PUT`,
+`PATCH`, `DELETE` 요청은 이 쿠키 값을 `X-XSRF-TOKEN` 헤더로 함께 보내야 한다.
+
+```ts
+function csrfToken(): string {
+  const value = document.cookie
+    .split("; ")
+    .find((cookie) => cookie.startsWith("XSRF-TOKEN="))
+    ?.split("=")[1];
+
+  if (!value) throw new Error("CSRF token is not available");
+  return decodeURIComponent(value);
+}
+```
+
+앱 최초 진입과 Google 로그인 완료 후에는 먼저 `GET /api/v1/auth/me` 또는
+`GET /api/v1/public/ping`을 호출해 최신 쿠키를 받는다. 인증 성공과 로그아웃 성공 시 기존
+CSRF 토큰은 폐기되므로 그 다음 상태 변경 요청 전에도 안전한 GET 요청을 한 번 수행한다.
+
+이 방식은 프론트와 API를 같은 호스트에서 서비스하는 현재 구성을 기준으로 한다. 운영에서는
+Nginx가 `/api`, `/oauth2`, `/login`을 같은 origin으로 프록시하는 구성을 유지한다.
 
 ## 로그인 시작 URL
 프론트 로그인 버튼 클릭 시 브라우저를 아래 URL로 이동시킨다.
@@ -124,6 +149,9 @@ fetch 예시:
 await fetch(`${BACKEND_BASE_URL}/api/v1/auth/logout`, {
   method: "POST",
   credentials: "include",
+  headers: {
+    "X-XSRF-TOKEN": csrfToken(),
+  },
 });
 ```
 
@@ -132,6 +160,9 @@ axios 예시:
 ```ts
 await axios.post(`${BACKEND_BASE_URL}/api/v1/auth/logout`, null, {
   withCredentials: true,
+  headers: {
+    "X-XSRF-TOKEN": csrfToken(),
+  },
 });
 ```
 
@@ -168,6 +199,9 @@ GET /api/v1/auth/me
 POST /api/v1/auth/logout
 성공 -> 프론트 로그인 전 화면 또는 메인 화면으로 이동
 ```
+
+로그아웃을 포함한 모든 상태 변경 요청은 `X-XSRF-TOKEN` 헤더를 포함해야 한다. PortOne 외부
+웹훅만 CSRF 검사 대상에서 제외되며, 웹훅 서명 검증은 계속 적용한다.
 
 ## CORS / 쿠키 주의사항
 프론트와 백엔드 origin이 다르면 credentials 설정이 필요하다.

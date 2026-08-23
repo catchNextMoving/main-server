@@ -265,8 +265,8 @@ databind/core는 애플리케이션 DTO, Entity, Service에서 사용하지 않�
 
 게시글과 댓글은 soft delete한다. 게시글 편집에서 제외된 이미지는 첨부 행과 같은 트랜잭션에서
 `community_attachment_deletion_task`에 삭제 작업을 남긴다. 커밋 후 실제 파일 삭제를 시도하고,
-실패하면 오류와 다음 시도 시간을 보존해 스케줄러가 지수 백오프로 재시도한다. 관리자 변경
-작업은 감사 로그에 기록한다.
+실패하면 1분 간격으로 두 번 더 재시도한다. 최초 시도를 포함해 세 번 실패하면 작업을
+`DEAD` 상태로 보존하며 자동 재시도하지 않는다. 관리자 변경 작업은 감사 로그에 기록한다.
 
 조회 수는 게시글 엔티티를 읽어 비관적 잠금으로 증가시키지 않는다. 별도 트랜잭션의 원자적
 `UPDATE view_count = view_count + 1` 쿼리를 사용해 잠금 보유 시간을 최소화한다.
@@ -287,8 +287,14 @@ app.community.attachment-storage.deletion-retry-interval-millis=60000
 app.community.attachment-storage.deletion-retry-batch-size=100
 app.community.attachment-storage.cleanup-batch-size=500
 app.community.attachment-storage.max-total-image-bytes=10485760
-app.community.attachment-storage.cleanup-interval-millis=3600000
+app.community.attachment-storage.cleanup-cron=0 0 4 * * *
+app.community.attachment-storage.cleanup-zone=Asia/Seoul
 ```
+
+게시글에 연결되지 않은 채 24시간이 지난 첨부는 매일 04:00에 최대 500개씩 정리한다. 검색
+복구, 삭제 재시도, 미사용 첨부 정리는 PostgreSQL `shedlock` 테이블을 사용해 여러 API
+인스턴스 중 하나에서만 실행한다. 삭제 재시도 작업은 DB의
+`community_attachment_deletion_task`에 `PENDING` 또는 `DEAD` 상태로 저장한다.
 
 ## 13. 테스트 범위
 

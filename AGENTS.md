@@ -69,6 +69,9 @@ Service identity: "Historical Crypto Chart Similarity Search"
 - When the work should be split into multiple commits, separate commits by cohesive units of change.
 
 ## 6) Branch and Pull Request Workflow
+- Never create, open, reopen, or update a pull request unless the user explicitly requests that pull request action in the current conversation. A request to implement, fix, finish, or clean up work does not authorize pull request creation.
+- Do not push a branch solely to prepare or enable a pull request unless the user explicitly requests a push or pull request.
+- When no pull request was requested, stop after local implementation and verification, and report the branch and working-tree state to the user.
 - Always perform each task on a newly created, dedicated branch. Do not make task changes directly on the base branch.
 - Before starting a task, check the current branch and working tree, preserve unrelated user changes, and create the task branch from the intended base branch.
 - Use a conventional branch prefix that matches the nature of the work, followed by a concise lowercase kebab-case description.
@@ -80,12 +83,14 @@ Service identity: "Historical Crypto Chart Similarity Search"
   - `test/chart-search-recovery`
   - `chore/gradle-dependency-update`
   - `hotfix/search-request-data-loss`
-- Keep one branch and one pull request focused on one cohesive task. Do not mix unrelated changes into the same branch or pull request.
-- After implementation and verification, create intentional commits, push the branch, and open a pull request against the intended base branch.
-- Merge changes into the base branch only through the pull request after the required tests, checks, and review or approval have completed. Do not merge by directly committing or pushing to the base branch.
+- When a pull request is explicitly requested, keep it focused on one cohesive task. Do not mix unrelated changes into the same branch or pull request.
+- When a pull request is explicitly requested, review the documentation related to every change that will be included in the pull request and verify that it accurately reflects the implemented behavior and current state. Update any stale or missing relevant documentation before creating commits, pushing the branch, or opening the pull request. This requirement does not override the `README.md` restriction below; modify `README.md` only when the user explicitly requests it in the current conversation.
+- Create commits, push the branch, and open a pull request only when the user explicitly requests those actions.
+- When a pull request is explicitly requested, merge changes into the base branch only through the pull request after the required tests, checks, and review or approval have completed. Do not merge by directly committing or pushing to the base branch.
 - If pre-existing working-tree changes prevent the task from being isolated safely, stop and ask how those changes should be handled instead of moving, discarding, or committing them implicitly.
 
 ## 7) Documentation Rules
+- Never modify `README.md` unless the user explicitly requests a `README.md` change in the current conversation. Implementation, cleanup, documentation, or deployment requests do not implicitly authorize changes to `README.md`.
 - Documents should focus on current state, settled policies, structure, and next work.
 - Do not record routine change history such as "added/moved/renamed X" unless it is necessary context.
 - `SESSION_HANDOFF` should stay concise and contain only the current state, reasons for deferral, and remaining work needed by the next person.

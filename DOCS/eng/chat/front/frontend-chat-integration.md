@@ -195,7 +195,45 @@ GET /api/v1/chart-search/stream?threadId={threadId}
 Accept: text/event-stream
 ```
 
-Event name:
+The session cookie is required in both local and production environments. When the local frontend
+uses a different origin, connect with `new EventSource(url, { withCredentials: true })`. SSE uses a
+safe GET request and does not require a CSRF header.
+
+Initial event order:
+
+```text
+connected
+snapshot
+```
+
+`connected` includes the server-recommended reconnect delay in the SSE `retry` field. `snapshot`
+restores durable database state that may have changed while the client was disconnected. It contains
+up to the latest 50 search requests in descending creation order.
+
+```json
+{
+  "threadId": 10,
+  "serverTime": 1770000012,
+  "requests": [
+    {
+      "requestId": 100,
+      "threadId": 10,
+      "userMessageId": 101,
+      "assistantMessageId": 102,
+      "status": "RUNNING",
+      "stage": "SEARCHING",
+      "searchMode": "IMAGE_ONLY",
+      "assistantContentJson": {},
+      "errorCode": null,
+      "errorMessage": null,
+      "createdAt": 1770000000,
+      "completedAt": null
+    }
+  ]
+}
+```
+
+Search progress event name:
 
 ```text
 chart-search
@@ -216,14 +254,21 @@ Event data:
 }
 ```
 
-Use SSE as the main update path. Update the matching assistant message by `assistantMessageId`.
+Use SSE as the main update path. Update the matching assistant message by `assistantMessageId`. The
+server writes an SSE comment heartbeat every 15 seconds; it is not delivered as a JavaScript event.
+During deployment shutdown the server emits `server-restarting` and completes the connection. Keep
+the browser's `EventSource` automatic reconnect behavior enabled so it connects to the new instance.
+
+Redis Pub/Sub events are transient notifications and are not replayed. `Last-Event-ID` replay is not
+supported. After reconnect, apply `snapshot` as the durable database state. Events can be duplicated,
+so merge them idempotently by `requestId`.
 
 ## Poll Search Status
 ```text
 GET /api/v1/chart-search/requests/{requestId}
 ```
 
-Use polling as a fallback if SSE reconnect fails or if the client needs to restore state after reload.
+Use polling if SSE reconnect fails, after reload, or to verify the final state of a specific request.
 
 ## Assistant States
 Running:
@@ -301,6 +346,10 @@ Failed:
 Disable send until image attachment is ready.
 Disable duplicate send while request is in flight.
 After POST success, reload messages or subscribe to updates.
+Merge snapshot entries by requestId after the connected event.
+Keep EventSource auto-reconnect enabled after server-restarting or network errors.
+Treat the reconnect snapshot as the authoritative database state.
+Apply duplicate chart-search events idempotently.
 Render RUNNING as loading, but show the input pattern card first when contentJson.inputPattern exists.
 Render SUCCEEDED from contentJson.inputPattern and contentJson.resultSet.
 Render FAILED as an error message and keep inputPattern if present.

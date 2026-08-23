@@ -196,7 +196,45 @@ GET /api/v1/chart-search/stream?threadId={threadId}
 Accept: text/event-stream
 ```
 
-이벤트 이름:
+운영과 로컬 모두 세션 쿠키가 필요하다. 다른 origin에서 연결하는 로컬 프론트는
+`new EventSource(url, { withCredentials: true })`를 사용한다. SSE는 안전한 GET 요청이므로
+CSRF 헤더는 보내지 않는다.
+
+연결 직후 이벤트 순서:
+
+```text
+connected
+snapshot
+```
+
+`connected`에는 서버가 권장하는 재연결 간격이 SSE `retry` 필드로 포함된다. `snapshot`은
+재연결 사이에 유실됐을 수 있는 이벤트를 DB 상태로 복구하기 위한 현재 상태다. 최신 검색
+요청 최대 50개를 최신순으로 반환한다.
+
+```json
+{
+  "threadId": 10,
+  "serverTime": 1770000012,
+  "requests": [
+    {
+      "requestId": 100,
+      "threadId": 10,
+      "userMessageId": 101,
+      "assistantMessageId": 102,
+      "status": "RUNNING",
+      "stage": "SEARCHING",
+      "searchMode": "IMAGE_ONLY",
+      "assistantContentJson": {},
+      "errorCode": null,
+      "errorMessage": null,
+      "createdAt": 1770000000,
+      "completedAt": null
+    }
+  ]
+}
+```
+
+검색 진행 이벤트 이름:
 
 ```text
 chart-search
@@ -218,13 +256,20 @@ chart-search
 ```
 
 SSE를 메인 업데이트 경로로 사용한다. `assistantMessageId`로 기존 assistant 메시지를 갱신한다.
+서버는 15초마다 SSE comment heartbeat를 보내며 브라우저 JavaScript에는 이벤트로 전달되지
+않는다. 배포 종료 시 `server-restarting` 이벤트를 보내고 연결을 완료한다. 브라우저는
+`EventSource` 자동 재연결로 새 인스턴스에 연결해야 한다.
+
+실시간 이벤트는 Redis Pub/Sub 알림이라 영구 재생하지 않는다. `Last-Event-ID` 기반 replay는
+지원하지 않으며 재연결 후 `snapshot`을 최종 상태로 적용한다. 같은 이벤트가 중복되거나 이미
+적용한 상태가 다시 올 수 있으므로 `requestId` 기준으로 멱등 갱신한다.
 
 ## 검색 상태 polling
 ```text
 GET /api/v1/chart-search/requests/{requestId}
 ```
 
-SSE 재연결 실패 또는 새로고침 이후 상태 복구용 fallback으로 사용한다.
+SSE 재연결 실패, 새로고침, 또는 특정 요청의 최종 상태 확인용 fallback으로 사용한다.
 
 ## Assistant 상태
 검색 중:
@@ -326,6 +371,10 @@ SSE 재연결 실패 또는 새로고침 이후 상태 복구용 fallback으로 
 이미지 첨부 완료 후 전송 가능
 요청 중 중복 전송 방지
 POST 성공 후 메시지 재조회 또는 업데이트 구독
+SSE connected 이후 snapshot을 requestId 기준으로 병합
+server-restarting 또는 네트워크 오류 시 EventSource 자동 재연결 유지
+재연결 후 snapshot을 최종 DB 상태로 취급
+중복 chart-search 이벤트를 멱등 처리
 RUNNING은 로딩으로 렌더링하되 inputPattern이 있으면 입력 패턴 카드를 먼저 표시
 SUCCEEDED는 contentJson.inputPattern과 contentJson.resultSet 렌더링. 차트 이동은 result.chartTarget.listingId/timeframe/startTime/endTime 사용
 NEEDS_INPUT은 inputPattern이 있으면 유지하고 보완 요청 메시지 렌더링

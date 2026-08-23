@@ -75,10 +75,12 @@ created_at
 ```
 
 ## 첨부 저장 정책
-- 로컬 개발 환경은 로컬 파일 시스템에 이미지를 저장한다.
-- 운영 환경은 S3 또는 S3-compatible object storage 구현체로 교체할 수 있게 `ChatAttachmentStorage` 인터페이스를 사용한다.
+- 개발과 온프레미스 운영 환경 모두 로컬 파일 시스템에 이미지를 저장한다.
+- 운영 파일은 애플리케이션 컨테이너 내부가 아니라 호스트 SSD의 영속 경로에 저장한다.
+- 블루/그린 API 컨테이너는 같은 호스트 경로를 마운트해야 한다.
 - DB에는 `storage_provider`, `storage_key`, 파일 크기, 이미지 크기, sha256 같은 메타데이터만 저장한다.
 - 프론트는 저장소 종류를 직접 알 필요 없이 `contentUrl`을 사용해 이미지를 조회한다.
+- 운영 파일 경로는 DB와 별도로 정기 백업하고 복구를 검증한다.
 
 ## 전송 흐름
 이미지는 텍스트와 별도로 먼저 업로드하지 않는다.
@@ -165,4 +167,4 @@ GET /api/v1/chat/attachments/{attachmentId}/content
 ## 다음 연결 작업
 - 분석 요청은 이후 `chart_search_request`를 만들어 `thread_id`, `user_message_id`, `assistant_message_id`와 연결한다.
 - 분석 결과는 `ASSISTANT` role 메시지로 저장한다.
-- 운영 storage가 확정되면 `S3ChatAttachmentStorage` 구현체를 추가한다.
+- 온프레미스 배포 구성에서 두 API 컨테이너가 같은 SSD 저장 경로를 사용하는지 검증한다.

@@ -75,10 +75,12 @@ created_at
 ```
 
 ## Attachment Storage Policy
-- Local development stores image files on the local filesystem.
-- Production can switch to S3 or an S3-compatible object storage implementation through `ChatAttachmentStorage`.
+- Development and on-premises production both store image files on the local filesystem.
+- Production files live in a persistent host SSD path, not in an application container's writable layer.
+- Blue and green API containers must mount the same host path.
 - The database stores only metadata such as `storage_provider`, `storage_key`, file size, image size, and sha256.
 - The frontend should use `contentUrl` and does not need to know the underlying storage provider.
+- Back up the production file path independently from the database and verify restoration.
 
 ## Send Flow
 Images are not uploaded separately before message submission.
@@ -163,5 +165,5 @@ Backend:
 - Only allow users to access their own threads, messages, and attachments.
 
 ## Next Integration Work
-- Add `S3ChatAttachmentStorage` when production object storage is chosen.
+- Verify that both API containers use the same SSD storage path in the on-premises deployment.
 - Replace the mock chart search job with the real analysis-server integration.
