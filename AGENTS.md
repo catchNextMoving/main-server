@@ -91,6 +91,7 @@ Service identity: "Historical Crypto Chart Similarity Search"
 
 ## 7) Documentation Rules
 - Never modify `README.md` unless the user explicitly requests a `README.md` change in the current conversation. Implementation, cleanup, documentation, or deployment requests do not implicitly authorize changes to `README.md`.
+- The repository-root `AGENT_ko.md` is the Korean reference translation of this file. Whenever `AGENTS.md` changes, update `AGENT_ko.md` in the same change so both documents remain synchronized.
 - Documents should focus on current state, settled policies, structure, and next work.
 - Do not record routine change history such as "added/moved/renamed X" unless it is necessary context.
 - `SESSION_HANDOFF` should stay concise and contain only the current state, reasons for deferral, and remaining work needed by the next person.
