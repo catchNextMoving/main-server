@@ -120,7 +120,7 @@ Redis는 논리 DB 번호만 나누지 않고 프로세스와 메모리 한도�
 | session-event Redis | 6379 | Spring Session, SSE Pub/Sub | 2GB |
 | search-idempotency Redis | 6380 | Python 단계 실행권과 완료 응답 | 4GB |
 
-두 Redis 모두 AOF와 `noeviction`을 사용한다. search-idempotency Redis에는 PostgreSQL 검색 작업 큐를 저장하지 않는다. Redis Pub/Sub은 SSE 이벤트 전달용이며 검색 실행 인계 수단이 아니다.
+두 Redis 모두 AOF와 `noeviction`을 사용한다. search-idempotency Redis에는 검색 실행 대기열을 저장하지 않는다. Redis Pub/Sub은 SSE 이벤트 전달용이며 검색 실행 인계 수단이 아니다.
 
 ## execution lease와 블루/그린
 

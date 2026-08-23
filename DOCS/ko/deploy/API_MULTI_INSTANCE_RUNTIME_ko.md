@@ -15,16 +15,22 @@ Redis는 서로 다른 장애·메모리 정책을 갖는 두 인스턴스로 �
 - search-idempotency Redis
   - 검색 서버 단계별 중복 실행 잠금과 진행 상태
   - timeout·재호출 시 재사용할 완료 응답 TTL cache
-  - OpenAI 경로의 중복 호출 방지
+  - OpenAI 경로의 동시 실행과 기술적 재호출 중복 억제
 
 세션 데이터는 `SESSION_REDIS_NAMESPACE` 아래에 저장한다. 검색 이벤트는
 `CHART_SEARCH_STREAM_REDIS_CHANNEL` 채널로 발행한다. Pub/Sub 이벤트는 영속 상태가 아니며
 PostgreSQL의 검색 요청 상태가 원본이다.
 
-검색 idempotency Redis에는 전체 검색 대기열이나 최종 사용자 상태를 저장하지 않는다. 검색
-대기열·체크포인트·최종 상태의 원본은 PostgreSQL이고, Redis에는 실행 중 상태와 최근 완료 응답만
-TTL과 함께 보관한다. idempotency 저장소에 접근할 수 없을 때 검색 서버는 중복 실행을 허용하지
-않고 retryable 503으로 실패하는 fail-closed 정책을 사용한다.
+검색 idempotency Redis에는 검색 실행 대기열이나 최종 사용자 상태를 저장하지 않는다. 검색 요청,
+단계별 체크포인트와 최종 상태의 원본은 PostgreSQL이고, 실제 실행 대기열은 현재 API 인스턴스의
+JVM `TaskExecutor`다. 다른 인스턴스가 DB에서 작업을 claim해 이어받는 worker 구조는 아직 없다.
+Redis에는 실행 중 상태와 최근 완료 응답만 TTL과 함께 보관한다. idempotency 저장소에 접근할 수
+없을 때 검색 서버는 중복 실행을 허용하지 않고 retryable 503으로 실패하는 fail-closed 정책을
+사용한다.
+
+이 정책은 같은 단계의 동시 호출과 timeout 뒤 기술적 재호출을 억제한다. OpenAI 호출 직후 Python
+프로세스가 종료되어 Redis 완료 기록을 남기지 못한 극단적인 구간의 exactly-once까지 보장하지는
+않는다.
 
 로컬 Redis 실행:
 

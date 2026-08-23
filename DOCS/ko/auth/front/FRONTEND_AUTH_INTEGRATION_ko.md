@@ -8,7 +8,7 @@
 ## 인증 방식 요약
 - 로그인 provider: Google OAuth2
 - 로그인 방식: 백엔드 OAuth2 redirect flow
-- 인증 상태 유지: 세션 쿠키
+- 인증 상태 유지: HttpOnly `WEASEL_SESSION` 쿠키, 서버 측 세션 데이터는 Redis 저장
 - 상태 변경 요청 보호: `XSRF-TOKEN` 쿠키와 `X-XSRF-TOKEN` 헤더
 - 프론트는 로그인 시작 시 백엔드 로그인 URL로 브라우저를 이동시킨다.
 - 로그인 후 프론트는 `/api/v1/auth/me`를 호출해 현재 로그인 사용자를 확인한다.

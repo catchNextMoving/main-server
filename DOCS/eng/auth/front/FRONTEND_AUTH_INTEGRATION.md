@@ -8,7 +8,7 @@ The backend currently uses **Spring Security session-cookie based OAuth2 login**
 ## Auth Summary
 - Login provider: Google OAuth2.
 - Login flow: backend OAuth2 redirect flow.
-- Auth state: session cookie.
+- Auth state: HttpOnly `WEASEL_SESSION` cookie with server-side session data stored in Redis.
 - State-changing request protection: `XSRF-TOKEN` cookie and `X-XSRF-TOKEN` header.
 - The frontend starts login by moving the browser to the backend login URL.
 - After login, the frontend calls `/api/v1/auth/me` to resolve the current user.
