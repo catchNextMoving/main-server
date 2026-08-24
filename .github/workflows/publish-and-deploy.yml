@@ -1,0 +1,199 @@
+name: Publish and deploy
+
+on:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: production-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ghcr.io
+  API_IMAGE: ghcr.io/catchnextmoving/weasel-api
+  BATCH_IMAGE: ghcr.io/catchnextmoving/weasel-batch
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: weasel_test
+          POSTGRES_USER: weasel
+          POSTGRES_PASSWORD: weasel
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U weasel -d weasel_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      TEST_DB_URL: jdbc:postgresql://localhost:5432/weasel_test
+      TEST_DB_USERNAME: weasel
+      TEST_DB_PASSWORD: weasel
+      DB_LOCAL_URL: jdbc:postgresql://localhost:5432/weasel_test
+      DB_LOCAL_USERNAME: weasel
+      DB_LOCAL_PASSWORD: weasel
+      TEST_REDIS_HOST: localhost
+      TEST_REDIS_PORT: 6379
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Run tests
+        run: bash ./gradlew test --no-daemon
+
+  publish:
+    name: Publish production images
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      api-digest: ${{ steps.publish-api.outputs.digest }}
+      batch-digest: ${{ steps.publish-batch.outputs.digest }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Build executable jars
+        run: bash ./gradlew :weasel-api:bootJar :weasel-batch:bootJar --no-daemon
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build and publish API image
+        id: publish-api
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64
+          push: true
+          build-args: JAR_FILE=weasel-api/build/libs/weasel-api.jar
+          tags: |
+            ${{ env.API_IMAGE }}:${{ github.sha }}
+            ${{ env.API_IMAGE }}:main
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.title=weasel-api
+
+      - name: Build and publish Batch image
+        id: publish-batch
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64
+          push: true
+          build-args: JAR_FILE=weasel-batch/build/libs/weasel-batch.jar
+          tags: |
+            ${{ env.BATCH_IMAGE }}:${{ github.sha }}
+            ${{ env.BATCH_IMAGE }}:main
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.title=weasel-batch
+
+  dispatch-config:
+    name: Check central deployment configuration
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - name: Check GitHub App credentials
+        id: check
+        env:
+          APP_ID: ${{ vars.CNT_DEPLOY_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.CNT_DEPLOY_APP_PRIVATE_KEY }}
+        run: |
+          if [[ -n "$APP_ID" && -n "$APP_PRIVATE_KEY" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "Central deployment dispatch is enabled."
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Central deployment dispatch is not configured; image publication will continue without dispatch."
+          fi
+
+  dispatch:
+    name: Dispatch central deployments
+    needs:
+      - publish
+      - dispatch-config
+    if: needs.dispatch-config.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out dispatch script
+        uses: actions/checkout@v6
+
+      - name: Create deployment GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.CNT_DEPLOY_APP_ID }}
+          private-key: ${{ secrets.CNT_DEPLOY_APP_PRIVATE_KEY }}
+          owner: catchNextMoving
+          repositories: deployment
+          permission-actions: write
+
+      - name: Dispatch API deployment
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          IMAGE: ${{ env.API_IMAGE }}@${{ needs.publish.outputs.api-digest }}
+          SOURCE_REPOSITORY: ${{ github.repository }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: bash .github/scripts/dispatch-deployment.sh weasel-api "$IMAGE" "$SOURCE_REPOSITORY" "$SOURCE_SHA"
+
+      - name: Dispatch Batch deployment
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          IMAGE: ${{ env.BATCH_IMAGE }}@${{ needs.publish.outputs.batch-digest }}
+          SOURCE_REPOSITORY: ${{ github.repository }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: bash .github/scripts/dispatch-deployment.sh weasel-batch "$IMAGE" "$SOURCE_REPOSITORY" "$SOURCE_SHA"

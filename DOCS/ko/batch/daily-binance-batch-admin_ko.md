@@ -59,11 +59,11 @@ POST는 `202 Accepted`와 저장된 요청을 반환한다. 요청 상태는 `QU
 종료하며, execution target과 연결된 run 상세에서 심볼별 원인을 확인한다. 개별 심볼 실패는 다른 심볼의
 처리를 중단시키지 않는다.
 
-운영에서는 API가 숫자 request id만 고정 systemd template unit에 전달한다. 시장·심볼·날짜 같은 사용자 입력은
-명령행이나 unit 이름에 넣지 않고 배치 프로세스가 DB 요청을 다시 읽는다. 실제 unit과 최소 sudo 권한 예시는
-`DOCS/ko/deploy/weasel-manual-batch@.service.example`,
-`DOCS/ko/deploy/weasel-manual-batch.sudoers.example`을 사용한다. systemd 연동이 비활성화된 로컬 환경에서는
-요청을 `QUEUED`로 저장하고 다음 명령으로 같은 one-shot Job을 직접 실행할 수 있다.
+운영 Docker 환경에서는 API 컨테이너가 호스트의 systemd나 sudo를 호출하지 않는다.
+`admin.batch.manual.systemd.enabled`는 비활성화하고 요청을 `QUEUED`로 저장한다. 중앙 배포의 Batch 실행기가
+숫자 request id만 `weasel-batch` one-shot 컨테이너에 전달하며, 시장·심볼·날짜 같은 사용자 입력은 명령행에
+넣지 않고 배치 프로세스가 DB 요청을 다시 읽는다. 중앙 실행기 연동 전에는 다음 명령으로 같은 Job을 직접
+실행할 수 있다.
 
 ```powershell
 .\gradlew.bat :weasel-batch:bootRun --args="--job=run-manual-daily-pipeline --manual-request-id=123"

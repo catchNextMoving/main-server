@@ -12,3 +12,7 @@ dependencies {
 	runtimeOnly 'org.postgresql:postgresql'
 	runtimeOnly 'org.flywaydb:flyway-database-postgresql'
 }
+
+tasks.named('bootJar') {
+	archiveFileName = 'weasel-batch.jar'
+}

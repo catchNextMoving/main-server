@@ -65,7 +65,9 @@ Service identity: "Historical Crypto Chart Similarity Search"
 ## 5) Commit Rules
 - Commit messages must use an English prefix and Korean content.
   Example: `feat: <Korean summary>`
-- When a commit needs additional detail, use multiple `-m` paragraphs with concise summaries of the main contents, not chronological work logs.
+- Use a subject-only commit when no additional explanation is necessary.
+- Only when reasons, impact, or other essential context must be recorded, use multiple `-m` arguments and write each body item as `- <Korean explanation>`.
+- Do not add a commit body merely to repeat file changes or implementation details already clear from the subject and diff.
 - When the work should be split into multiple commits, separate commits by cohesive units of change.
 
 ## 6) Branch and Pull Request Workflow
