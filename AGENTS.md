@@ -72,8 +72,9 @@ Service identity: "Historical Crypto Chart Similarity Search"
 - Never create, open, reopen, or update a pull request unless the user explicitly requests that pull request action in the current conversation. A request to implement, fix, finish, or clean up work does not authorize pull request creation.
 - Do not push a branch solely to prepare or enable a pull request unless the user explicitly requests a push or pull request.
 - When no pull request was requested, stop after local implementation and verification, and report the branch and working-tree state to the user.
-- Always perform each task on a newly created, dedicated branch. Do not make task changes directly on the base branch.
-- Before starting a task, check the current branch and working tree, preserve unrelated user changes, and create the task branch from the intended base branch.
+- Before changing files, check the current branch and working tree and preserve unrelated user changes.
+- Use a newly created, dedicated branch when the work is substantial, high-risk, expected to contain multiple cohesive changes, explicitly requested by the user, or meaningfully benefits from isolation and review. Small, low-risk changes may be made on the current branch when the working tree can be kept safe and focused, especially when the user prefers that workflow.
+- Respect an explicit user preference to keep working on the current branch unless doing so would mix, overwrite, or endanger existing changes. If that preference cannot be followed safely, explain the concrete conflict and ask how to proceed.
 - Use a conventional branch prefix that matches the nature of the work, followed by a concise lowercase kebab-case description.
   Examples:
   - `feature/account-search-concurrency-limit`
@@ -102,6 +103,7 @@ Service identity: "Historical Crypto Chart Similarity Search"
 - If requirements are unclear, ask first instead of assuming.
 - Check impact before changes; share verification results after changes.
 - If blocked or failed, provide the cause and 1-2 alternatives.
+- When writing a handoff prompt for another project or service, keep it concise and include only the essential cross-project contract, required context, and acceptance requirements. Do not prescribe decisions that the receiving project can make within its own boundaries.
 - Do not stop at emergency workarounds. Identify the root cause and the relevant contract/specification first, then fix the underlying behavior. If a temporary workaround is unavoidable, label it clearly and follow up with the proper fix.
 
 ## 9) Language Note
