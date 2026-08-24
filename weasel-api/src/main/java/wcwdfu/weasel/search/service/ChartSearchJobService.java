@@ -21,6 +21,7 @@ import wcwdfu.weasel.search.api.response.ChartSearchStreamEvent;
 import wcwdfu.weasel.search.config.ChartSearchExecutionIdentity;
 import wcwdfu.weasel.search.config.ChartSearchExecutionProperties;
 import wcwdfu.weasel.search.domain.ChartSearchEffectiveOptions;
+import wcwdfu.weasel.search.domain.ChartSearchErrorCode;
 import wcwdfu.weasel.search.domain.ChartSearchInputPattern;
 import wcwdfu.weasel.search.domain.ChartSearchRequest;
 import wcwdfu.weasel.search.domain.ChartSearchRequestStatus;
@@ -304,22 +305,57 @@ public class ChartSearchJobService {
             request.attachInputPattern(ChartSearchResultPayloadMapper.inputPattern(response));
             request.attachSearchContext(ChartSearchResultPayloadMapper.searchContext(response));
 
+            SearchEngineSearchResponse.Warning failureWarning = failureWarning(response);
             String responseStatus = response.status() == null ? "unknown" : response.status();
-            String errorCode = "SEARCH_ENGINE_" + responseStatus.toUpperCase(java.util.Locale.ROOT);
-            String errorMessage = "Search engine returned status: " + responseStatus;
+            ChartSearchErrorCode errorCode = publicErrorCode(responseStatus, failureWarning);
+            String errorMessage = failureWarning == null
+                ? "Search engine returned status: " + responseStatus
+                : failureMessage(failureWarning);
             ChatMessage assistantMessage = request.getAssistantMessage();
-            String message = "Search failed.";
-            request.markFailed(errorCode, errorMessage);
-            Map<String, Object> assistantContentJson = ChartSearchAssistantContent.failed(
-                request,
-                message,
-                errorCode,
-                errorMessage
-            );
-            assistantMessage.replaceContent(message, assistantContentJson);
-            updateThreadPreview(request.getThread(), message, assistantMessage.getCreatedAt());
+            request.markFailed(errorCode.name(), errorMessage);
+            Map<String, Object> assistantContentJson = ChartSearchAssistantContent.failed(request, errorCode);
+            assistantMessage.replaceContent("", assistantContentJson);
+            updateThreadPreview(request.getThread(), "", assistantMessage.getCreatedAt());
             publishAfterCommit(request, assistantMessage, assistantContentJson);
         });
+    }
+
+    private ChartSearchErrorCode publicErrorCode(
+        String responseStatus,
+        SearchEngineSearchResponse.Warning failureWarning
+    ) {
+        String sourceCode = failureWarning == null ? null : normalizeBlankToNull(failureWarning.code());
+        if ("metadata_extraction_failed".equals(sourceCode)) {
+            return ChartSearchErrorCode.IMAGE_ANALYSIS_FAILED;
+        }
+        if ("image_candle_extraction_failed".equals(sourceCode)
+            || "image_tail_patch_failed".equals(sourceCode)) {
+            return ChartSearchErrorCode.PATTERN_EXTRACTION_FAILED;
+        }
+        if ("invalid_request".equals(responseStatus) || "invalid_search_option".equals(sourceCode)) {
+            return ChartSearchErrorCode.INVALID_REQUEST;
+        }
+        return ChartSearchErrorCode.UNKNOWN_SEARCH_ERROR;
+    }
+
+    private SearchEngineSearchResponse.Warning failureWarning(SearchEngineSearchResponse response) {
+        if (response.warnings() == null) return null;
+        SearchEngineSearchResponse.Warning fallback = null;
+        for (int index = response.warnings().size() - 1; index >= 0; index--) {
+            SearchEngineSearchResponse.Warning warning = response.warnings().get(index);
+            if (warning == null) continue;
+            String code = normalizeBlankToNull(warning.code());
+            if (code != null && fallback == null) fallback = warning;
+            if (code != null && code.endsWith("_failed")) return warning;
+        }
+        return fallback;
+    }
+
+    private String failureMessage(SearchEngineSearchResponse.Warning warning) {
+        String message = normalizeBlankToNull(warning.message());
+        return message == null
+            ? "Search engine reported failure: " + warning.code()
+            : "Search engine reported %s: %s".formatted(warning.code(), message);
     }
 
     private JobImageReference imageReference(ChartSearchRequest request) {
@@ -431,23 +467,21 @@ public class ChartSearchJobService {
         return value == null || value.isBlank() ? null : value;
     }
 
-    public boolean failIfActive(Long searchRequestId, String errorCode, String errorMessage) {
+    public boolean failIfActive(
+        Long searchRequestId,
+        ChartSearchErrorCode errorCode,
+        String errorMessage
+    ) {
         FailedSearch failedSearch = requiresNewTransactionTemplate.execute(status -> {
             ChartSearchRequest request = searchRequestRepository.findByIdForUpdate(searchRequestId).orElse(null);
             if (request == null || !isActive(request.getStatus())) {
                 return null;
             }
             ChatMessage assistantMessage = request.getAssistantMessage();
-            String message = "Search failed.";
-            request.markFailed(errorCode, errorMessage);
-            Map<String, Object> assistantContentJson = ChartSearchAssistantContent.failed(
-                request,
-                message,
-                errorCode,
-                errorMessage
-            );
-            assistantMessage.replaceContent(message, assistantContentJson);
-            updateThreadPreview(request.getThread(), message, assistantMessage.getCreatedAt());
+            request.markFailed(errorCode.name(), errorMessage);
+            Map<String, Object> assistantContentJson = ChartSearchAssistantContent.failed(request, errorCode);
+            assistantMessage.replaceContent("", assistantContentJson);
+            updateThreadPreview(request.getThread(), "", assistantMessage.getCreatedAt());
             publishAfterCommit(request, assistantMessage, assistantContentJson);
             ChartSearchAnalysisImageReference analysisImage = ChartSearchAnalysisImageReference.fromJson(
                 request.getAnalysisImageJson(),

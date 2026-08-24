@@ -1,30 +1,31 @@
 package wcwdfu.weasel.search.infra;
 
-import java.util.Locale;
+import java.net.SocketTimeoutException;
+import java.net.http.HttpTimeoutException;
+import java.util.concurrent.TimeoutException;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
+import wcwdfu.weasel.search.domain.ChartSearchErrorCode;
 
 public class SearchEngineRequestException extends RuntimeException {
 
-    private final String errorCode;
-    private final String userMessage;
+    private final ChartSearchErrorCode errorCode;
     private final String machineCode;
     private final long retryAfterSeconds;
     private final boolean retryable;
 
     private SearchEngineRequestException(
-        String errorCode,
-        String userMessage,
+        ChartSearchErrorCode errorCode,
+        String diagnosticMessage,
         String machineCode,
         long retryAfterSeconds,
         boolean retryable,
         RuntimeException cause
     ) {
-        super(userMessage, cause);
+        super(diagnosticMessage, cause);
         this.errorCode = errorCode;
-        this.userMessage = userMessage;
         this.machineCode = machineCode;
         this.retryAfterSeconds = retryAfterSeconds;
         this.retryable = retryable;
@@ -35,12 +36,13 @@ public class SearchEngineRequestException extends RuntimeException {
         ObjectMapper objectMapper
     ) {
         HttpStatusCode statusCode = exception.getStatusCode();
-        String machineCode = machineCode(exception, objectMapper);
+        SearchEngineErrorResponse.Error error = error(exception, objectMapper);
+        String machineCode = error == null ? null : error.code();
         long retryAfterSeconds = retryAfterSeconds(exception);
         if (machineCode != null) {
             return new SearchEngineRequestException(
-                internalErrorCode(machineCode),
-                userMessage(machineCode),
+                publicErrorCode(machineCode),
+                diagnosticMessage(error),
                 machineCode,
                 retryAfterSeconds,
                 isRetryable(machineCode),
@@ -49,8 +51,8 @@ public class SearchEngineRequestException extends RuntimeException {
         }
         if (statusCode.value() == 400 || statusCode.value() == 422) {
             return new SearchEngineRequestException(
-                "SEARCH_ENGINE_INVALID_REQUEST",
-                "검색 요청 형식이 잘못되었습니다.",
+                ChartSearchErrorCode.INVALID_REQUEST,
+                "Search engine rejected the request.",
                 null,
                 retryAfterSeconds,
                 false,
@@ -59,8 +61,8 @@ public class SearchEngineRequestException extends RuntimeException {
         }
         if (statusCode.is5xxServerError()) {
             return new SearchEngineRequestException(
-                "SEARCH_ENGINE_UNAVAILABLE",
-                "검색엔진 서버 처리 중 오류가 발생했습니다.",
+                ChartSearchErrorCode.SEARCH_ENGINE_UNAVAILABLE,
+                "Search engine returned a server error.",
                 null,
                 retryAfterSeconds,
                 false,
@@ -68,8 +70,8 @@ public class SearchEngineRequestException extends RuntimeException {
             );
         }
         return new SearchEngineRequestException(
-            "SEARCH_ENGINE_REQUEST_FAILED",
-            "검색엔진 요청이 실패했습니다.",
+            ChartSearchErrorCode.UNKNOWN_SEARCH_ERROR,
+            "Search engine request failed.",
             null,
             retryAfterSeconds,
             false,
@@ -79,8 +81,8 @@ public class SearchEngineRequestException extends RuntimeException {
 
     public static SearchEngineRequestException unavailable(RuntimeException cause) {
         return new SearchEngineRequestException(
-            "SEARCH_ENGINE_UNAVAILABLE",
-            "검색엔진 서버에 연결할 수 없습니다.",
+            ChartSearchErrorCode.SEARCH_ENGINE_UNAVAILABLE,
+            "Search engine is unavailable.",
             null,
             -1,
             false,
@@ -88,7 +90,22 @@ public class SearchEngineRequestException extends RuntimeException {
         );
     }
 
-    private static String machineCode(
+    public static SearchEngineRequestException resourceAccess(RuntimeException cause) {
+        return hasTimeoutCause(cause) ? timeout(cause) : unavailable(cause);
+    }
+
+    public static SearchEngineRequestException timeout(RuntimeException cause) {
+        return new SearchEngineRequestException(
+            ChartSearchErrorCode.SEARCH_ENGINE_TIMEOUT,
+            "Search engine request timed out.",
+            null,
+            -1,
+            false,
+            cause
+        );
+    }
+
+    private static SearchEngineErrorResponse.Error error(
         RestClientResponseException exception,
         ObjectMapper objectMapper
     ) {
@@ -97,11 +114,11 @@ public class SearchEngineRequestException extends RuntimeException {
                 exception.getResponseBodyAsString(),
                 SearchEngineErrorResponse.class
             );
-            String code = response == null || response.error() == null
-                ? null
-                : response.error().code();
-            if (code == null || !code.matches("[A-Z0-9_]{1,60}")) return null;
-            return code;
+            SearchEngineErrorResponse.Error error = response == null ? null : response.error();
+            if (error == null || error.code() == null || !error.code().matches("[A-Z0-9_]{1,60}")) {
+                return null;
+            }
+            return error;
         } catch (JacksonException exceptionIgnored) {
             return null;
         }
@@ -118,22 +135,30 @@ public class SearchEngineRequestException extends RuntimeException {
         }
     }
 
-    private static String internalErrorCode(String machineCode) {
-        return "SEARCH_ENGINE_" + machineCode.toUpperCase(Locale.ROOT);
+    private static ChartSearchErrorCode publicErrorCode(String machineCode) {
+        return switch (machineCode) {
+            case "REQUEST_IN_PROGRESS" -> ChartSearchErrorCode.SEARCH_ENGINE_TIMEOUT;
+            case "IDEMPOTENCY_STORE_UNAVAILABLE" -> ChartSearchErrorCode.SEARCH_ENGINE_UNAVAILABLE;
+            default -> ChartSearchErrorCode.UNKNOWN_SEARCH_ERROR;
+        };
     }
 
-    private static String userMessage(String machineCode) {
-        return switch (machineCode) {
-            case "REQUEST_IN_PROGRESS" -> "동일한 검색 단계가 아직 처리 중입니다.";
-            case "IDEMPOTENCY_STORE_UNAVAILABLE" -> "검색 중복 방지 저장소를 사용할 수 없습니다.";
-            case "FEATURE_VERSION_MISMATCH",
-                 "CONTEXT_SCHEMA_VERSION_MISMATCH",
-                 "SEARCH_OPTIONS_MISMATCH" -> "검색엔진 연동 버전 또는 옵션이 일치하지 않습니다.";
-            case "IDEMPOTENCY_KEY_REQUIRED",
-                 "INVALID_IDEMPOTENCY_KEY",
-                 "IDEMPOTENCY_KEY_REUSED" -> "검색 중복 방지 요청 정보가 올바르지 않습니다.";
-            default -> "검색엔진 요청이 실패했습니다.";
-        };
+    private static String diagnosticMessage(SearchEngineErrorResponse.Error error) {
+        if (error.message() == null || error.message().isBlank()) {
+            return "Search engine returned error code: " + error.code();
+        }
+        return "Search engine returned %s: %s".formatted(error.code(), error.message());
+    }
+
+    private static boolean hasTimeoutCause(Throwable throwable) {
+        for (Throwable current = throwable; current != null; current = current.getCause()) {
+            if (current instanceof SocketTimeoutException
+                || current instanceof HttpTimeoutException
+                || current instanceof TimeoutException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isRetryable(String machineCode) {
@@ -142,11 +167,11 @@ public class SearchEngineRequestException extends RuntimeException {
     }
 
     public String errorCode() {
-        return errorCode;
+        return errorCode.name();
     }
 
-    public String userMessage() {
-        return userMessage;
+    public ChartSearchErrorCode publicErrorCode() {
+        return errorCode;
     }
 
     public String machineCode() {

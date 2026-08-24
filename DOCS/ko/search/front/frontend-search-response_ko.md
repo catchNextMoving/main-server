@@ -326,23 +326,35 @@ GET /api/v1/chart-search/requests/{requestId}
   "requestId": 100,
   "status": "FAILED",
   "stage": "FAILED",
-  "message": "Search failed.",
+  "message": null,
   "requestedResultLimit": 20,
   "requestedResultOffset": 0,
   "inputPattern": {},
   "resultSet": null,
-  "errorCode": "SEARCH_FAILED",
-  "errorMessage": "..."
+  "errorCode": "SEARCH_ENGINE_UNAVAILABLE"
 }
 ```
+
+`FAILED`의 공개 오류 코드는 아래 6개로 고정한다.
+
+```text
+SEARCH_ENGINE_UNAVAILABLE
+SEARCH_ENGINE_TIMEOUT
+IMAGE_ANALYSIS_FAILED
+PATTERN_EXTRACTION_FAILED
+INVALID_REQUEST
+UNKNOWN_SEARCH_ERROR
+```
+
+실패 응답은 사용자용 `message`나 `errorMessage`를 전달하지 않는다. 프론트는 `errorCode`를 현재 언어의 i18n 문구로 변환하고, 알 수 없거나 누락된 코드는 `UNKNOWN_SEARCH_ERROR`로 처리한다.
 
 ## 상태별 표시 규칙
 
 ```text
 RUNNING      inputPattern이 있으면 입력 패턴 카드 표시, resultSet은 로딩 상태
 SUCCEEDED    inputPattern과 resultSet 렌더링
-NEEDS_INPUT  inputPattern이 있으면 유지하고 errorMessage를 기준으로 사용자 보완 요청
-FAILED       inputPattern이 있으면 유지하고 실패 메시지 표시
+NEEDS_INPUT  inputPattern이 있으면 유지하고 누락 필드에 맞는 사용자 보완 요청 표시
+FAILED       inputPattern이 있으면 유지하고 errorCode를 현재 언어의 문구로 변환
 ```
 
 `resultSet.status == "not_found"`이면 실패가 아니라 0건 결과로 표시한다.

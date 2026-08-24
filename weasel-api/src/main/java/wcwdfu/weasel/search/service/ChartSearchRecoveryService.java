@@ -10,6 +10,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import wcwdfu.weasel.search.config.ChartSearchExecutionProperties;
+import wcwdfu.weasel.search.domain.ChartSearchErrorCode;
 import wcwdfu.weasel.search.domain.ChartSearchRequestStatus;
 import wcwdfu.weasel.search.infra.ChartSearchRequestRepository;
 
@@ -53,7 +54,7 @@ public class ChartSearchRecoveryService {
             try {
                 jobService.failIfActive(
                     searchRequestId,
-                    "SEARCH_EXECUTION_LEASE_EXPIRED",
+                    ChartSearchErrorCode.SEARCH_ENGINE_TIMEOUT,
                     "Search execution was interrupted or exceeded its allowed time."
                 );
             } catch (RuntimeException exception) {

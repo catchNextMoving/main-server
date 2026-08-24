@@ -9,6 +9,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.Pageable;
 import wcwdfu.weasel.search.config.ChartSearchExecutionProperties;
+import wcwdfu.weasel.search.domain.ChartSearchErrorCode;
 import wcwdfu.weasel.search.infra.ChartSearchRequestRepository;
 
 class ChartSearchRecoveryServiceTest {
@@ -33,7 +34,7 @@ class ChartSearchRecoveryServiceTest {
 
         verify(jobService).failIfActive(
             100L,
-            "SEARCH_EXECUTION_LEASE_EXPIRED",
+            ChartSearchErrorCode.SEARCH_ENGINE_TIMEOUT,
             "Search execution was interrupted or exceeded its allowed time."
         );
         verify(jobService).cleanupAnalysisImage(200L);

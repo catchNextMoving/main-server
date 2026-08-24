@@ -411,19 +411,18 @@ query/appliedOptions/warnings/missingFields
 top-N 후보별 row는 MVP에서 만들지 않는다.
 
 ## 에러와 확인 필요 상태
-검색엔진 서버가 아래 오류를 반환할 수 있다.
+메인 서버가 프론트에 제공하는 `FAILED` 공개 오류 코드는 아래 6개다.
 
 ```text
-CHART_REGION_NOT_DETECTED
-TIMEFRAME_REQUIRED
-TIME_UNIT_REQUIRED
-SYMBOL_REQUIRED
-METADATA_CONFLICT
+SEARCH_ENGINE_UNAVAILABLE
 SEARCH_ENGINE_TIMEOUT
-SEARCH_ENGINE_INTERNAL_ERROR
+IMAGE_ANALYSIS_FAILED
+PATTERN_EXTRACTION_FAILED
+INVALID_REQUEST
+UNKNOWN_SEARCH_ERROR
 ```
 
-현재 메인 서버는 일반 실패를 `FAILED`로 처리한다. 검색엔진 서버가 `needs_clarification`을 반환하면 `NEEDS_INPUT`으로 저장한다.
+현재 메인 서버는 일반 실패를 `FAILED`로 처리하고 검색엔진 서버의 내부 코드를 공개 코드로 변환한다. 사용자용 문장은 응답에 포함하지 않으며 프론트가 현재 언어로 번역한다. 검색엔진 서버가 `needs_clarification`을 반환하면 `NEEDS_INPUT`으로 저장한다.
 
 ## 현재 구현 상태
 구현됨:

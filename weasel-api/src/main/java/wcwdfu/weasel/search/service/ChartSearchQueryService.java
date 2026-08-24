@@ -10,7 +10,9 @@ import wcwdfu.weasel.chat.domain.ChatThreadStatus;
 import wcwdfu.weasel.chat.infra.ChatThreadRepository;
 import wcwdfu.weasel.chat.service.ChatApiException;
 import wcwdfu.weasel.search.api.response.ChartSearchStatusResponse;
+import wcwdfu.weasel.search.domain.ChartSearchErrorCode;
 import wcwdfu.weasel.search.domain.ChartSearchRequest;
+import wcwdfu.weasel.search.domain.ChartSearchRequestStatus;
 import wcwdfu.weasel.search.infra.ChartSearchRequestRepository;
 import wcwdfu.weasel.user.account.domain.UserAccount;
 import wcwdfu.weasel.user.account.service.UserAccountService;
@@ -86,10 +88,16 @@ public class ChartSearchQueryService {
             request.getStage().name(),
             request.getSearchMode().name(),
             request.getAssistantMessage() == null ? null : request.getAssistantMessage().getContentJson(),
-            request.getErrorCode(),
-            request.getErrorMessage(),
+            publicErrorCode(request),
+            ChartSearchAssistantContent.publicErrorMessage(request),
             request.getCreatedAt().getEpochSecond(),
             request.getCompletedAt() == null ? null : request.getCompletedAt().getEpochSecond()
         );
+    }
+
+    private String publicErrorCode(ChartSearchRequest request) {
+        return request.getStatus() == ChartSearchRequestStatus.FAILED
+            ? ChartSearchErrorCode.from(request.getErrorCode()).name()
+            : request.getErrorCode();
     }
 }

@@ -132,7 +132,7 @@ public class SearchEngineClient {
                 waitBeforeRetry(mapped.retryAfterSeconds());
             } catch (ResourceAccessException exception) {
                 if (attempt == MAX_PROGRESSIVE_ATTEMPTS) {
-                    throw SearchEngineRequestException.unavailable(exception);
+                    throw SearchEngineRequestException.resourceAccess(exception);
                 }
                 waitBeforeRetry(DEFAULT_RETRY_DELAY.toSeconds());
             }
@@ -148,7 +148,7 @@ public class SearchEngineClient {
             Thread.sleep(delay.toMillis());
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
-            throw SearchEngineRequestException.unavailable(
+            throw SearchEngineRequestException.timeout(
                 new IllegalStateException("Progressive search retry was interrupted.", exception)
             );
         }
