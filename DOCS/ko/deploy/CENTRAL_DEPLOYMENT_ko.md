@@ -39,3 +39,35 @@ ref: main
 
 - `weasel-api`: Blue/Green 배포 대상
 - `weasel-batch`: 단일 인스턴스 교체 대상이며 Blue와 Green에서 동시에 실행하지 않는다.
+
+## 운영 환경 주입
+
+운영 주소와 Secret은 이미지에 포함하지 않는다. 중앙 Compose가 서버의 비추적 환경파일 또는 Secret 저장소에서
+값을 읽어 컨테이너에 주입한다.
+
+- API와 Batch는 동일한 PostgreSQL에 `DB_PROD_URL`, `DB_PROD_USERNAME`, `DB_PROD_PASSWORD`로 연결한다.
+- API는 session-event Redis에 `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_DATABASE`로 연결한다.
+- 검색 idempotency Redis는 Python 검색엔진 소유이며 해당 서비스에 별도 접속정보를 주입한다.
+- Blue와 Green API는 동일한 PostgreSQL, session-event Redis와 첨부파일 영속 볼륨을 공유한다.
+
+## Batch 실행 계약
+
+운영 API 컨테이너는 호스트 systemd와 sudo를 호출하지 않는다. 자동 Batch와 어드민 수동 실행은 중앙 배포가
+`weasel-batch` 이미지를 one-shot 컨테이너로 기동한다. 수동 실행에는 숫자 request id만 전달하고, 같은 Job을
+동시에 두 컨테이너에서 실행하지 않는다. 중앙 실행기 연동 전에는 `admin.batch.manual.systemd.enabled`를
+비활성화한다.
+
+## Nginx 프록시 계약
+
+중앙 Nginx는 `/api/`, `/oauth2/`, `/login/` 요청을 현재 활성 API로 전달하고 다음 헤더를 보존한다.
+
+```nginx
+proxy_set_header Host $host;
+proxy_set_header X-Real-IP $remote_addr;
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+proxy_set_header X-Forwarded-Proto $scheme;
+proxy_set_header X-Forwarded-Host $host;
+```
+
+특히 `X-Forwarded-Proto`가 누락되면 Google OAuth callback이 `http`로 생성될 수 있다. API 운영 설정의
+`server.forward-headers-strategy=framework`와 함께 적용한다.
