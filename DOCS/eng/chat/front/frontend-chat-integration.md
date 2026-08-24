@@ -333,13 +333,14 @@ Failed:
 {
   "status": "FAILED",
   "stage": "FAILED",
-  "message": "Search failed.",
+  "message": null,
   "inputPattern": {},
   "resultSet": null,
-  "errorCode": "SEARCH_FAILED",
-  "errorMessage": "..."
+  "errorCode": "SEARCH_ENGINE_UNAVAILABLE"
 }
 ```
+
+For `FAILED`, translate the public `errorCode` in the frontend. Supported codes are `SEARCH_ENGINE_UNAVAILABLE`, `SEARCH_ENGINE_TIMEOUT`, `IMAGE_ANALYSIS_FAILED`, `PATTERN_EXTRACTION_FAILED`, `INVALID_REQUEST`, and `UNKNOWN_SEARCH_ERROR`. Treat missing or unknown codes as `UNKNOWN_SEARCH_ERROR`; do not render backend diagnostic text.
 
 ## Frontend Rules
 ```text
@@ -352,7 +353,7 @@ Treat the reconnect snapshot as the authoritative database state.
 Apply duplicate chart-search events idempotently.
 Render RUNNING as loading, but show the input pattern card first when contentJson.inputPattern exists.
 Render SUCCEEDED from contentJson.inputPattern and contentJson.resultSet.
-Render FAILED as an error message and keep inputPattern if present.
+Render FAILED from the localized errorCode and keep inputPattern if present.
 Ignore unknown stage values and render from status/inputPattern/resultSet.
 ```
 

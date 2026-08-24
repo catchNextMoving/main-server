@@ -10,6 +10,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -20,6 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ByteArrayResource;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.test.util.ReflectionTestUtils;
 import wcwdfu.weasel.chat.domain.ChatAttachment;
 import wcwdfu.weasel.chat.domain.ChatAttachmentType;
@@ -216,9 +218,9 @@ class SearchEngineClientTest {
 
             assertThatThrownBy(() -> client.search(request(), imageContent()))
                 .isInstanceOf(SearchEngineRequestException.class)
-                .hasMessage("검색 요청 형식이 잘못되었습니다.")
+                .hasMessage("Search engine rejected the request.")
                 .extracting("errorCode")
-                .isEqualTo("SEARCH_ENGINE_INVALID_REQUEST");
+                .isEqualTo(wcwdfu.weasel.search.domain.ChartSearchErrorCode.INVALID_REQUEST);
         }
     }
 
@@ -261,7 +263,7 @@ class SearchEngineClientTest {
                 .isInstanceOf(SearchEngineRequestException.class)
                 .extracting("errorCode", "machineCode", "retryAfterSeconds")
                 .containsExactly(
-                    "SEARCH_ENGINE_IDEMPOTENCY_STORE_UNAVAILABLE",
+                    wcwdfu.weasel.search.domain.ChartSearchErrorCode.SEARCH_ENGINE_UNAVAILABLE,
                     "IDEMPOTENCY_STORE_UNAVAILABLE",
                     0L
                 );
@@ -282,11 +284,41 @@ class SearchEngineClientTest {
                 .isInstanceOf(SearchEngineRequestException.class)
                 .extracting("errorCode", "machineCode")
                 .containsExactly(
-                    "SEARCH_ENGINE_INVALID_IDEMPOTENCY_KEY",
+                    wcwdfu.weasel.search.domain.ChartSearchErrorCode.UNKNOWN_SEARCH_ERROR,
                     "INVALID_IDEMPOTENCY_KEY"
                 );
             assertThat(attempts).hasValue(1);
         }
+    }
+
+    @Test
+    void progressiveRequestShouldMapExhaustedInProgressRetriesToTimeout() throws IOException {
+        AtomicInteger attempts = new AtomicInteger();
+        try (TestSearchEngineServer server = TestSearchEngineServer.start(exchange -> {
+            attempts.incrementAndGet();
+            exchange.getResponseHeaders().set("Retry-After", "0");
+            respond(exchange, 409, """
+                {"status":"error","error":{"code":"REQUEST_IN_PROGRESS","message":"running"}}
+                """);
+        })) {
+            assertThatThrownBy(() -> client(server).results(preparedResultsRequest()))
+                .isInstanceOf(SearchEngineRequestException.class)
+                .extracting("errorCode", "machineCode")
+                .containsExactly(
+                    wcwdfu.weasel.search.domain.ChartSearchErrorCode.SEARCH_ENGINE_TIMEOUT,
+                    "REQUEST_IN_PROGRESS"
+                );
+            assertThat(attempts).hasValue(3);
+        }
+    }
+
+    @Test
+    void resourceAccessTimeoutShouldUseTheTimeoutPublicCode() {
+        SearchEngineRequestException exception = SearchEngineRequestException.resourceAccess(
+            new ResourceAccessException("timed out", new SocketTimeoutException("read timed out"))
+        );
+
+        assertThat(exception.errorCode()).isEqualTo("SEARCH_ENGINE_TIMEOUT");
     }
 
     private SearchEngineClient client(TestSearchEngineServer server) {

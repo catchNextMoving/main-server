@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import wcwdfu.weasel.search.infra.SearchEngineRequestException;
+import wcwdfu.weasel.search.domain.ChartSearchErrorCode;
 
 @Service
 public class ChartSearchJobLauncher {
@@ -33,28 +34,32 @@ public class ChartSearchJobLauncher {
                     }
                     jobService.completeWithSearchEngine(searchRequestId);
                 } catch (SearchEngineRequestException exception) {
-                    failSafely(searchRequestId, exception.errorCode(), exception.userMessage());
+                    failSafely(searchRequestId, exception.publicErrorCode(), exception.getMessage());
                 } catch (Exception exception) {
-                    failSafely(searchRequestId, "SEARCH_FAILED", exception.getMessage());
+                    failSafely(searchRequestId, ChartSearchErrorCode.UNKNOWN_SEARCH_ERROR, exception.getMessage());
                 }
             });
         } catch (TaskRejectedException exception) {
             failSafely(
                 searchRequestId,
-                "SEARCH_QUEUE_REJECTED",
+                ChartSearchErrorCode.UNKNOWN_SEARCH_ERROR,
                 "Search capacity is temporarily full."
             );
         }
     }
 
-    private void failSafely(Long searchRequestId, String errorCode, String errorMessage) {
+    private void failSafely(
+        Long searchRequestId,
+        ChartSearchErrorCode errorCode,
+        String errorMessage
+    ) {
         try {
             jobService.failIfActive(searchRequestId, errorCode, errorMessage);
         } catch (Exception failureException) {
             log.error(
                 "Failed to persist chart search failure. searchRequestId={}, originalErrorCode={}",
                 searchRequestId,
-                errorCode,
+                errorCode.name(),
                 failureException
             );
         }

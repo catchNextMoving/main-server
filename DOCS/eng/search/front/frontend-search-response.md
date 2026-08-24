@@ -230,19 +230,32 @@ Failed:
   "requestId": 100,
   "status": "FAILED",
   "stage": "FAILED",
-  "message": "Search failed.",
+  "message": null,
   "inputPattern": {},
   "resultSet": null,
-  "errorCode": "SEARCH_FAILED",
-  "errorMessage": "..."
+  "errorCode": "SEARCH_ENGINE_UNAVAILABLE"
 }
 ```
+
+Public `FAILED` error codes are limited to:
+
+```text
+SEARCH_ENGINE_UNAVAILABLE
+SEARCH_ENGINE_TIMEOUT
+IMAGE_ANALYSIS_FAILED
+PATTERN_EXTRACTION_FAILED
+INVALID_REQUEST
+UNKNOWN_SEARCH_ERROR
+```
+
+Failed responses do not carry a user-facing `message` or `errorMessage`. The frontend translates `errorCode` with the current locale and falls back to `UNKNOWN_SEARCH_ERROR` for missing or unknown codes.
 
 ## Display Rules
 ```text
 RUNNING with inputPattern -> show the input pattern card and keep resultSet loading
 SUCCEEDED                 -> render inputPattern and resultSet
-NEEDS_INPUT/FAILED        -> keep inputPattern if present and show the message/error
+NEEDS_INPUT               -> keep inputPattern if present and show the missing-input guidance
+FAILED                    -> keep inputPattern if present and translate errorCode with the current locale
 resultSet.results[0..3] -> small chart cards
 resultSet.results[4..n] -> collapsed/text list
 chartPreviewLimit       -> default 4

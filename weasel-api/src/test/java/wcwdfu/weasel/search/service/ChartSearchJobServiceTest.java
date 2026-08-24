@@ -46,6 +46,7 @@ import wcwdfu.weasel.search.api.response.ChartSearchStreamEvent;
 import wcwdfu.weasel.search.config.ChartSearchExecutionIdentity;
 import wcwdfu.weasel.search.config.ChartSearchExecutionProperties;
 import wcwdfu.weasel.search.domain.ChartSearchEffectiveOptions;
+import wcwdfu.weasel.search.domain.ChartSearchErrorCode;
 import wcwdfu.weasel.search.infra.ChartSearchRequestRepository;
 import wcwdfu.weasel.search.infra.ChartSearchResultSetRepository;
 import wcwdfu.weasel.search.infra.SearchEngineClient;
@@ -99,7 +100,11 @@ class ChartSearchJobServiceTest {
         ChartSearchRequest request = pendingRequestWithAnalysisImage();
         when(searchRequestRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(request));
 
-        boolean failed = service.failIfActive(100L, "SEARCH_QUEUE_REJECTED", "queue full");
+        boolean failed = service.failIfActive(
+            100L,
+            ChartSearchErrorCode.UNKNOWN_SEARCH_ERROR,
+            "queue full"
+        );
 
         assertThat(failed).isTrue();
         assertThat(request.getStatus()).isEqualTo(ChartSearchRequestStatus.FAILED);
@@ -182,6 +187,111 @@ class ChartSearchJobServiceTest {
                     ChartSearchInputPattern.class,
                     pattern -> assertThat(pattern.extractionMethod()).isEqualTo("database_with_image_tail")
                 ));
+    }
+
+    @Test
+    void structuredSearchEngineFailurePreservesInternalCauseWithoutShowingItsMessageToTheUser() {
+        ChartSearchRequest request = runningRequestWithAnalysisImage();
+        StoredChatAttachmentContent analysisContent = new StoredChatAttachmentContent(
+            new ByteArrayResource(new byte[] {1, 2, 3}),
+            "image/jpeg",
+            3L
+        );
+
+        when(searchRequestRepository.findById(100L)).thenReturn(Optional.of(request));
+        when(searchRequestRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(request));
+        when(attachmentStorage.load("LOCAL", "analysis-images/test/analysis.jpg", "image/jpeg", 3L))
+            .thenReturn(analysisContent);
+        when(searchEngineClient.inputPattern(any(), eq("analysis.jpg"), same(analysisContent)))
+            .thenReturn(failedInputPatternResponse(List.of(
+                new SearchEngineSearchResponse.Warning("low_image_quality", "Image quality is low."),
+                new SearchEngineSearchResponse.Warning(
+                    "market_data_lookup_failed",
+                    "Required market candle data could not be loaded."
+                )
+            )));
+
+        service.completeWithSearchEngine(100L);
+
+        assertThat(request.getStatus()).isEqualTo(ChartSearchRequestStatus.FAILED);
+        assertThat(request.getErrorCode()).isEqualTo("UNKNOWN_SEARCH_ERROR");
+        assertThat(request.getErrorMessage()).isEqualTo(
+            "Search engine reported market_data_lookup_failed: Required market candle data could not be loaded."
+        );
+        assertThat(request.getAssistantMessage().getContentJson())
+            .containsEntry("errorCode", "UNKNOWN_SEARCH_ERROR")
+            .containsEntry("message", null)
+            .doesNotContainKey("errorMessage");
+        assertThat(request.getAssistantMessage().getContent()).isEmpty();
+        verify(searchEngineClient, never()).results(any());
+    }
+
+    @Test
+    void failedResponseWithoutStructuredFailureUsesTheExistingStatusFallback() {
+        ChartSearchRequest request = runningRequestWithAnalysisImage();
+        StoredChatAttachmentContent analysisContent = new StoredChatAttachmentContent(
+            new ByteArrayResource(new byte[] {1, 2, 3}),
+            "image/jpeg",
+            3L
+        );
+
+        when(searchRequestRepository.findById(100L)).thenReturn(Optional.of(request));
+        when(searchRequestRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(request));
+        when(attachmentStorage.load("LOCAL", "analysis-images/test/analysis.jpg", "image/jpeg", 3L))
+            .thenReturn(analysisContent);
+        when(searchEngineClient.inputPattern(any(), eq("analysis.jpg"), same(analysisContent)))
+            .thenReturn(failedInputPatternResponse(List.of()));
+
+        service.completeWithSearchEngine(100L);
+
+        assertThat(request.getErrorCode()).isEqualTo("UNKNOWN_SEARCH_ERROR");
+        assertThat(request.getErrorMessage()).isEqualTo("Search engine returned status: failed");
+        assertThat(request.getAssistantMessage().getContentJson())
+            .containsEntry("errorCode", "UNKNOWN_SEARCH_ERROR")
+            .containsEntry("message", null)
+            .doesNotContainKey("errorMessage");
+    }
+
+    @Test
+    void metadataExtractionFailureUsesTheImageAnalysisPublicCode() {
+        ChartSearchRequest request = executeInputPatternFailure(
+            "failed",
+            new SearchEngineSearchResponse.Warning(
+                "metadata_extraction_failed",
+                "Metadata provider failed."
+            )
+        );
+
+        assertThat(request.getErrorCode()).isEqualTo("IMAGE_ANALYSIS_FAILED");
+        assertThat(request.getAssistantMessage().getContentJson())
+            .containsEntry("errorCode", "IMAGE_ANALYSIS_FAILED")
+            .doesNotContainKey("errorMessage");
+    }
+
+    @Test
+    void candleExtractionFailureUsesThePatternExtractionPublicCode() {
+        ChartSearchRequest request = executeInputPatternFailure(
+            "failed",
+            new SearchEngineSearchResponse.Warning(
+                "image_candle_extraction_failed",
+                "No usable chart pattern was extracted."
+            )
+        );
+
+        assertThat(request.getErrorCode()).isEqualTo("PATTERN_EXTRACTION_FAILED");
+    }
+
+    @Test
+    void invalidSearchEngineResponseUsesTheInvalidRequestPublicCode() {
+        ChartSearchRequest request = executeInputPatternFailure(
+            "invalid_request",
+            new SearchEngineSearchResponse.Warning(
+                "invalid_search_option",
+                "Unsupported search option."
+            )
+        );
+
+        assertThat(request.getErrorCode()).isEqualTo("INVALID_REQUEST");
     }
 
     @Test
@@ -433,6 +543,53 @@ class ChartSearchJobServiceTest {
 
     private SearchEngineSearchResponse inputPatternResponse() {
         return inputPatternResponse("effective-options-hash");
+    }
+
+    private SearchEngineSearchResponse failedInputPatternResponse(
+        List<SearchEngineSearchResponse.Warning> warnings
+    ) {
+        return inputPatternFailureResponse("failed", warnings);
+    }
+
+    private ChartSearchRequest executeInputPatternFailure(
+        String status,
+        SearchEngineSearchResponse.Warning warning
+    ) {
+        ChartSearchRequest request = runningRequestWithAnalysisImage();
+        StoredChatAttachmentContent analysisContent = new StoredChatAttachmentContent(
+            new ByteArrayResource(new byte[] {1, 2, 3}),
+            "image/jpeg",
+            3L
+        );
+        when(searchRequestRepository.findById(100L)).thenReturn(Optional.of(request));
+        when(searchRequestRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(request));
+        when(attachmentStorage.load("LOCAL", "analysis-images/test/analysis.jpg", "image/jpeg", 3L))
+            .thenReturn(analysisContent);
+        when(searchEngineClient.inputPattern(any(), eq("analysis.jpg"), same(analysisContent)))
+            .thenReturn(inputPatternFailureResponse(status, List.of(warning)));
+
+        service.completeWithSearchEngine(100L);
+        return request;
+    }
+
+    private SearchEngineSearchResponse inputPatternFailureResponse(
+        String status,
+        List<SearchEngineSearchResponse.Warning> warnings
+    ) {
+        return new SearchEngineSearchResponse(
+            status,
+            "100",
+            "fixed_window",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            warnings,
+            List.of(),
+            List.of()
+        );
     }
 
     private SearchEngineSearchResponse inputPatternResponse(String contextHash) {

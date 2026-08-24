@@ -529,31 +529,30 @@ chartDataRef
 `chartPreviewLimit`는 기본 4다. 프론트는 `results[0..3]`을 차트 카드로 보여주고 나머지는 접힌 목록 또는 텍스트 목록으로 보여준다.
 
 ## Error Response
-검색엔진 서버가 검색을 완료할 수 없으면 4xx 또는 5xx와 함께 아래 JSON을 반환한다.
+검색엔진 서버가 progressive 요청을 완료할 수 없으면 4xx 또는 5xx와 함께 내부 machine code와 진단 메시지를 반환한다.
 
 ```json
 {
-  "errorCode": "CHART_REGION_NOT_DETECTED",
-  "errorMessage": "Chart region could not be detected.",
-  "details": {
-    "requestId": 100
+  "status": "error",
+  "error": {
+    "code": "IDEMPOTENCY_STORE_UNAVAILABLE",
+    "message": "The search idempotency store is unavailable."
   }
 }
 ```
 
-권장 errorCode:
+검색엔진 서버의 내부 code는 Spring에서 아래 6개 공개 도메인 코드 중 하나로 변환한다.
 
 ```text
-CHART_REGION_NOT_DETECTED
-TIMEFRAME_REQUIRED
-TIME_UNIT_REQUIRED
-SYMBOL_REQUIRED
-METADATA_CONFLICT
+SEARCH_ENGINE_UNAVAILABLE
 SEARCH_ENGINE_TIMEOUT
-SEARCH_ENGINE_INTERNAL_ERROR
+IMAGE_ANALYSIS_FAILED
+PATTERN_EXTRACTION_FAILED
+INVALID_REQUEST
+UNKNOWN_SEARCH_ERROR
 ```
 
-현재 메인서버는 실패 시 `chart_search_request.status = FAILED`로 저장하고 ASSISTANT 메시지를 FAILED로 업데이트한다. 검색엔진 서버가 `needs_clarification`을 반환하면 `chart_search_request.status = NEEDS_INPUT`과 ASSISTANT `contentJson.status = NEEDS_INPUT`으로 매핑한다.
+현재 메인서버는 실패 시 공개 코드를 `chart_search_request.error_code`와 ASSISTANT `contentJson.errorCode`에 저장한다. 원본 machine code와 진단 메시지는 내부 장애 분석에만 사용하며 사용자 응답에는 노출하지 않는다. 검색엔진 서버가 `needs_clarification`을 반환하면 `chart_search_request.status = NEEDS_INPUT`과 ASSISTANT `contentJson.status = NEEDS_INPUT`으로 매핑한다.
 
 ## 메타데이터 확인 규칙
 아래 경우는 검색엔진 서버가 정상 검색 대신 확인 필요 에러를 반환할 수 있다.
@@ -566,7 +565,7 @@ chart region not detected           -> CHART_REGION_NOT_DETECTED
 metadata conflict                   -> METADATA_CONFLICT
 ```
 
-검색엔진 서버가 구조화된 `needs_clarification` 응답을 반환하면 메인서버가 `NEEDS_INPUT`으로 저장한다. Progressive HTTP 오류는 `{"status":"error","error":{"code":"...","message":"..."}}`를 파싱하고 내부 오류 코드 `SEARCH_ENGINE_{MACHINE_CODE}`로 보존한다. `REQUEST_IN_PROGRESS`와 `IDEMPOTENCY_STORE_UNAVAILABLE`만 `Retry-After`를 따라 동일 key로 최초 호출 포함 최대 3회 시도한다. 통신 결과를 알 수 없는 연결 오류도 동일 key로 제한적으로 재호출한다. key 재사용, feature/context/options 불일치, 일반 검색 서버 5xx는 자동 재실행하지 않는다.
+검색엔진 서버가 구조화된 `needs_clarification` 응답을 반환하면 메인서버가 `NEEDS_INPUT`으로 저장한다. Progressive HTTP 오류는 `{"status":"error","error":{"code":"...","message":"..."}}`를 파싱하고, 내부 machine code를 공개 도메인 코드로 변환한다. `REQUEST_IN_PROGRESS`와 `IDEMPOTENCY_STORE_UNAVAILABLE`만 `Retry-After`를 따라 동일 key로 최초 호출 포함 최대 3회 시도한다. 통신 결과를 알 수 없는 연결 오류도 동일 key로 제한적으로 재호출한다. key 재사용, feature/context/options 불일치, 일반 검색 서버 5xx는 자동 재실행하지 않는다.
 
 ## 비기능 요구사항
 ```text

@@ -358,13 +358,14 @@ SSE 재연결 실패, 새로고침, 또는 특정 요청의 최종 상태 확인
 {
   "status": "FAILED",
   "stage": "FAILED",
-  "message": "Search failed.",
+  "message": null,
   "inputPattern": {},
   "resultSet": null,
-  "errorCode": "SEARCH_FAILED",
-  "errorMessage": "..."
+  "errorCode": "SEARCH_ENGINE_UNAVAILABLE"
 }
 ```
+
+`FAILED`는 프론트에서 공개 `errorCode`를 현재 언어로 번역한다. 지원 코드는 `SEARCH_ENGINE_UNAVAILABLE`, `SEARCH_ENGINE_TIMEOUT`, `IMAGE_ANALYSIS_FAILED`, `PATTERN_EXTRACTION_FAILED`, `INVALID_REQUEST`, `UNKNOWN_SEARCH_ERROR`다. 코드가 없거나 알 수 없으면 `UNKNOWN_SEARCH_ERROR`로 처리하고 백엔드 진단 문장은 렌더링하지 않는다.
 
 ## 프론트 규칙
 ```text
@@ -378,7 +379,7 @@ server-restarting 또는 네트워크 오류 시 EventSource 자동 재연결 �
 RUNNING은 로딩으로 렌더링하되 inputPattern이 있으면 입력 패턴 카드를 먼저 표시
 SUCCEEDED는 contentJson.inputPattern과 contentJson.resultSet 렌더링. 차트 이동은 result.chartTarget.listingId/timeframe/startTime/endTime 사용
 NEEDS_INPUT은 inputPattern이 있으면 유지하고 보완 요청 메시지 렌더링
-FAILED는 inputPattern이 있으면 유지하고 실패 메시지 렌더링
+FAILED는 inputPattern이 있으면 유지하고 errorCode를 현재 언어로 번역하여 렌더링
 알 수 없는 stage는 무시하고 status/inputPattern/resultSet 기준으로 렌더링
 ```
 

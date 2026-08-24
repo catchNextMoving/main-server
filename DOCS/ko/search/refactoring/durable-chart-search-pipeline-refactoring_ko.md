@@ -109,7 +109,7 @@ Idempotency-Key: chart-search:{requestId}:results
 }
 ```
 
-Spring은 대문자 machine code를 파싱하여 내부 오류 코드 `SEARCH_ENGINE_{MACHINE_CODE}`로 보존한다. 구조화되지 않은 기존 400/422는 `SEARCH_ENGINE_INVALID_REQUEST`, 구조화되지 않은 5xx 및 최종 통신 실패는 `SEARCH_ENGINE_UNAVAILABLE`로 처리한다.
+Spring은 대문자 machine code를 파싱하고 `SEARCH_ENGINE_UNAVAILABLE`, `SEARCH_ENGINE_TIMEOUT`, `IMAGE_ANALYSIS_FAILED`, `PATTERN_EXTRACTION_FAILED`, `INVALID_REQUEST`, `UNKNOWN_SEARCH_ERROR` 중 하나의 공개 도메인 코드로 변환한다. 원본 machine code와 진단 메시지는 내부 장애 분석용으로만 유지하고 사용자 응답에는 노출하지 않는다.
 
 ## Redis 역할 분리
 
