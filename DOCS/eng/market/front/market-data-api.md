@@ -42,6 +42,7 @@ The frontend uses this API to build asset class, exchange, instrument type, symb
 
 ```json
 {
+  "defaultListingId": "binance-perp-btcusdt",
   "assetClasses": [
     {
       "id": "crypto",
@@ -75,15 +76,17 @@ The frontend uses this API to build asset class, exchange, instrument type, symb
   ],
   "symbols": [
     {
-      "id": "binance-spot-btcusdt",
+      "id": "binance-perp-btcusdt",
       "assetClass": "crypto",
       "exchange": "BINANCE",
-      "instrumentType": "spot_pair",
-      "productForm": "cash",
-      "marketType": "SPOT",
-      "market": "spot",
+      "instrumentType": "perpetual_future",
+      "productForm": "derivative",
+      "marketType": "USD_M_FUTURES",
+      "market": "futures",
       "symbol": "BTCUSDT",
-      "displayName": "BTC/USDT",
+      "status": "TRADING",
+      "tradingSupported": true,
+      "displayName": "BTC/USDT Perp",
       "baseSymbol": "BTC",
       "quoteSymbol": "USDT",
       "dataProvider": "binance",
@@ -95,7 +98,13 @@ The frontend uses this API to build asset class, exchange, instrument type, symb
 ```
 
 ### Catalog Rules
+- `defaultListingId` is the persisted listing ID for the trading Binance USD-M BTCUSDT perpetual future.
+- When that listing is absent or not in `TRADING` status, `defaultListingId` is `null`.
+- A non-null `defaultListingId` always matches exactly one `symbols[].id` in the same response.
 - `assetClasses`, `exchanges`, `instrumentTypes`, and `symbols` are generated from all `market_symbol` catalog rows.
+- `symbols` includes both currently trading and no-longer-trading listings instead of hiding historical listings.
+- `symbols[].status` is one of `TRADING`, `BREAK`, `HALT`, `DELISTED`, or `UNKNOWN`.
+- `symbols[].tradingSupported` is `true` only when `status` is `TRADING`. Frontends should use this field for the current trading-supported indicator and retain non-trading listings for historical candle lookup.
 - `assetClass`, exact `instrumentType`, and `productForm` are independent classifications.
 - `market` is retained as a frontend compatibility field; new filtering should use `productForm` and exact `instrumentType`.
 - `supportedTimeframes` is generated from enabled `kline_interval` rows that are included in the backend-supported order.
