@@ -1,4 +1,4 @@
-name: Pull request test
+name: PR 자동 테스트
 
 on:
   pull_request:
@@ -9,37 +9,13 @@ on:
       - opened
       - synchronize
       - reopened
-      - edited
 
 permissions:
   contents: read
 
 jobs:
-  validate-release:
-    name: Validate release metadata
-    if: github.base_ref == 'main'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out source and tags
-        uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-
-      - name: Validate release PR title and tag availability
-        shell: bash
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-        run: |
-          tag="$(bash .github/scripts/resolve-release-tag.sh "$PR_TITLE")"
-          if git show-ref --verify --quiet "refs/tags/$tag"; then
-            echo "Release tag already exists: $tag" >&2
-            exit 1
-          fi
-          bash .github/scripts/validate-release-tag-order.sh "$tag"
-          echo "Release tag is available: $tag"
-
   test:
-    name: Test
+    name: 전체 자동 테스트
     runs-on: ubuntu-latest
     permissions:
       contents: read

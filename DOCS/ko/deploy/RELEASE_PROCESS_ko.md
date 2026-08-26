@@ -35,8 +35,9 @@ annotated tag 자동 생성
 같은 테스트를 다시 실행하지 않는다. 사용자는 PR 테스트 성공과 review를 확인하고 운영 배포 의사가
 있을 때만 main 릴리스 PR을 머지한다.
 
-main 대상 PR에서는 전체 테스트와 함께 PR 제목의 릴리스 버전 형식 및 동일한 원격 태그의 존재 여부를
-검사한다. 두 검사가 모두 성공한 경우에만 수동으로 머지한다.
+`.github/workflows/release-metadata-validation.yml`은 main 대상 PR에서만 PR 제목의 릴리스 버전 형식과
+동일한 원격 태그의 존재 여부를 검사한다. 전체 테스트와 릴리스 정보 검증이 모두 성공한 경우에만
+수동으로 머지한다. PR 제목만 수정하면 릴리스 정보 검증만 다시 실행하며 전체 테스트는 반복하지 않는다.
 
 전체 테스트는 PR head commit에 대상 브랜치를 포함한 `ci/pull-request-test/<base branch>` 상태를
 기록한다. main PR이 머지된 뒤 배포 Workflow는 이 commit의 최신 `ci/pull-request-test/main` 상태가
