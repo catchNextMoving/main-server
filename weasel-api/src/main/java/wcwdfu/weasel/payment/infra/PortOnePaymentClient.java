@@ -9,6 +9,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import wcwdfu.weasel.payment.config.PortOnePaymentProperties;
+import wcwdfu.weasel.payment.domain.PaymentCustomer;
 
 @Component
 public class PortOnePaymentClient {
@@ -74,7 +75,7 @@ public class PortOnePaymentClient {
         String paymentId,
         String billingKey,
         String orderName,
-        String customerId,
+        PaymentCustomer customer,
         long amount,
         String currency
     ) {
@@ -82,7 +83,7 @@ public class PortOnePaymentClient {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("billingKey", billingKey);
         body.put("orderName", orderName);
-        body.put("customer", Map.of("id", customerId));
+        body.put("customer", customerPayload(customer));
         body.put("amount", Map.of("total", amount));
         body.put("currency", currency);
 
@@ -105,7 +106,7 @@ public class PortOnePaymentClient {
         String paymentId,
         String billingKey,
         String orderName,
-        String customerId,
+        PaymentCustomer customer,
         long amount,
         String currency,
         Instant timeToPay
@@ -114,7 +115,7 @@ public class PortOnePaymentClient {
         Map<String, Object> payment = new LinkedHashMap<>();
         payment.put("billingKey", billingKey);
         payment.put("orderName", orderName);
-        payment.put("customer", Map.of("id", customerId));
+        payment.put("customer", customerPayload(customer));
         payment.put("amount", Map.of("total", amount));
         payment.put("currency", currency);
 
@@ -149,6 +150,15 @@ public class PortOnePaymentClient {
             .header(HttpHeaders.AUTHORIZATION, "PortOne " + properties.apiSecret())
             .retrieve()
             .toBodilessEntity();
+    }
+
+    private Map<String, Object> customerPayload(PaymentCustomer customer) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("id", customer.id());
+        payload.put("name", Map.of("full", customer.fullName()));
+        payload.put("phoneNumber", customer.phoneNumber());
+        payload.put("email", customer.email());
+        return payload;
     }
 
     private PortOnePayment toPayment(String paymentId, PortOnePaymentResponse payment) {

@@ -19,6 +19,8 @@ import wcwdfu.weasel.user.credit.domain.UserCreditWallet;
 @Table(name = "user_account")
 public class UserAccount {
 
+    private static final long NICKNAME_CHANGE_INTERVAL_SECONDS = 7L * 24L * 60L * 60L;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -32,11 +34,17 @@ public class UserAccount {
     @Column(name = "email_verified", nullable = false)
     private boolean emailVerified;
 
-    @Column(nullable = false, length = 60)
+    @Column(nullable = false, length = 15)
     private String nickname;
 
     @Column(nullable = false, length = 120)
     private String name;
+
+    @Column(name = "contact_phone_e164", length = 16)
+    private String contactPhoneE164;
+
+    @Column(name = "nickname_changed_at")
+    private Instant nicknameChangedAt;
 
     @Column(name = "picture_url", length = 500)
     private String pictureUrl;
@@ -76,7 +84,7 @@ public class UserAccount {
         this.googleSub = googleSub;
         this.email = email;
         this.emailVerified = emailVerified;
-        this.nickname = nickname;
+        this.nickname = NicknamePolicy.normalizeAndValidate(nickname);
         this.name = name;
         this.pictureUrl = pictureUrl;
         this.status = UserStatus.ACTIVE;
@@ -106,6 +114,20 @@ public class UserAccount {
 
     public String getName() {
         return name;
+    }
+
+    public String getContactPhoneE164() {
+        return contactPhoneE164;
+    }
+
+    public Instant getNicknameChangedAt() {
+        return nicknameChangedAt;
+    }
+
+    public Instant getNicknameChangeAvailableAt() {
+        return nicknameChangedAt == null
+            ? null
+            : nicknameChangedAt.plusSeconds(NICKNAME_CHANGE_INTERVAL_SECONDS);
     }
 
     public String getPictureUrl() {
@@ -141,20 +163,33 @@ public class UserAccount {
         creditWallet.attachUser(this);
     }
 
-    public void updateProfile(
+    public void updateGoogleProfile(
         String email,
         boolean emailVerified,
-        String nickname,
         String name,
         String pictureUrl,
         Instant lastLoginAt
     ) {
         this.email = email;
         this.emailVerified = emailVerified;
-        this.nickname = nickname;
         this.name = name;
         this.pictureUrl = pictureUrl;
         this.lastLoginAt = lastLoginAt;
+    }
+
+    public void changeNickname(String nickname, Instant changedAt) {
+        String normalizedNickname = NicknamePolicy.normalizeAndValidate(nickname);
+        if (this.nickname.equals(normalizedNickname)) return;
+        Instant availableAt = getNicknameChangeAvailableAt();
+        if (availableAt != null && changedAt.isBefore(availableAt)) {
+            throw new NicknameChangeCooldownException(availableAt);
+        }
+        this.nickname = normalizedNickname;
+        this.nicknameChangedAt = changedAt;
+    }
+
+    public void updateContactPhone(InternationalPhoneNumber contactPhone) {
+        this.contactPhoneE164 = contactPhone == null ? null : contactPhone.value();
     }
 
     @PrePersist

@@ -27,7 +27,6 @@ public class CustomOidcUserService implements OAuth2UserService<OidcUserRequest,
             profile.googleSub(),
             profile.email(),
             profile.emailVerified(),
-            profile.nickname(),
             profile.name(),
             profile.pictureUrl()
         );

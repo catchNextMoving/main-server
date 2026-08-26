@@ -19,6 +19,7 @@ import wcwdfu.weasel.payment.infra.PaymentProductRepository;
 import wcwdfu.weasel.payment.infra.PaymentTransactionRepository;
 import wcwdfu.weasel.payment.infra.PortOnePayment;
 import wcwdfu.weasel.payment.infra.PortOnePaymentClient;
+import wcwdfu.weasel.payment.domain.PaymentCustomer;
 import wcwdfu.weasel.payment.infra.PortOneScheduledPayment;
 import wcwdfu.weasel.payment.infra.UserSubscriptionRepository;
 
@@ -61,7 +62,7 @@ public class SubscriptionPlanChangeService {
                 prepared.paymentId(),
                 prepared.billingKey(),
                 prepared.orderName(),
-                prepared.customerId(),
+                prepared.customer(),
                 prepared.chargeAmount(),
                 prepared.currency()
             );
@@ -128,7 +129,7 @@ public class SubscriptionPlanChangeService {
 
         return new PreparedPlanChange(
             user.getId(),
-            user.getGoogleSub(),
+            PaymentCustomer.from(user),
             subscription.getId(),
             billingKey.getBillingKey(),
             currentPlan.getCode(),
@@ -218,7 +219,7 @@ public class SubscriptionPlanChangeService {
             nextPayment.paymentId(),
             nextPayment.billingKey(),
             nextPayment.orderName(),
-            nextPayment.customerId(),
+            nextPayment.customer(),
             nextPayment.amount(),
             nextPayment.currency(),
             nextPayment.timeToPay()
@@ -260,7 +261,7 @@ public class SubscriptionPlanChangeService {
             paymentId,
             subscription.getBillingKey().getBillingKey(),
             orderName,
-            subscription.getUserAccount().getGoogleSub(),
+            PaymentCustomer.from(subscription.getUserAccount()),
             transaction.getAmount(),
             transaction.getCurrency(),
             subscription.getCurrentPeriodEnd()
@@ -293,7 +294,7 @@ public class SubscriptionPlanChangeService {
 
     private record PreparedPlanChange(
         Long userId,
-        String customerId,
+        PaymentCustomer customer,
         Long subscriptionId,
         String billingKey,
         String currentPlanCode,
@@ -465,7 +466,7 @@ public class SubscriptionPlanChangeService {
         String paymentId,
         String billingKey,
         String orderName,
-        String customerId,
+        PaymentCustomer customer,
         long amount,
         String currency,
         Instant timeToPay

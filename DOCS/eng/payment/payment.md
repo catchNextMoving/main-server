@@ -143,11 +143,18 @@ Response:
   "currency": "KRW",
   "productCode": "token_500",
   "tokenAmount": 500,
-  "tokenExpiresInDays": 365
+  "tokenExpiresInDays": 365,
+  "customer": {
+    "customerId": "google-sub",
+    "fullName": "Customer Name",
+    "phoneNumber": "+821012345678",
+    "email": "user@example.com"
+  }
 }
 ```
 
-The frontend should use this response to call PortOne `requestPayment`.
+The frontend should pass this response's `customer` object when calling PortOne `requestPayment`.
+Prepare returns `409 PAYMENT_PHONE_REQUIRED` when the user has no payment contact number.
 
 ### Confirm One-Time Payment
 ```text
@@ -259,15 +266,25 @@ Response:
   "storeId": "...",
   "channelKey": "...",
   "billingKeyMethod": "CARD",
+  "issueId": "billing-key-...",
+  "issueName": "plus subscription",
   "planCode": "plus",
   "planName": "plus",
   "amount": 9900,
   "currency": "KRW",
-  "billingPeriodDays": 30
+  "billingPeriodDays": 30,
+  "customer": {
+    "customerId": "google-sub",
+    "fullName": "Customer Name",
+    "phoneNumber": "+821012345678",
+    "email": "user@example.com"
+  }
 }
 ```
 
-The frontend should use this response to call PortOne `requestIssueBillingKey`.
+The frontend should pass `issueId`, `issueName`, and `customer` when calling PortOne
+`requestIssueBillingKey`. Server-side immediate and scheduled billing-key payments send the same
+name, email, and phone number.
 
 ### Start Subscription
 ```text
@@ -366,7 +383,7 @@ Response:
 ## Frontend Integration Contract
 ### One-Time Token Payment Flow
 1. Call `POST /api/v1/payments/one-time/prepare` after the user checks all three agreement boxes.
-2. Pass `storeId`, `channelKey`, `paymentId`, `orderName`, `amount`, and `currency` to PortOne `requestPayment`.
+2. Pass `storeId`, `channelKey`, `paymentId`, `orderName`, `amount`, `currency`, and `customer` to PortOne `requestPayment`.
 3. After PortOne client-side success, call `POST /api/v1/payments/one-time/confirm` with the same `paymentId`.
 4. Treat the token grant as complete only after backend confirm returns success.
 5. If the user requests refund, call `POST /api/v1/payments/one-time/refund`.
@@ -374,7 +391,7 @@ Response:
 ### Subscription Flow
 1. Call `GET /api/v1/subscriptions/me` on page load to decide current plan/access state.
 2. Call `POST /api/v1/subscriptions/prepare` with `planCode` of `plus` or `plus_x2`.
-3. Pass `storeId`, `channelKey`, and `billingKeyMethod` to PortOne `requestIssueBillingKey`.
+3. Pass `storeId`, `channelKey`, `billingKeyMethod`, `issueId`, `issueName`, and `customer` to PortOne `requestIssueBillingKey`.
 4. After PortOne returns a billing key, call `POST /api/v1/subscriptions/start`.
 5. Treat subscription access as active only when `subscriptionActivated=true`.
 6. Call `POST /api/v1/subscriptions/cancel` to stop the next recurring payment. Access remains until `currentPeriodEnd`.
@@ -395,6 +412,7 @@ Payment-domain APIs return this normalized error shape:
 Error codes:
 
 - `INVALID_PAYMENT_REQUEST`: missing or invalid request data, unknown payment/product/plan, or ownership mismatch. HTTP 400.
+- `PAYMENT_PHONE_REQUIRED`: payment customer phone number is missing. `details.parameter` is `phoneNumber`. HTTP 409.
 - `PAYMENT_STATE_CONFLICT`: valid request shape but invalid payment state, such as duplicate refund, used token lot refund, expired refund window, active subscription already exists, or active subscription not found. HTTP 409.
 - `PORTONE_API_ERROR`: backend failed while calling PortOne. HTTP 502. Frontend should show retry guidance and avoid assuming payment/refund success.
 - `PAYMENT_REQUEST_REJECTED`: webhook or payment request rejected by explicit status handling, such as invalid webhook signature. HTTP status follows the rejection.

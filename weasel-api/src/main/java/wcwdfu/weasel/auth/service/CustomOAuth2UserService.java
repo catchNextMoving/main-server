@@ -27,7 +27,6 @@ public class CustomOAuth2UserService implements OAuth2UserService<OAuth2UserRequ
             profile.googleSub(),
             profile.email(),
             profile.emailVerified(),
-            profile.nickname(),
             profile.name(),
             profile.pictureUrl()
         );

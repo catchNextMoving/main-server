@@ -18,6 +18,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
+import wcwdfu.weasel.user.account.domain.InternationalPhoneNumber;
 import wcwdfu.weasel.user.account.domain.UserAccount;
 import wcwdfu.weasel.user.account.service.UserAccountService;
 import wcwdfu.weasel.user.credit.domain.UserCreditLedger;
@@ -32,6 +33,7 @@ import wcwdfu.weasel.payment.api.response.ConfirmOneTimePaymentResponse;
 import wcwdfu.weasel.payment.api.response.PrepareOneTimePaymentResponse;
 import wcwdfu.weasel.payment.config.PortOnePaymentProperties;
 import wcwdfu.weasel.payment.domain.PaymentAgreement;
+import wcwdfu.weasel.payment.domain.PaymentPhoneRequiredException;
 import wcwdfu.weasel.payment.domain.PaymentProduct;
 import wcwdfu.weasel.payment.domain.PaymentProductType;
 import wcwdfu.weasel.payment.domain.PaymentTransaction;
@@ -96,6 +98,9 @@ class OneTimePaymentServiceTest {
         assertThat(response.currency()).isEqualTo("KRW");
         assertThat(response.tokenAmount()).isEqualTo(500L);
         assertThat(response.tokenExpiresInDays()).isEqualTo(365);
+        assertThat(response.customer().fullName()).isEqualTo("User");
+        assertThat(response.customer().phoneNumber()).isEqualTo("+821012345678");
+        assertThat(response.customer().email()).isEqualTo("user@example.com");
 
         ArgumentCaptor<PaymentTransaction> transactionCaptor = ArgumentCaptor.forClass(PaymentTransaction.class);
         verify(paymentTransactionRepository).save(transactionCaptor.capture());
@@ -114,6 +119,22 @@ class OneTimePaymentServiceTest {
         ))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("agreements");
+        verify(paymentTransactionRepository, never()).save(any(PaymentTransaction.class));
+    }
+
+    @Test
+    void prepareRejectsUserWithoutPaymentContactPhone() {
+        OneTimePaymentService service = service();
+        UserAccount user = user(1L);
+        user.updateContactPhone(null);
+        when(userAccountService.getByGoogleSubOrThrow("google-sub")).thenReturn(user);
+
+        assertThatThrownBy(() -> service.prepare(
+            "google-sub",
+            new PrepareOneTimePaymentRequest("token_500", true, true, true)
+        ))
+            .isInstanceOf(PaymentPhoneRequiredException.class)
+            .hasMessageContaining("contact phone number");
         verify(paymentTransactionRepository, never()).save(any(PaymentTransaction.class));
     }
 
@@ -249,6 +270,7 @@ class OneTimePaymentServiceTest {
             Instant.now()
         );
         ReflectionTestUtils.setField(user, "id", id);
+        user.updateContactPhone(InternationalPhoneNumber.parse("+821012345678"));
         return user;
     }
 

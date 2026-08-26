@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
+import wcwdfu.weasel.payment.domain.PaymentPhoneRequiredException;
 
 @RestControllerAdvice(assignableTypes = {
     PaymentController.class,
@@ -18,6 +19,19 @@ import org.springframework.web.server.ResponseStatusException;
 public class PaymentApiExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(PaymentApiExceptionHandler.class);
+
+    @ExceptionHandler(PaymentPhoneRequiredException.class)
+    public ResponseEntity<PaymentErrorResponse> handlePaymentPhoneRequired(
+        PaymentPhoneRequiredException exception
+    ) {
+        return ResponseEntity
+            .status(HttpStatus.CONFLICT)
+            .body(PaymentErrorResponse.of(
+                "PAYMENT_PHONE_REQUIRED",
+                exception.getMessage(),
+                Map.of("parameter", "phoneNumber")
+            ));
+    }
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<PaymentErrorResponse> handleIllegalArgument(IllegalArgumentException exception) {

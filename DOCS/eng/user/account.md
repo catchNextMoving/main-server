@@ -12,7 +12,8 @@ weasel-core/src/main/java/wcwdfu/weasel/user/account
 ## Main Classes
 - `domain/UserAccount.java`
   - Core user account information.
-  - Stores Google identity, email, nickname, name, profile image, status, role, and last login time.
+  - Stores Google identity, email, service nickname, Google name, payment contact number, profile image, status, role, and last login time.
+  - A nickname can be changed after seven days have elapsed since the previous change.
 - `domain/UserStatus.java`
   - `ACTIVE`: normal account.
   - `DORMANT`: long-term inactive account.
@@ -32,6 +33,9 @@ weasel-core/src/main/java/wcwdfu/weasel/user/account
 Key constraints:
 - `google_sub` unique
 - `email` unique
+- `nickname`: 1 to 15 characters with spaces allowed and unique without regard to letter case. New accounts use at most the first 15 characters before `@`; a numeric suffix is added within the 15-character limit when needed.
+- `contact_phone_e164`: nullable unverified payment contact validated against its national numbering plan and normalized to E.164.
+- `nickname_changed_at`: time of the latest user-initiated nickname change. The initial default does not consume the change window.
 - `status` check: `ACTIVE`, `DORMANT`, `SUSPENDED`, `DELETED`
 - `role` check: `USER`, `ADMIN`
 
@@ -39,13 +43,20 @@ Key constraints:
 The `auth` package owns the OAuth login flow.
 
 Actual user creation and updates are delegated to `UserAccountService.upsertGoogleUser(...)`.
+Google login refreshes email, name, and profile image without overwriting the service nickname.
 
 ## Current API
 - `GET /api/v1/auth/me`
-  - Returns the current user's basic profile, token balance, and identity verification state.
+  - Returns the current user's profile, payment contact, next nickname-change time, token balance, and identity verification state.
+- `PATCH /api/v1/auth/me`
+  - Updates at least one of `nickname` and `phoneNumber`.
+  - Nicknames can be changed once every seven days. A duplicate nickname returns `409 NICKNAME_ALREADY_EXISTS` without consuming the change window. Contact-number updates do not require separate identity verification.
+
+`contact_phone_e164` is unverified customer contact data sent with KG Inicis payment requests. It is
+separate from the verified `identity_verification_detail_kr.phone_e164` value and must not be treated
+as proof of phone ownership.
 
 ## Remaining Work
 - Dormant account transition policy.
 - Withdrawal/deletion policy.
 - Suspended-account login and usage restrictions.
-- Decide whether `/me` should expose account `role` and `status`.
