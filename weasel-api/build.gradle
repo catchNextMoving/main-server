@@ -23,38 +23,13 @@ dependencies {
 	testImplementation 'org.springframework.boot:spring-boot-webmvc-test'
 }
 
-def localEnvironment = [:]
-def localEnvironmentFile = rootProject.file('.env')
-if (localEnvironmentFile.isFile()) {
-	localEnvironmentFile.eachLine('UTF-8') { line ->
-		def normalized = line.trim()
-		if (normalized && !normalized.startsWith('#')) {
-			def separator = normalized.indexOf('=')
-			if (separator > 0) {
-				def key = normalized.substring(0, separator).trim()
-				def value = normalized.substring(separator + 1).trim()
-				if (value.size() >= 2 && (
-					(value.startsWith('"') && value.endsWith('"'))
-						|| (value.startsWith("'") && value.endsWith("'"))
-				)) {
-					value = value.substring(1, value.size() - 1)
-				}
-				localEnvironment[key] = value
-			}
-		}
-	}
-}
-
-tasks.named('test') {
+tasks.withType(Test).configureEach {
 	[
 		TEST_DB_URL: 'DB_LOCAL_URL',
 		TEST_DB_USERNAME: 'DB_LOCAL_USERNAME',
 		TEST_DB_PASSWORD: 'DB_LOCAL_PASSWORD'
 	].each { testName, localName ->
-		def value = System.getenv(testName)
-			?: System.getenv(localName)
-			?: localEnvironment[localName]
-			?: localEnvironment[testName]
+		def value = rootProject.testEnvironmentValue(testName, localName)
 		if (value) {
 			environment testName, value
 		}

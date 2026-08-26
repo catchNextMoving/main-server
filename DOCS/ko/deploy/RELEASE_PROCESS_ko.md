@@ -26,21 +26,22 @@ annotated tag 자동 생성
 
 ## PR 자동 테스트
 
-`.github/workflows/pull-request-test.yml`은 다음 PR에서 전체 Gradle 테스트를 실행한다.
+`.github/workflows/pull-request-test.yml`은 현재 `develop` 대상 PR과 `main` 대상 릴리스 PR에서 모두
+소형·중형 테스트를 실행한다. 중형 테스트는 중앙 배포와 동일한
+`pgvector/pgvector:pg18`, `redis:8.2-alpine` 이미지와 Java 21을 사용한다. 대형 live smoke/E2E는 준비된
+환경에서 수동·정기 또는 배포 후 실행한다. 상세 분류와 로컬 실행 계약은
+`DOCS/ko/architecture/testing_ko.md`를 따른다.
 
-- 기능·수정 브랜치에서 `develop`으로 보내는 PR
-- `develop`에서 `main`으로 보내는 릴리스 PR
-
-테스트 환경은 중앙 배포와 동일한 `pgvector/pgvector:pg18`, `redis:8.2-alpine` 이미지와 Java 21을
-사용한다. main PR 머지 후 배포 Workflow에서는 같은 테스트를 다시 실행하지 않는다. 사용자는 PR 테스트
-성공과 review를 확인하고 운영 배포 의사가 있을 때만 main 릴리스 PR을 머지한다.
+main PR 머지 후 배포 Workflow에서는 같은 테스트를 다시 실행하지 않는다. 사용자는 PR 테스트 성공과
+review를 확인하고 운영 배포 의사가 있을 때만 main 릴리스 PR을 머지한다.
 
 `.github/workflows/release-metadata-validation.yml`은 main 대상 PR에서만 PR 제목의 릴리스 버전 형식과
-동일한 원격 태그의 존재 여부를 검사한다. 전체 테스트와 릴리스 정보 검증이 모두 성공한 경우에만
+동일한 원격 태그의 존재 여부를 검사한다. main PR 소형·중형 테스트와 릴리스 정보 검증이 모두 성공한 경우에만
 수동으로 머지한다. PR 제목만 수정하면 릴리스 정보 검증만 다시 실행하며 전체 테스트는 반복하지 않는다.
 
-전체 테스트는 PR head commit에 대상 브랜치를 포함한 `ci/pull-request-test/<base branch>` 상태를
-기록한다. main PR이 머지된 뒤 배포 Workflow는 이 commit의 최신 `ci/pull-request-test/main` 상태가
+PR 테스트는 head commit에 대상 브랜치를 포함한 `ci/pull-request-test/<base branch>` 상태를
+기록한다. `ci/pull-request-test/main`은 소형·중형 테스트가 모두 성공한 경우에만 `success`가 된다.
+main PR이 머지된 뒤 배포 Workflow는 이 commit의 최신 `ci/pull-request-test/main` 상태가
 `success`인지 확인한다. 상태가 실패, 대기 또는 누락이면 annotated tag를 만들기 전에 중단한다. 따라서
 배포 Workflow에서 테스트를 반복하지 않으면서도 main 대상 테스트를 통과하지 않은 커밋의 자동배포를
 차단한다.

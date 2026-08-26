@@ -14,8 +14,8 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: 전체 자동 테스트
+  small-medium-test:
+    name: 소형·중형 자동 테스트
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -67,7 +67,7 @@ jobs:
             "/repos/${GITHUB_REPOSITORY}/statuses/${HEAD_SHA}" \
             -f state=pending \
             -f "context=$STATUS_CONTEXT" \
-            -f description="Pull request tests are running." \
+            -f description="Small and medium tests are running." \
             -f target_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
 
       - name: Set up Java
@@ -79,9 +79,9 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Run tests
+      - name: Run small and medium tests
         id: tests
-        run: bash ./gradlew test --no-daemon
+        run: bash ./gradlew smallTest mediumTest --no-daemon
 
       - name: Record PR test result
         if: always()
@@ -93,10 +93,10 @@ jobs:
         run: |
           if [[ "$TEST_OUTCOME" == "success" ]]; then
             state=success
-            description="Pull request tests passed."
+            description="Small and medium tests passed."
           else
             state=failure
-            description="Pull request tests did not pass."
+            description="Small or medium tests did not pass."
           fi
 
           gh api \

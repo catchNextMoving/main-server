@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.util.UUID;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -25,6 +26,7 @@ import wcwdfu.weasel.community.infra.CommunityPostRepository;
 import wcwdfu.weasel.user.account.domain.UserAccount;
 import wcwdfu.weasel.user.account.infra.UserAccountRepository;
 
+@Tag("medium")
 @SpringBootTest
 @Transactional
 class CommunityMyActivityRepositoryIntegrationTest {

@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
 import org.springframework.test.web.servlet.MockMvc;
@@ -39,6 +40,7 @@ import wcwdfu.weasel.admin.batch.service.AdminSymbolLifecycleEventType;
 import wcwdfu.weasel.admin.batch.service.AdminSymbolLifecycleQueryService;
 import wcwdfu.weasel.admin.batch.service.AdminSymbolRunStatusGroup;
 
+@Tag("medium")
 class AdminBatchControllerContractTest {
 
     private final AdminActorResolver actorResolver = mock(AdminActorResolver.class);
