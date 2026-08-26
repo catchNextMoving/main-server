@@ -31,9 +31,9 @@ annotated tag 자동 생성
 - 기능·수정 브랜치에서 `develop`으로 보내는 PR
 - `develop`에서 `main`으로 보내는 릴리스 PR
 
-테스트 환경은 PostgreSQL 16, Redis 7.4, Java 21을 사용한다. main PR 머지 후 배포 Workflow에서는
-같은 테스트를 다시 실행하지 않는다. 사용자는 PR 테스트 성공과 review를 확인하고 운영 배포 의사가
-있을 때만 main 릴리스 PR을 머지한다.
+테스트 환경은 중앙 배포와 동일한 `pgvector/pgvector:pg18`, `redis:8.2-alpine` 이미지와 Java 21을
+사용한다. main PR 머지 후 배포 Workflow에서는 같은 테스트를 다시 실행하지 않는다. 사용자는 PR 테스트
+성공과 review를 확인하고 운영 배포 의사가 있을 때만 main 릴리스 PR을 머지한다.
 
 `.github/workflows/release-metadata-validation.yml`은 main 대상 PR에서만 PR 제목의 릴리스 버전 형식과
 동일한 원격 태그의 존재 여부를 검사한다. 전체 테스트와 릴리스 정보 검증이 모두 성공한 경우에만
