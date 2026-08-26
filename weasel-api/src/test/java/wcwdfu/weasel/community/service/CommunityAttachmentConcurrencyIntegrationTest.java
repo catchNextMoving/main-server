@@ -55,7 +55,7 @@ class CommunityAttachmentConcurrencyIntegrationTest {
             "attachment-race-" + suffix,
             "attachment-race-" + suffix + "@example.com",
             true,
-            "attachment-race",
+            "ar-" + suffix.substring(0, 12),
             "Attachment Race",
             null,
             Instant.now()

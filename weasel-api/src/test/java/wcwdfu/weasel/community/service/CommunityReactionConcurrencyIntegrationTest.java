@@ -51,7 +51,7 @@ class CommunityReactionConcurrencyIntegrationTest {
             "community-test-" + suffix,
             "community-test-" + suffix + "@example.com",
             true,
-            "community-test",
+            "cr-" + suffix.substring(0, 12),
             "Community Test",
             null,
             Instant.now()

@@ -42,7 +42,7 @@ class CommunityPostSummaryProjectionIntegrationTest {
             "summary-" + suffix,
             "summary-" + suffix + "@example.com",
             true,
-            "summary-author",
+            "sa-" + suffix.substring(0, 12),
             "Summary Author",
             null,
             Instant.now()

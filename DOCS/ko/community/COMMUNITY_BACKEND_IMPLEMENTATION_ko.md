@@ -304,8 +304,8 @@ app.community.attachment-storage.cleanup-zone=Asia/Seoul
 인스턴스 중 하나에서만 실행한다. 삭제 재시도 작업은 DB의
 `community_attachment_deletion_task`에 `PENDING` 또는 `DEAD` 상태로 저장한다.
 
-스크랩은 후속 `V35__create_community_post_bookmark.sql`, 마이페이지 활동 조회 인덱스는
-`V36__index_community_my_activity.sql` 전진 마이그레이션으로 추가한다.
+스크랩 테이블과 마이페이지 활동 조회 인덱스는 사용자 프로필 스키마와 함께
+`V33__add_profile_and_community_activity.sql` 통합 마이그레이션으로 추가한다.
 
 ## 13. 테스트 범위
 
