@@ -10,6 +10,7 @@ import wcwdfu.weasel.user.account.service.UserAccountService;
 import wcwdfu.weasel.payment.api.request.PrepareSubscriptionRequest;
 import wcwdfu.weasel.payment.api.request.StartSubscriptionRequest;
 import wcwdfu.weasel.payment.api.response.PrepareSubscriptionResponse;
+import wcwdfu.weasel.payment.api.response.PaymentCustomerResponse;
 import wcwdfu.weasel.payment.api.response.StartSubscriptionResponse;
 import wcwdfu.weasel.payment.config.PortOnePaymentProperties;
 import wcwdfu.weasel.payment.domain.BillingKey;
@@ -23,6 +24,7 @@ import wcwdfu.weasel.payment.infra.PaymentProductRepository;
 import wcwdfu.weasel.payment.infra.PaymentTransactionRepository;
 import wcwdfu.weasel.payment.infra.PortOnePayment;
 import wcwdfu.weasel.payment.infra.PortOnePaymentClient;
+import wcwdfu.weasel.payment.domain.PaymentCustomer;
 import wcwdfu.weasel.payment.infra.PortOneScheduledPayment;
 import wcwdfu.weasel.payment.infra.UserSubscriptionRepository;
 
@@ -64,17 +66,21 @@ public class SubscriptionPaymentService {
     @Transactional(readOnly = true)
     public PrepareSubscriptionResponse prepare(String googleSub, PrepareSubscriptionRequest request) {
         portOnePaymentProperties.validateReady();
-        userAccountService.getByGoogleSubOrThrow(googleSub);
+        UserAccount user = userAccountService.getByGoogleSubOrThrow(googleSub);
+        PaymentCustomer customer = PaymentCustomer.from(user);
         PaymentProduct plan = PaymentProducts.subscriptionPlan(paymentProductRepository, request.planCode());
         return new PrepareSubscriptionResponse(
             portOnePaymentProperties.storeId(),
             portOnePaymentProperties.billingPaymentChannelKey(),
             BILLING_KEY_METHOD_CARD,
+            "billing-key-" + UUID.randomUUID(),
+            plan.getName() + " subscription",
             plan.getCode(),
             plan.getName(),
             plan.getPriceAmount(),
             plan.getCurrency(),
-            plan.getBillingPeriodDays()
+            plan.getBillingPeriodDays(),
+            PaymentCustomerResponse.from(customer)
         );
     }
 
@@ -87,7 +93,7 @@ public class SubscriptionPaymentService {
             prepared.paymentId(),
             prepared.billingKey().getBillingKey(),
             prepared.transaction().getOrderName(),
-            prepared.user().getGoogleSub(),
+            prepared.customer(),
             prepared.transaction().getAmount(),
             prepared.transaction().getCurrency()
         );
@@ -110,7 +116,7 @@ public class SubscriptionPaymentService {
             nextPaymentId,
             prepared.billingKey().getBillingKey(),
             prepared.transaction().getOrderName(),
-            prepared.user().getGoogleSub(),
+            prepared.customer(),
             prepared.transaction().getAmount(),
             prepared.transaction().getCurrency(),
             activated.currentPeriodEnd()
@@ -134,7 +140,7 @@ public class SubscriptionPaymentService {
             schedule.nextPaymentId(),
             schedule.billingKey().getBillingKey(),
             schedule.orderName(),
-            schedule.user().getGoogleSub(),
+            schedule.customer(),
             schedule.amount(),
             schedule.currency(),
             schedule.timeToPay()
@@ -149,6 +155,7 @@ public class SubscriptionPaymentService {
 
     private PreparedSubscription prepareFirstPayment(String googleSub, StartSubscriptionRequest request) {
         UserAccount user = userAccountService.getByGoogleSubOrThrow(googleSub);
+        PaymentCustomer customer = PaymentCustomer.from(user);
         if (subscriptionRepository.existsByUserAccountIdAndStatus(user.getId(), SubscriptionStatus.ACTIVE)) {
             throw new IllegalStateException("Active subscription already exists.");
         }
@@ -179,7 +186,14 @@ public class SubscriptionPaymentService {
             plan.getName() + " subscription"
         ));
         UserSubscription subscription = subscriptionRepository.save(new UserSubscription(user, plan, billingKey));
-        return new PreparedSubscription(user, billingKey, transaction, subscription.getId(), transaction.getPaymentId());
+        return new PreparedSubscription(
+            user,
+            customer,
+            billingKey,
+            transaction,
+            subscription.getId(),
+            transaction.getPaymentId()
+        );
     }
 
     private ActivatedSubscription completeFirstPayment(
@@ -282,7 +296,7 @@ public class SubscriptionPaymentService {
         prepareScheduledPayment(subscription.getUserAccount(), paidTransaction.getProduct(), nextPaymentId);
         return new PreparedSchedule(
             subscription.getId(),
-            subscription.getUserAccount(),
+            PaymentCustomer.from(subscription.getUserAccount()),
             subscription.getBillingKey(),
             nextPaymentId,
             paidTransaction.getOrderName(),
@@ -294,6 +308,7 @@ public class SubscriptionPaymentService {
 
     private record PreparedSubscription(
         UserAccount user,
+        PaymentCustomer customer,
         BillingKey billingKey,
         PaymentTransaction transaction,
         Long subscriptionId,
@@ -332,7 +347,7 @@ public class SubscriptionPaymentService {
 
     private record PreparedSchedule(
         Long subscriptionId,
-        UserAccount user,
+        PaymentCustomer customer,
         BillingKey billingKey,
         String nextPaymentId,
         String orderName,

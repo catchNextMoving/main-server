@@ -19,9 +19,11 @@ import wcwdfu.weasel.community.domain.CommunityCategory;
 import wcwdfu.weasel.community.domain.CommunityComment;
 import wcwdfu.weasel.community.domain.CommunityPost;
 import wcwdfu.weasel.community.domain.CommunityPostAttachment;
+import wcwdfu.weasel.community.domain.CommunityPostBookmark;
 import wcwdfu.weasel.community.infra.CommunityCommentReactionRepository;
 import wcwdfu.weasel.community.infra.CommunityNoticeContentRepository;
 import wcwdfu.weasel.community.infra.CommunityPostAttachmentRepository;
+import wcwdfu.weasel.community.infra.CommunityPostBookmarkRepository;
 import wcwdfu.weasel.community.infra.CommunityPostAttachmentCountProjection;
 import wcwdfu.weasel.community.infra.CommunityPostReactionRepository;
 import wcwdfu.weasel.community.infra.CommunityPostSummaryProjection;
@@ -38,20 +40,24 @@ class CommunityResponseMapperTest {
         mock(CommunityPostReactionRepository.class);
     private final CommunityCommentReactionRepository commentReactionRepository =
         mock(CommunityCommentReactionRepository.class);
+    private final CommunityPostBookmarkRepository bookmarkRepository =
+        mock(CommunityPostBookmarkRepository.class);
     private CommunityResponseMapper mapper;
 
     @BeforeEach
     void setUp() {
         mapper = new CommunityResponseMapper(
-            noticeContentRepository,
-            attachmentRepository,
-            postReactionRepository,
-            commentReactionRepository
+            new CommunityPostResponseAssembler(
+                noticeContentRepository, attachmentRepository, postReactionRepository, bookmarkRepository
+            ),
+            new CommunityCommentResponseAssembler(commentReactionRepository)
         );
         when(noticeContentRepository.findAllByPostIdIn(any())).thenReturn(List.of());
         when(noticeContentRepository.findSummariesByPostIdIn(any())).thenReturn(List.of());
         when(postReactionRepository.findAllByPostIdInAndUserId(any(), any())).thenReturn(List.of());
         when(commentReactionRepository.findAllByCommentIdInAndUserId(any(), any())).thenReturn(List.of());
+        when(bookmarkRepository.findAllByPostIdInAndUserId(any(), any())).thenReturn(List.of());
+        when(attachmentRepository.countByPostIdIn(any())).thenReturn(List.of());
     }
 
     @Test
@@ -65,10 +71,13 @@ class CommunityResponseMapperTest {
         );
         attachment.attachTo(post, 0);
         when(attachmentRepository.findAllByPostIdInOrderBySortOrderAsc(any())).thenReturn(List.of(attachment));
+        when(bookmarkRepository.findAllByPostIdInAndUserId(List.of(10L), 1L))
+            .thenReturn(List.of(new CommunityPostBookmark(post, author)));
 
         CommunityPostResponse response = mapper.post(post, new CommunityActor(author));
 
         assertThat(response.isAuthor()).isTrue();
+        assertThat(response.isBookmarked()).isTrue();
         assertThat(response.imageAttachments()).singleElement().satisfies(image -> {
             assertThat(image.contentType()).isEqualTo("image/png");
             assertThat(image.size()).isEqualTo(4096L);
@@ -101,8 +110,15 @@ class CommunityResponseMapperTest {
         var anonymousResponse = mapper.comment(comment, null);
 
         assertThat(ownResponse.isAuthor()).isTrue();
+        assertThat(ownResponse.postCategory()).isEqualTo("free");
         assertThat(otherResponse.isAuthor()).isFalse();
         assertThat(anonymousResponse.isAuthor()).isFalse();
+
+        comment.delete();
+        post.delete();
+        var deletedResponse = mapper.comment(comment, new CommunityActor(author));
+        assertThat(deletedResponse.isDeleted()).isTrue();
+        assertThat(deletedResponse.isPostDeleted()).isTrue();
     }
 
     @Test
@@ -135,6 +151,33 @@ class CommunityResponseMapperTest {
         assertThat(response.contentText()).isEqualTo("preview");
         assertThat(response.imageAttachmentCount()).isEqualTo(2L);
         assertThat(fields).doesNotContain("contentDocument", "contentSchemaVersion", "imageAttachments");
+    }
+
+    @Test
+    void deletedSummaryKeepsStateWithoutExposingDeletedContent() {
+        CommunityPostSummaryProjection post = mock(CommunityPostSummaryProjection.class);
+        CommunityPostSummaryProjection.AuthorProjection author =
+            mock(CommunityPostSummaryProjection.AuthorProjection.class);
+        when(post.getId()).thenReturn(10L);
+        when(post.getCategory()).thenReturn(CommunityCategory.FREE);
+        when(post.getAuthor()).thenReturn(author);
+        when(post.getTitle()).thenReturn("deleted title");
+        when(post.getContentText()).thenReturn("deleted content");
+        when(post.getCreatedAt()).thenReturn(Instant.now());
+        when(post.getUpdatedAt()).thenReturn(Instant.now());
+        when(post.getDeletedAt()).thenReturn(Instant.now());
+        when(author.getId()).thenReturn(1L);
+        when(author.getNickname()).thenReturn("author");
+        when(author.getStatus()).thenReturn(UserStatus.ACTIVE);
+        when(author.getRole()).thenReturn(UserRole.USER);
+
+        CommunityPostSummaryResponse response = mapper.summaries(List.of(post), null).getFirst();
+
+        assertThat(response.isDeleted()).isTrue();
+        assertThat(response.title()).isNull();
+        assertThat(response.contentText()).isNull();
+        assertThat(response.noticeContents()).isEmpty();
+        assertThat(response.imageAttachmentCount()).isZero();
     }
 
     private UserAccount user(Long id) {

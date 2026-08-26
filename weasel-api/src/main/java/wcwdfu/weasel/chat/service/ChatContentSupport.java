@@ -32,9 +32,21 @@ public class ChatContentSupport {
         return truncate(title.replaceAll("\\s+", " ").trim(), MAX_TITLE_LENGTH);
     }
 
+    public String normalizeEditableTitle(String requestedTitle) {
+        String title = blankToNull(requestedTitle);
+        if (title == null) {
+            throw invalidRequest("title is required.", Map.of("parameter", "title"));
+        }
+        String normalized = title.replaceAll("\\s+", " ").trim();
+        if (codePointLength(normalized) > MAX_TITLE_LENGTH) {
+            throw invalidRequest("Chat thread title is too long.", Map.of("maxLength", MAX_TITLE_LENGTH));
+        }
+        return normalized;
+    }
+
     public String normalizeContent(String content) {
         String normalized = content == null ? "" : content.trim();
-        if (normalized.length() > MAX_CONTENT_LENGTH) {
+        if (codePointLength(normalized) > MAX_CONTENT_LENGTH) {
             throw invalidRequest("Message content is too long.", Map.of("maxLength", MAX_CONTENT_LENGTH));
         }
         return normalized;
@@ -83,10 +95,12 @@ public class ChatContentSupport {
     }
 
     private String truncate(String value, int maxLength) {
-        if (value.length() <= maxLength) {
-            return value;
-        }
-        return value.substring(0, maxLength);
+        if (codePointLength(value) <= maxLength) return value;
+        return value.substring(0, value.offsetByCodePoints(0, maxLength));
+    }
+
+    private int codePointLength(String value) {
+        return value.codePointCount(0, value.length());
     }
 
     private ChatApiException invalidRequest(String message, Map<String, Object> details) {

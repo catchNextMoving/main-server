@@ -19,6 +19,7 @@ import wcwdfu.weasel.payment.api.request.ConfirmOneTimePaymentRequest;
 import wcwdfu.weasel.payment.api.request.PrepareOneTimePaymentRequest;
 import wcwdfu.weasel.payment.api.response.ConfirmOneTimePaymentResponse;
 import wcwdfu.weasel.payment.api.response.PrepareOneTimePaymentResponse;
+import wcwdfu.weasel.payment.api.response.PaymentCustomerResponse;
 import wcwdfu.weasel.payment.config.PortOnePaymentProperties;
 import wcwdfu.weasel.payment.domain.PaymentAgreement;
 import wcwdfu.weasel.payment.domain.PaymentAgreementType;
@@ -31,6 +32,7 @@ import wcwdfu.weasel.payment.infra.PaymentProductRepository;
 import wcwdfu.weasel.payment.infra.PaymentTransactionRepository;
 import wcwdfu.weasel.payment.infra.PortOnePayment;
 import wcwdfu.weasel.payment.infra.PortOnePaymentClient;
+import wcwdfu.weasel.payment.domain.PaymentCustomer;
 
 @Service
 public class OneTimePaymentService {
@@ -82,6 +84,7 @@ public class OneTimePaymentService {
         validateOneTimeAgreements(request);
 
         UserAccount user = userAccountService.getByGoogleSubOrThrow(googleSub);
+        PaymentCustomer customer = PaymentCustomer.from(user);
         PaymentProduct product = paymentProductRepository.findByCode(productCode(request))
             .filter(PaymentProduct::isOneTimeTokenProduct)
             .orElseThrow(() -> new IllegalArgumentException("One-time token product not found."));
@@ -116,7 +119,8 @@ public class OneTimePaymentService {
             product.getCurrency(),
             product.getCode(),
             product.getTokenAmount(),
-            TOKEN_EXPIRES_IN_DAYS
+            TOKEN_EXPIRES_IN_DAYS,
+            PaymentCustomerResponse.from(customer)
         );
     }
 

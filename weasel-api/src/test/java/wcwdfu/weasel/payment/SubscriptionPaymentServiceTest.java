@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -21,6 +22,7 @@ import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
+import wcwdfu.weasel.user.account.domain.InternationalPhoneNumber;
 import wcwdfu.weasel.user.account.domain.UserAccount;
 import wcwdfu.weasel.user.account.service.UserAccountService;
 import wcwdfu.weasel.payment.api.request.PrepareSubscriptionRequest;
@@ -29,7 +31,9 @@ import wcwdfu.weasel.payment.api.response.PrepareSubscriptionResponse;
 import wcwdfu.weasel.payment.api.response.StartSubscriptionResponse;
 import wcwdfu.weasel.payment.config.PortOnePaymentProperties;
 import wcwdfu.weasel.payment.domain.BillingKey;
+import wcwdfu.weasel.payment.domain.PaymentCustomer;
 import wcwdfu.weasel.payment.domain.PaymentProduct;
+import wcwdfu.weasel.payment.domain.PaymentPhoneRequiredException;
 import wcwdfu.weasel.payment.domain.PaymentProductType;
 import wcwdfu.weasel.payment.domain.PaymentTransaction;
 import wcwdfu.weasel.payment.domain.PaymentTransactionStatus;
@@ -85,9 +89,30 @@ class SubscriptionPaymentServiceTest {
         assertThat(response.storeId()).isEqualTo("store-id");
         assertThat(response.channelKey()).isEqualTo("billing-channel-key");
         assertThat(response.billingKeyMethod()).isEqualTo("CARD");
+        assertThat(response.issueId()).startsWith("billing-key-");
+        assertThat(response.issueName()).isEqualTo("plus subscription");
         assertThat(response.planCode()).isEqualTo("plus");
         assertThat(response.amount()).isEqualTo(9900L);
         assertThat(response.billingPeriodDays()).isEqualTo(30);
+        assertThat(response.customer().fullName()).isEqualTo("User");
+        assertThat(response.customer().phoneNumber()).isEqualTo("+821012345678");
+        assertThat(response.customer().email()).isEqualTo("user@example.com");
+    }
+
+    @Test
+    void prepareRejectsUserWithoutPaymentContactPhone() {
+        UserAccount user = user(1L);
+        user.updateContactPhone(null);
+        SubscriptionPaymentService service = service();
+        when(userAccountService.getByGoogleSubOrThrow("google-sub")).thenReturn(user);
+
+        assertThatThrownBy(() -> service.prepare(
+            "google-sub",
+            new PrepareSubscriptionRequest("plus")
+        ))
+            .isInstanceOf(PaymentPhoneRequiredException.class)
+            .hasMessageContaining("contact phone number");
+        verify(paymentProductRepository, never()).findByCode(any());
     }
 
     @Test
@@ -111,7 +136,7 @@ class SubscriptionPaymentServiceTest {
             "subscription-payment-1",
             "billing-key-1",
             "plus subscription",
-            "google-sub",
+            PaymentCustomer.from(user),
             9900L,
             "KRW"
         )).thenReturn(new PortOnePayment("subscription-payment-1", "PAID", 9900L, "KRW", paidAt, null, null));
@@ -152,7 +177,7 @@ class SubscriptionPaymentServiceTest {
             "subscription-payment-1",
             "billing-key-1",
             "plus subscription",
-            "google-sub",
+            PaymentCustomer.from(user),
             9900L,
             "KRW"
         );
@@ -160,7 +185,7 @@ class SubscriptionPaymentServiceTest {
             response.nextPaymentId(),
             "billing-key-1",
             "plus subscription",
-            "google-sub",
+            PaymentCustomer.from(user),
             9900L,
             "KRW",
             response.currentPeriodEnd()
@@ -216,7 +241,7 @@ class SubscriptionPaymentServiceTest {
             response.nextPaymentId(),
             "billing-key-1",
             "plus subscription",
-            "google-sub",
+            PaymentCustomer.from(user),
             9900L,
             "KRW",
             Instant.parse("2026-03-30T03:00:00Z")
@@ -263,6 +288,7 @@ class SubscriptionPaymentServiceTest {
             Instant.now()
         );
         ReflectionTestUtils.setField(user, "id", id);
+        user.updateContactPhone(InternationalPhoneNumber.parse("+821012345678"));
         return user;
     }
 

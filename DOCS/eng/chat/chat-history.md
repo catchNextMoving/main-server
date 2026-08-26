@@ -80,6 +80,7 @@ created_at
 - Blue and green API containers must mount the same host path.
 - The database stores only metadata such as `storage_provider`, `storage_key`, file size, image size, and sha256.
 - The frontend should use `contentUrl` and does not need to know the underlying storage provider.
+- Each message attachment response exposes the user-provided original filename as `originalFilename`.
 - Back up the production file path independently from the database and verify restoration.
 
 ## Send Flow
@@ -119,6 +120,25 @@ images optional file[]
 ```
 
 The request is rejected when both `content` and `images` are empty.
+
+## Update a Thread Title
+A user can update the title of a non-deleted thread they own.
+
+```text
+PATCH /api/v1/chat/threads/{threadId}
+Content-Type: application/json
+```
+
+```json
+{
+  "title": "New analysis title"
+}
+```
+
+Leading, trailing, and repeated whitespace is normalized before storage. A blank title or a title
+longer than 120 characters returns `400 CHAT_INVALID_REQUEST`. The success response is the updated
+`ChatThreadResponse`. A thread owned by another user and a deleted thread both return
+`404 CHAT_THREAD_NOT_FOUND` without disclosing whether the thread exists.
 
 ## Read Flow
 Left thread list:

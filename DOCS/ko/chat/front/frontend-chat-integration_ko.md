@@ -97,6 +97,26 @@ GET /api/v1/chat/threads?limit=20
 
 응답 순서 그대로 렌더링한다.
 
+## thread 제목 수정
+```text
+PATCH /api/v1/chat/threads/{threadId}
+Content-Type: application/json
+```
+
+요청:
+
+```json
+{
+  "title": "새 분석 제목"
+}
+```
+
+제목은 필수이며 공백 정리 후 1~120자여야 한다. 성공 응답은 갱신된 `ChatThreadResponse`이므로,
+프론트는 응답의 `id`, `title`, `updatedAt`을 기준으로 현재 thread와 좌측 목록을 함께 갱신한다.
+
+빈 제목이나 120자 초과는 `400 CHAT_INVALID_REQUEST`, 소유하지 않았거나 삭제된 thread는
+`404 CHAT_THREAD_NOT_FOUND`다.
+
 ## thread 삭제
 ```text
 DELETE /api/v1/chat/threads/{threadId}
@@ -172,7 +192,8 @@ HTTP 409 Conflict
 GET /api/v1/chat/threads/{threadId}/messages?limit=50
 ```
 
-메시지는 시간 오름차순으로 반환된다. 이미지는 `attachments[].contentUrl`을 사용한다.
+메시지는 시간 오름차순으로 반환된다. 이미지는 `attachments[].contentUrl`을 사용하고,
+사용자가 업로드한 원본 이미지 파일명은 `attachments[].originalFilename`으로 표시한다.
 `messages[].userTurnIndex`는 thread 안의 `USER` 메시지 기준 1부터 시작하는 사용자 요청 순번이다. `ASSISTANT` 메시지는 `null`이다.
 
 예시:
@@ -185,7 +206,23 @@ GET /api/v1/chat/threads/{threadId}/messages?limit=50
   "userTurnIndex": 18,
   "content": "비슷한 구간 찾아줘",
   "contentJson": {},
-  "attachments": [],
+  "attachments": [
+    {
+      "id": 201,
+      "type": "IMAGE",
+      "storageProvider": "LOCAL",
+      "storageKey": "chat-attachments/2026/08/1/example/display.jpg",
+      "originalFilename": "bitcoin chart 2026.png",
+      "mimeType": "image/jpeg",
+      "fileSizeBytes": 182340,
+      "width": 1080,
+      "height": 1920,
+      "sha256": "example-sha256",
+      "metadataJson": {},
+      "contentUrl": "/api/v1/chat/attachments/201/content",
+      "createdAt": 1770000000
+    }
+  ],
   "createdAt": 1770000000
 }
 ```
@@ -390,6 +427,7 @@ FAILED는 inputPattern이 있으면 유지하고 errorCode를 현재 언어로 �
 USER 메시지 저장
 이미지 첨부 저장
 thread soft delete
+thread 제목 수정
 thread/process 제한
 chart_search_request 생성
 ASSISTANT RUNNING 메시지 저장

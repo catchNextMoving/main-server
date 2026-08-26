@@ -18,7 +18,9 @@ public record CommunityPostSummaryResponse(
     long likeCount,
     long dislikeCount,
     String myReaction,
+    boolean isBookmarked,
     boolean isAuthor,
-    boolean isPinned
+    boolean isPinned,
+    boolean isDeleted
 ) {
 }

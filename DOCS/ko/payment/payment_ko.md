@@ -88,11 +88,18 @@ POST /api/v1/payments/one-time/prepare
   "currency": "KRW",
   "productCode": "token_500",
   "tokenAmount": 500,
-  "tokenExpiresInDays": 365
+  "tokenExpiresInDays": 365,
+  "customer": {
+    "customerId": "google-sub",
+    "fullName": "홍길동",
+    "phoneNumber": "+821012345678",
+    "email": "user@example.com"
+  }
 }
 ```
 
-프론트는 이 응답으로 PortOne `requestPayment`를 호출한다.
+프론트는 이 응답으로 PortOne `requestPayment`를 호출하고 `customer` 객체도 그대로 전달한다.
+결제 연락처가 없으면 준비 요청은 `409 PAYMENT_PHONE_REQUIRED`로 거절한다.
 
 ### 단건 결제 확인
 ```text
@@ -188,15 +195,25 @@ POST /api/v1/subscriptions/prepare
   "storeId": "...",
   "channelKey": "...",
   "billingKeyMethod": "CARD",
+  "issueId": "billing-key-...",
+  "issueName": "plus subscription",
   "planCode": "plus",
   "planName": "plus",
   "amount": 9900,
   "currency": "KRW",
-  "billingPeriodDays": 30
+  "billingPeriodDays": 30,
+  "customer": {
+    "customerId": "google-sub",
+    "fullName": "홍길동",
+    "phoneNumber": "+821012345678",
+    "email": "user@example.com"
+  }
 }
 ```
 
-프론트는 이 응답으로 PortOne `requestIssueBillingKey`를 호출한다.
+프론트는 이 응답의 `issueId`, `issueName`, `customer`까지 포함해 PortOne
+`requestIssueBillingKey`를 호출한다. 서버의 빌링키 즉시 결제와 예약 결제에도 같은 이름,
+이메일, 전화번호를 전달한다.
 
 ### 구독 시작
 ```text

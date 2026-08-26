@@ -7,6 +7,7 @@ import wcwdfu.weasel.community.api.request.CreateCommunityCommentRequest;
 import wcwdfu.weasel.community.api.request.CreateCommunityPostRequest;
 import wcwdfu.weasel.community.api.request.UpdateCommunityPostRequest;
 import wcwdfu.weasel.community.api.response.CommunityCommentResponse;
+import wcwdfu.weasel.community.api.response.CommunityCommentListResponse;
 import wcwdfu.weasel.community.api.response.CommunityPostListResponse;
 import wcwdfu.weasel.community.api.response.CommunityPostResponse;
 
@@ -15,15 +16,21 @@ public class CommunityService {
     private final CommunityPostService postService;
     private final CommunityCommentService commentService;
     private final CommunityReactionService reactionService;
+    private final CommunityBookmarkService bookmarkService;
+    private final CommunityMyActivityService myActivityService;
 
     public CommunityService(
         CommunityPostService postService,
         CommunityCommentService commentService,
-        CommunityReactionService reactionService
+        CommunityReactionService reactionService,
+        CommunityBookmarkService bookmarkService,
+        CommunityMyActivityService myActivityService
     ) {
         this.postService = postService;
         this.commentService = commentService;
         this.reactionService = reactionService;
+        this.bookmarkService = bookmarkService;
+        this.myActivityService = myActivityService;
     }
 
     public CommunityPostListResponse posts(
@@ -67,6 +74,14 @@ public class CommunityService {
         reactionService.deletePostReaction(principal, postId);
     }
 
+    public CommunityPostResponse bookmarkPost(OAuth2User principal, Long postId) {
+        return bookmarkService.bookmark(principal, postId);
+    }
+
+    public void deletePostBookmark(OAuth2User principal, Long postId) {
+        bookmarkService.deleteBookmark(principal, postId);
+    }
+
     public List<CommunityCommentResponse> comments(OAuth2User principal, Long postId) {
         return commentService.comments(principal, postId);
     }
@@ -93,5 +108,25 @@ public class CommunityService {
 
     public void deleteCommentReaction(OAuth2User principal, Long commentId) {
         reactionService.deleteCommentReaction(principal, commentId);
+    }
+
+    public CommunityPostListResponse myPosts(OAuth2User principal, Integer page, Integer size) {
+        return myActivityService.authoredPosts(principal, page, size);
+    }
+
+    public CommunityCommentListResponse myComments(OAuth2User principal, Integer page, Integer size) {
+        return myActivityService.authoredComments(principal, page, size);
+    }
+
+    public CommunityPostListResponse myLikedPosts(OAuth2User principal, Integer page, Integer size) {
+        return myActivityService.likedPosts(principal, page, size);
+    }
+
+    public CommunityCommentListResponse myLikedComments(OAuth2User principal, Integer page, Integer size) {
+        return myActivityService.likedComments(principal, page, size);
+    }
+
+    public CommunityPostListResponse myBookmarkedPosts(OAuth2User principal, Integer page, Integer size) {
+        return myActivityService.bookmarkedPosts(principal, page, size);
     }
 }

@@ -115,11 +115,17 @@ Current response DTO:
 {
   "provider": "google",
   "sub": "google-user-sub",
+  "userId": 1,
   "email": "user@example.com",
   "emailVerified": true,
-  "nickname": "User",
+  "nickname": "user",
   "name": "User Name",
   "picture": "https://...",
+  "phoneNumber": "+821012345678",
+  "nicknameChangedAt": "2026-08-26T00:00:00Z",
+  "nicknameChangeAvailableAt": "2026-09-02T00:00:00Z",
+  "role": "user",
+  "status": "active",
   "tokenBalance": 0,
   "identityVerified": false
 }
@@ -128,13 +134,45 @@ Current response DTO:
 Fields:
 - `provider`: login provider. Currently `google`.
 - `sub`: Google OAuth stable user ID.
+- `userId`: internal service user ID.
 - `email`: user email.
 - `emailVerified`: whether Google marks the email as verified.
-- `nickname`: default service nickname.
+- `nickname`: service display nickname. It defaults to the part of the email before `@` at signup.
 - `name`: Google profile name.
 - `picture`: Google profile image URL.
+- `phoneNumber`: unverified KG Inicis payment contact. It is `null` until entered and E.164 afterward.
+- `nicknameChangedAt`: latest user-initiated nickname change, or `null` before the first change.
+- `nicknameChangeAvailableAt`: next allowed nickname-change time, or `null` when it is immediately available.
+- `role`: lowercase user role.
+- `status`: lowercase account status.
 - `tokenBalance`: current search token balance.
 - `identityVerified`: whether identity verification has been completed.
+
+## Update My-Page Profile
+
+```text
+PATCH /api/v1/auth/me
+Content-Type: application/json
+```
+
+Send at least one field and omit fields that are not being changed.
+
+```json
+{
+  "nickname": "chart master",
+  "phoneNumber": "+1 (415) 555-2671"
+}
+```
+
+- A normalized nickname may contain internal spaces, must contain 1 to 15 characters, and must be unique without regard to letter case. It can be changed once every seven days.
+- Submitting the current nickname does not consume the change window.
+- International numbers valid under their country's numbering plan are accepted. Inputs such as `+1 (415) 555-2671` and `0044 20 7946 0958` are normalized to E.164 as `+14155552671` and `+442079460958`.
+- Korean `010-1234-5678` remains supported and becomes `+821012345678`. Other local numbers require a country code because the backend cannot safely infer their country.
+- The phone number is payment contact data and does not prove phone ownership.
+- Success returns the updated `/api/v1/auth/me` response.
+- A cooldown violation returns `409 NICKNAME_CHANGE_COOLDOWN` with `details.availableAt`.
+- A nickname already in use returns `409 NICKNAME_ALREADY_EXISTS` and does not consume the change window.
+- Invalid input returns `400 INVALID_PROFILE_REQUEST`.
 
 ## Logout API
 When the frontend logout button is clicked, call:
@@ -247,11 +285,5 @@ Local example:
 ```text
 BACKEND_BASE_URL=http://localhost:8080
 ```
-
-## Fields That May Be Added Later
-The backend may later add these fields to `/api/v1/auth/me`:
-
-- `role`: user role.
-- `status`: user account status.
 
 Frontend parsing should tolerate unknown response fields.

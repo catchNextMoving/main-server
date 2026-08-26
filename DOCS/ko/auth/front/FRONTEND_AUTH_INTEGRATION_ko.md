@@ -115,11 +115,17 @@ const response = await axios.get(`${BACKEND_BASE_URL}/api/v1/auth/me`, {
 {
   "provider": "google",
   "sub": "google-user-sub",
+  "userId": 1,
   "email": "user@example.com",
   "emailVerified": true,
-  "nickname": "User",
+  "nickname": "user",
   "name": "User Name",
   "picture": "https://...",
+  "phoneNumber": "+821012345678",
+  "nicknameChangedAt": "2026-08-26T00:00:00Z",
+  "nicknameChangeAvailableAt": "2026-09-02T00:00:00Z",
+  "role": "user",
+  "status": "active",
   "tokenBalance": 0,
   "identityVerified": false
 }
@@ -128,13 +134,45 @@ const response = await axios.get(`${BACKEND_BASE_URL}/api/v1/auth/me`, {
 필드 설명:
 - `provider`: 로그인 제공자. 현재는 `google`.
 - `sub`: Google OAuth 고유 사용자 ID.
+- `userId`: 서비스 내부 사용자 ID.
 - `email`: 사용자 이메일.
 - `emailVerified`: Google 기준 이메일 인증 여부.
-- `nickname`: 서비스에서 사용할 기본 닉네임.
+- `nickname`: 서비스에서 표시할 닉네임. 최초 가입 시 이메일의 `@` 앞부분이다.
 - `name`: Google 프로필 이름.
 - `picture`: Google 프로필 이미지 URL.
+- `phoneNumber`: KG이니시스 결제용 비인증 연락처. 미입력 시 `null`, 입력 후에는 E.164 형식이다.
+- `nicknameChangedAt`: 마지막 사용자 닉네임 변경 시각. 아직 변경하지 않았다면 `null`.
+- `nicknameChangeAvailableAt`: 다음 닉네임 변경 가능 시각. 즉시 변경 가능하면 `null`.
+- `role`: 소문자 사용자 권한.
+- `status`: 소문자 계정 상태.
 - `tokenBalance`: 현재 검색 토큰 잔액.
 - `identityVerified`: 본인인증 완료 여부.
+
+## 마이페이지 프로필 수정
+
+```text
+PATCH /api/v1/auth/me
+Content-Type: application/json
+```
+
+`nickname`, `phoneNumber` 중 수정할 필드만 전송하며 적어도 하나는 필요하다.
+
+```json
+{
+  "nickname": "chart master",
+  "phoneNumber": "+1 (415) 555-2671"
+}
+```
+
+- 닉네임은 내부 공백을 허용하고 공백 정리 후 1~15자이며, 대소문자를 구분하지 않고 중복될 수 없다. 마지막 변경 후 7일이 지나야 다시 변경할 수 있다.
+- 같은 닉네임을 다시 보내는 것은 변경으로 계산하지 않는다.
+- 전화번호는 국가별 번호 체계상 유효한 전 세계 번호를 허용한다. `+1 (415) 555-2671`, `0044 20 7946 0958`처럼 국가번호가 포함된 표기를 보내면 응답은 E.164 형식인 `+14155552671`, `+442079460958`로 정규화된다.
+- 기존 국내 입력 호환을 위해 `010-1234-5678`도 `+821012345678`로 변환한다. 그 외 국가의 로컬 번호는 국가를 추측할 수 없으므로 국가번호가 필요하다.
+- 이 전화번호는 결제 연락처이며 본인인증 완료를 의미하지 않는다.
+- 성공 응답은 갱신된 `/api/v1/auth/me` 응답과 같다.
+- 변경 제한 중에는 `409 NICKNAME_CHANGE_COOLDOWN`과 `details.availableAt`을 반환한다.
+- 이미 사용 중인 닉네임은 `409 NICKNAME_ALREADY_EXISTS`를 반환하며 변경 주기를 소비하지 않는다.
+- 잘못된 입력은 `400 INVALID_PROFILE_REQUEST`다.
 
 ## 로그아웃 API
 프론트 로그아웃 버튼 클릭 시 아래 API를 호출한다.
@@ -247,10 +285,4 @@ FRONTEND_BASE_URL=https://{FRONTEND_DOMAIN}
 BACKEND_BASE_URL=http://localhost:8080
 ```
 
-## 아직 백엔드에서 추가될 수 있는 필드
-추후 `/api/v1/auth/me` 응답에 아래 값이 추가될 수 있다.
-
-- `role`: 사용자 권한.
-- `status`: 사용자 상태.
-
-현재 프론트 구현 시에는 알 수 없는 필드가 추가되어도 깨지지 않도록 응답 파싱을 작성하는 것을 권장한다.
+프론트 응답 파싱은 향후 알 수 없는 필드가 추가되어도 깨지지 않도록 작성하는 것을 권장한다.

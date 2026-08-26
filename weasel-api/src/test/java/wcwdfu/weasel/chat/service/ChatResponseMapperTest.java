@@ -4,9 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 import wcwdfu.weasel.chat.api.response.ChatMessageResponse;
+import wcwdfu.weasel.chat.domain.ChatAttachment;
+import wcwdfu.weasel.chat.domain.ChatAttachmentType;
 import wcwdfu.weasel.chat.domain.ChatMessage;
 import wcwdfu.weasel.chat.domain.ChatMessageRole;
 import wcwdfu.weasel.chat.domain.ChatThread;
@@ -32,6 +35,32 @@ class ChatResponseMapperTest {
         ChatMessageResponse response = mapper.toMessageResponse(message, List.of());
 
         assertThat(response.userTurnIndex()).isNull();
+    }
+
+    @Test
+    void messageResponseShouldIncludeOriginalAttachmentFilename() {
+        ChatMessage message = message(ChatMessageRole.USER);
+        ChatAttachment attachment = new ChatAttachment(
+            message,
+            ChatAttachmentType.IMAGE,
+            "LOCAL",
+            "chat-attachments/display.jpg",
+            "bitcoin chart 2026.png",
+            "image/jpeg",
+            1024L,
+            640,
+            480,
+            "sha256",
+            Map.of()
+        );
+        ReflectionTestUtils.setField(attachment, "id", 200L);
+        ReflectionTestUtils.setField(attachment, "createdAt", Instant.parse("2026-06-24T00:00:01Z"));
+
+        ChatMessageResponse response = mapper.toMessageResponse(message, List.of(attachment), 1);
+
+        assertThat(response.attachments()).singleElement()
+            .extracting(item -> item.originalFilename())
+            .isEqualTo("bitcoin chart 2026.png");
     }
 
     private ChatMessage message(ChatMessageRole role) {

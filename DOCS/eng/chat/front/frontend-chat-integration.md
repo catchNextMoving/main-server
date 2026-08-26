@@ -96,6 +96,27 @@ GET /api/v1/chat/threads?limit=20
 
 Render the returned order as-is.
 
+## Update a Thread Title
+```text
+PATCH /api/v1/chat/threads/{threadId}
+Content-Type: application/json
+```
+
+Request:
+
+```json
+{
+  "title": "New analysis title"
+}
+```
+
+The title is required and must contain 1 to 120 characters after whitespace normalization. The
+success response is the updated `ChatThreadResponse`; update both the active thread and the sidebar
+entry from its `id`, `title`, and `updatedAt` fields.
+
+A blank or overlong title returns `400 CHAT_INVALID_REQUEST`. A thread that is not owned by the
+current user or has been deleted returns `404 CHAT_THREAD_NOT_FOUND`.
+
 ## Delete Thread
 ```text
 DELETE /api/v1/chat/threads/{threadId}
@@ -171,7 +192,8 @@ The backend does not create or delete sessions automatically. The frontend shoul
 GET /api/v1/chat/threads/{threadId}/messages?limit=50
 ```
 
-Messages are returned in ascending order. Use `attachments[].contentUrl` for images.
+Messages are returned in ascending order. Use `attachments[].contentUrl` for images and display the
+user-provided original image filename from `attachments[].originalFilename`.
 `messages[].userTurnIndex` is the 1-based index of the `USER` message within the thread. It is `null` for `ASSISTANT` messages.
 
 Example:
@@ -184,7 +206,23 @@ Example:
   "userTurnIndex": 18,
   "content": "Find similar sections.",
   "contentJson": {},
-  "attachments": [],
+  "attachments": [
+    {
+      "id": 201,
+      "type": "IMAGE",
+      "storageProvider": "LOCAL",
+      "storageKey": "chat-attachments/2026/08/1/example/display.jpg",
+      "originalFilename": "bitcoin chart 2026.png",
+      "mimeType": "image/jpeg",
+      "fileSizeBytes": 182340,
+      "width": 1080,
+      "height": 1920,
+      "sha256": "example-sha256",
+      "metadataJson": {},
+      "contentUrl": "/api/v1/chat/attachments/201/content",
+      "createdAt": 1770000000
+    }
+  ],
   "createdAt": 1770000000
 }
 ```
@@ -364,6 +402,7 @@ Implemented:
 USER message persistence
 image attachment persistence
 thread soft delete
+thread title update
 thread/process limit enforcement
 chart_search_request creation
 ASSISTANT RUNNING message persistence

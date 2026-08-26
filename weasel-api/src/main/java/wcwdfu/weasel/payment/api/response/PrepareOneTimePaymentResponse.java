@@ -9,6 +9,7 @@ public record PrepareOneTimePaymentResponse(
     String currency,
     String productCode,
     long tokenAmount,
-    int tokenExpiresInDays
+    int tokenExpiresInDays,
+    PaymentCustomerResponse customer
 ) {
 }
