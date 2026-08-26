@@ -13,6 +13,17 @@ dependencies {
 	runtimeOnly 'org.flywaydb:flyway-database-postgresql'
 }
 
+tasks.withType(Test).configureEach {
+	[
+		DB_LOCAL_URL: 'TEST_DB_URL',
+		DB_LOCAL_USERNAME: 'TEST_DB_USERNAME',
+		DB_LOCAL_PASSWORD: 'TEST_DB_PASSWORD'
+	].each { localName, testName ->
+		def value = rootProject.testEnvironmentValue(testName, localName)
+		if (value) environment localName, value
+	}
+}
+
 tasks.named('bootJar') {
 	archiveFileName = 'weasel-batch.jar'
 }

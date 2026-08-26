@@ -35,4 +35,6 @@ weasel-batch -> weasel-core
 ./gradlew assemble -x test
 ```
 
-현재 테스트는 별도 PostgreSQL 테스트 DB 설정을 요구할 수 있다.
+Docker 없는 검증에는 `smallTest`, Spring과 실제 인프라 통합 검증에는 `mediumTest`, 명시적으로 활성화하는
+라이브 smoke/E2E에는 `largeTest`를 사용한다. `test`는 전체 테스트 선택 계약을 유지한다. 상세 의존성 기준과
+CI 계약은 [백엔드 테스트 전략](testing_ko.md)을 따른다.

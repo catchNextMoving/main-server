@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -17,6 +18,7 @@ import wcwdfu.weasel.market.api.response.MarketCatalogResponse;
 import wcwdfu.weasel.market.api.response.MarketListingResponse;
 import wcwdfu.weasel.market.service.MarketDataQueryService;
 
+@Tag("medium")
 class MarketControllerCatalogContractTest {
 
     private final MarketDataQueryService queryService = mock(MarketDataQueryService.class);

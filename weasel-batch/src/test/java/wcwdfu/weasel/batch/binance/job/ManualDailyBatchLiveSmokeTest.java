@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.batch.core.BatchStatus;
@@ -19,6 +20,7 @@ import wcwdfu.weasel.market.collection.domain.DailyMarketDataRunStatus;
 import wcwdfu.weasel.market.collection.infra.DailyMarketDataManualRequestRepository;
 import wcwdfu.weasel.user.account.infra.UserAccountRepository;
 
+@Tag("large")
 @SpringBootTest(properties = "binance.ingestion.enabled=false")
 @EnabledIfEnvironmentVariable(named = "WEASEL_LIVE_SMOKE", matches = "true")
 class ManualDailyBatchLiveSmokeTest {

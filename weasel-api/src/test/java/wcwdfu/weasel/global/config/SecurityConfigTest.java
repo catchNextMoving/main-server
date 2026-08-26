@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import jakarta.servlet.http.Cookie;
 import java.util.Objects;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -29,6 +30,7 @@ import wcwdfu.weasel.payment.api.PortOneWebhookController;
 import wcwdfu.weasel.payment.api.response.PortOneWebhookResponse;
 import wcwdfu.weasel.payment.service.PortOneWebhookService;
 
+@Tag("medium")
 @WebMvcTest({PublicController.class, PortOneWebhookController.class})
 @ContextConfiguration(classes = {
     SecurityConfig.class,

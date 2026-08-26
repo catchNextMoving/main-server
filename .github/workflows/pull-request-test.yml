@@ -3,7 +3,6 @@ name: PR 자동 테스트
 on:
   pull_request:
     branches:
-      - develop
       - main
     types:
       - opened
@@ -14,8 +13,8 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: 전체 자동 테스트
+  main-small-medium-test:
+    name: 운영 브랜치 소형·중형 테스트
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -53,50 +52,50 @@ jobs:
       TEST_REDIS_HOST: localhost
       TEST_REDIS_PORT: 6379
     steps:
-      - name: Check out source
+      - name: 소스 체크아웃
         uses: actions/checkout@v6
 
-      - name: Mark PR test as pending
+      - name: PR 테스트 대기 상태 기록
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          STATUS_CONTEXT: ci/pull-request-test/${{ github.base_ref }}
+          STATUS_CONTEXT: ci/pull-request-test/main
         run: |
           gh api \
             --method POST \
             "/repos/${GITHUB_REPOSITORY}/statuses/${HEAD_SHA}" \
             -f state=pending \
             -f "context=$STATUS_CONTEXT" \
-            -f description="Pull request tests are running." \
+            -f description="소형·중형 테스트 실행 중." \
             -f target_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
 
-      - name: Set up Java
+      - name: Java 설정
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Gradle
+      - name: Gradle 설정
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Run tests
+      - name: 소형·중형 테스트 실행
         id: tests
-        run: bash ./gradlew test --no-daemon
+        run: bash ./gradlew smallTest mediumTest --no-daemon
 
-      - name: Record PR test result
+      - name: PR 테스트 결과 기록
         if: always()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           TEST_OUTCOME: ${{ steps.tests.outcome }}
-          STATUS_CONTEXT: ci/pull-request-test/${{ github.base_ref }}
+          STATUS_CONTEXT: ci/pull-request-test/main
         run: |
           if [[ "$TEST_OUTCOME" == "success" ]]; then
             state=success
-            description="Pull request tests passed."
+            description="소형·중형 테스트 성공."
           else
             state=failure
-            description="Pull request tests did not pass."
+            description="소형·중형 테스트 실패."
           fi
 
           gh api \
