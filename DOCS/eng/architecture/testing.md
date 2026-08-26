@@ -57,6 +57,7 @@ larger maintenance burden; any adoption must use suite/JVM-scoped shared contain
 - PR to `main`: `smallTest mediumTest`; shared PostgreSQL and Redis services.
 - Large tests: manual, scheduled, or post-deployment execution in a prepared live environment.
 
-The workflow records `ci/pull-request-test/<base branch>` on the PR head. In particular,
-`ci/pull-request-test/main` becomes `success` only when the combined small and medium Gradle step succeeds. The
-post-merge release workflow continues to require that exact status and does not repeat the tests.
+The develop workflow relies on its GitHub Actions check without creating a duplicate commit status. The main
+workflow records `ci/pull-request-test/main`, which becomes `success` only when the combined small and medium
+Gradle step succeeds. The post-merge release workflow continues to require that exact status and does not repeat
+the tests.

@@ -11,9 +11,10 @@
 5. 두 이미지의 정확한 `sha256` digest를 확보한다.
 6. 중앙 배포 인증이 설정된 경우 각 서비스에 대해 `catchNextMoving/deployment`의 `deploy-service.yml`을 호출한다.
 
-`.github/workflows/pull-request-test.yml`은 `develop` 대상 PR에서 소형 테스트를, `main` 대상 PR에서
-소형·중형 테스트를 실행한다. main PR 머지 후 배포 Workflow에서는 동일한 테스트를 반복하지 않고
-소형·중형이 모두 성공해야 기록되는 `ci/pull-request-test/main` 상태를 확인한다.
+`.github/workflows/develop-pull-request-test.yml`은 `develop` 대상 PR에서 소형 테스트를 실행하고,
+`.github/workflows/pull-request-test.yml`은 `main` 대상 PR에서 소형·중형 테스트를 실행한다. main PR
+머지 후 배포 Workflow에서는 동일한 테스트를 반복하지 않고 소형·중형이 모두 성공해야 기록되는
+`ci/pull-request-test/main` 상태를 확인한다.
 
 ## 이미지와 중앙 서비스 식별자
 

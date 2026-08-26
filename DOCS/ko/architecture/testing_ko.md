@@ -56,6 +56,6 @@ suite/JVM 범위 공유 컨테이너로 구성한다.
 - `main` 대상 PR: 공유 PostgreSQL·Redis와 함께 `smallTest mediumTest` 실행
 - 대형 테스트: 준비된 라이브 환경에서 수동, 정기 또는 배포 후 실행
 
-Workflow는 PR head에 `ci/pull-request-test/<base branch>` 상태를 기록한다. 특히
-`ci/pull-request-test/main`은 소형·중형 Gradle 작업을 함께 실행한 단계가 성공해야만 `success`가 된다.
-main 머지 후 릴리스 Workflow는 이 정확한 상태를 계속 요구하고 테스트를 반복하지 않는다.
+develop Workflow는 중복 commit status를 만들지 않고 GitHub Actions check만 사용한다. main Workflow는
+`ci/pull-request-test/main`을 기록하며, 소형·중형 Gradle 작업을 함께 실행한 단계가 성공해야만
+`success`가 된다. main 머지 후 릴리스 Workflow는 이 정확한 상태를 계속 요구하고 테스트를 반복하지 않는다.

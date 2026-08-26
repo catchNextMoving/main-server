@@ -26,8 +26,9 @@ annotated tag 자동 생성
 
 ## PR 자동 테스트
 
-`.github/workflows/pull-request-test.yml`은 `develop` 대상 PR에서 Docker 없이 소형 테스트를 실행하고,
-`main` 대상 릴리스 PR에서는 소형·중형 테스트를 실행한다. 중형 테스트는 중앙 배포와 동일한
+`.github/workflows/develop-pull-request-test.yml`은 `develop` 대상 PR에서 Docker 없이 소형 테스트를
+실행하고, `.github/workflows/pull-request-test.yml`은 `main` 대상 릴리스 PR에서 소형·중형 테스트를
+실행한다. 중형 테스트는 중앙 배포와 동일한
 `pgvector/pgvector:pg18`, `redis:8.2-alpine` 이미지와 Java 21을 사용한다. 대형 live smoke/E2E는 준비된
 환경에서 수동·정기 또는 배포 후 실행한다. 상세 분류와 로컬 실행 계약은
 `DOCS/ko/architecture/testing_ko.md`를 따른다.
@@ -39,9 +40,9 @@ review를 확인하고 운영 배포 의사가 있을 때만 main 릴리스 PR�
 동일한 원격 태그의 존재 여부를 검사한다. main PR 소형·중형 테스트와 릴리스 정보 검증이 모두 성공한 경우에만
 수동으로 머지한다. PR 제목만 수정하면 릴리스 정보 검증만 다시 실행하며 전체 테스트는 반복하지 않는다.
 
-PR 테스트는 head commit에 대상 브랜치를 포함한 `ci/pull-request-test/<base branch>` 상태를
-기록한다. `ci/pull-request-test/main`은 소형·중형 테스트가 모두 성공한 경우에만 `success`가 된다.
-main PR이 머지된 뒤 배포 Workflow는 이 commit의 최신 `ci/pull-request-test/main` 상태가
+develop PR은 중복 commit status 없이 GitHub Actions check만 사용한다. main PR의
+`ci/pull-request-test/main`은 소형·중형 테스트가 모두 성공한 경우에만 `success`가 된다. main PR이
+머지된 뒤 배포 Workflow는 이 commit의 최신 `ci/pull-request-test/main` 상태가
 `success`인지 확인한다. 상태가 실패, 대기 또는 누락이면 annotated tag를 만들기 전에 중단한다. 따라서
 배포 Workflow에서 테스트를 반복하지 않으면서도 main 대상 테스트를 통과하지 않은 커밋의 자동배포를
 차단한다.
