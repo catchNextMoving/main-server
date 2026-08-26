@@ -30,6 +30,7 @@ import wcwdfu.weasel.community.api.request.UpdateCommunityCommentRequest;
 import wcwdfu.weasel.community.api.request.UpdateCommunityPostRequest;
 import wcwdfu.weasel.community.api.response.CommunityAttachmentUploadResponse;
 import wcwdfu.weasel.community.api.response.CommunityCommentResponse;
+import wcwdfu.weasel.community.api.response.CommunityCommentListResponse;
 import wcwdfu.weasel.community.api.response.CommunityPostListResponse;
 import wcwdfu.weasel.community.api.response.CommunityPostResponse;
 import wcwdfu.weasel.community.service.CommunityActor;
@@ -134,6 +135,23 @@ public class CommunityController {
         return ResponseEntity.noContent().build();
     }
 
+    @PutMapping("/posts/{postId}/bookmark")
+    public CommunityPostResponse bookmarkPost(
+        @AuthenticationPrincipal OAuth2User principal,
+        @PathVariable Long postId
+    ) {
+        return communityService.bookmarkPost(principal, postId);
+    }
+
+    @DeleteMapping("/posts/{postId}/bookmark")
+    public ResponseEntity<Void> deletePostBookmark(
+        @AuthenticationPrincipal OAuth2User principal,
+        @PathVariable Long postId
+    ) {
+        communityService.deletePostBookmark(principal, postId);
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping("/posts/{postId}/comments")
     public List<CommunityCommentResponse> comments(
         @AuthenticationPrincipal OAuth2User principal,
@@ -185,6 +203,51 @@ public class CommunityController {
     ) {
         communityService.deleteCommentReaction(principal, commentId);
         return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/me/posts")
+    public CommunityPostListResponse myPosts(
+        @AuthenticationPrincipal OAuth2User principal,
+        @RequestParam(defaultValue = "1") Integer page,
+        @RequestParam(required = false) Integer size
+    ) {
+        return communityService.myPosts(principal, page, size);
+    }
+
+    @GetMapping("/me/comments")
+    public CommunityCommentListResponse myComments(
+        @AuthenticationPrincipal OAuth2User principal,
+        @RequestParam(defaultValue = "1") Integer page,
+        @RequestParam(required = false) Integer size
+    ) {
+        return communityService.myComments(principal, page, size);
+    }
+
+    @GetMapping("/me/liked-posts")
+    public CommunityPostListResponse myLikedPosts(
+        @AuthenticationPrincipal OAuth2User principal,
+        @RequestParam(defaultValue = "1") Integer page,
+        @RequestParam(required = false) Integer size
+    ) {
+        return communityService.myLikedPosts(principal, page, size);
+    }
+
+    @GetMapping("/me/liked-comments")
+    public CommunityCommentListResponse myLikedComments(
+        @AuthenticationPrincipal OAuth2User principal,
+        @RequestParam(defaultValue = "1") Integer page,
+        @RequestParam(required = false) Integer size
+    ) {
+        return communityService.myLikedComments(principal, page, size);
+    }
+
+    @GetMapping("/me/bookmarked-posts")
+    public CommunityPostListResponse myBookmarkedPosts(
+        @AuthenticationPrincipal OAuth2User principal,
+        @RequestParam(defaultValue = "1") Integer page,
+        @RequestParam(required = false) Integer size
+    ) {
+        return communityService.myBookmarkedPosts(principal, page, size);
     }
 
     @PostMapping(path = "/attachments/images", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

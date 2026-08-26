@@ -88,7 +88,12 @@ DB check constraint가 카테고리별 nullable 규칙과 일반 글 스키마 �
 
 게시글·댓글 반응 테이블은 각각 `(target_id, user_id)` unique constraint를 가진다.
 
-## 4. 단일 커뮤니티 마이그레이션
+### 3.5 `community_post_bookmark`
+
+사용자별 게시글 스크랩을 저장한다. `(post_id, user_id)` unique constraint로 중복 스크랩을
+막고, `(user_id, created_at desc, id desc)` 인덱스로 마이페이지 스크랩 목록을 조회한다.
+
+## 4. 커뮤니티 마이그레이션
 
 개발 초기 단계의 커뮤니티 마이그레이션 `V16~V20`은
 `V16__create_community_tables.sql` 하나로 통합했다. 신규 DB에서는 이 스크립트가 다음 최종
@@ -247,6 +252,8 @@ HTML 문자열 같은 필드는 `COMMUNITY_INVALID_RICH_TEXT`로 거부한다.
 - 상세 공지: 위 네 필드는 `null`, 전체 `noticeContents.ko/en` 제공
 - `isAuthor`: 인증 사용자와 실제 작성자 ID 비교, 비로그인은 `false`
 - `myReaction`: 비로그인은 `null`
+- `isBookmarked`: 인증 사용자의 스크랩 여부, 비로그인은 `false`
+- 마이페이지 글 목록의 `isDeleted`와 댓글 목록의 `isDeleted`, `isPostDeleted`로 soft delete 상태 제공
 - 모든 bigint ID는 JSON 문자열
 
 ## 11. 인증·예외·삭제
@@ -272,7 +279,8 @@ databind/core는 애플리케이션 DTO, Entity, Service에서 사용하지 않�
 `UPDATE view_count = view_count + 1` 쿼리를 사용해 잠금 보유 시간을 최소화한다.
 
 `CommunityService`는 API 호환용 facade이며 실제 책임은 `CommunityPostService`,
-`CommunityCommentService`, `CommunityReactionService`, `CommunityPostContentService`로 분리한다.
+`CommunityCommentService`, `CommunityReactionService`, `CommunityBookmarkService`,
+`CommunityMyActivityService`, `CommunityPostContentService`로 분리한다.
 
 ## 12. 설정
 
@@ -296,6 +304,9 @@ app.community.attachment-storage.cleanup-zone=Asia/Seoul
 인스턴스 중 하나에서만 실행한다. 삭제 재시도 작업은 DB의
 `community_attachment_deletion_task`에 `PENDING` 또는 `DEAD` 상태로 저장한다.
 
+스크랩은 후속 `V35__create_community_post_bookmark.sql`, 마이페이지 활동 조회 인덱스는
+`V36__index_community_my_activity.sql` 전진 마이그레이션으로 추가한다.
+
 ## 13. 테스트 범위
 
 - 허용 JSON에서 평문·이미지 UUID 추출
@@ -308,6 +319,8 @@ app.community.attachment-storage.cleanup-zone=Asia/Seoul
 - 작성자·관리자 권한과 응답 `isAuthor`
 - 댓글 문자열·soft delete·`editedAt`
 - 반응 동시성
+- 스크랩 멱등 처리와 마이페이지 활동 목록 페이지 조회
+- 삭제된 글·댓글의 마이페이지 상태 응답
 - 신규 DB에서 통합 V16 Flyway 적용과 JPA `jsonb` validate
 - 실제 Spring MVC JSON 변환기를 통과한 생성 요청·응답의 `contentDocument` 구조
 

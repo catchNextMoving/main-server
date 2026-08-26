@@ -21,6 +21,7 @@ public record CommunityPostResponse(
     long likeCount,
     long dislikeCount,
     String myReaction,
+    boolean isBookmarked,
     boolean isAuthor,
     boolean isPinned,
     List<CommunityImageAttachmentResponse> imageAttachments
