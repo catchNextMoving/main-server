@@ -25,6 +25,7 @@ class LocalChatAttachmentStorageTest {
 
         StoredChatAttachment stored = storage.storeImage(1L, image, ImageStorageOptions.withHighQualityVariant());
 
+        assertThat(stored.originalFilename()).isEqualTo("chart.png");
         assertThat(stored.highQualityVariant()).isNotNull();
         assertThat(stored.highQualityVariant().storageKey()).startsWith("analysis-images/");
         assertThat(Files.exists(tempDir.resolve(stored.highQualityVariant().storageKey()))).isTrue();
