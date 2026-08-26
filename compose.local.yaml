@@ -2,7 +2,7 @@ name: weasel-local
 
 services:
   redis:
-    image: redis:7.4-alpine
+    image: redis:8.2-alpine
     container_name: weasel-local-redis
     command:
       - redis-server
@@ -27,7 +27,7 @@ services:
     restart: unless-stopped
 
   redis-search-idempotency:
-    image: redis:7.4-alpine
+    image: redis:8.2-alpine
     container_name: weasel-local-redis-search-idempotency
     command:
       - redis-server

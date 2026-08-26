@@ -1,12 +1,18 @@
 # 중앙 자동배포 연동
 
-`main` 브랜치 반영 시 `.github/workflows/publish-and-deploy.yml`이 다음 순서로 실행된다.
+`release: vMAJOR.MINOR.PATCH` 또는 `release: vMAJOR.MINOR.PATCH-beta.N` 제목의 main 릴리스 PR을
+사용자가 머지하면 `.github/workflows/publish-and-deploy.yml`이 다음 순서로 실행된다. 전체 릴리스
+과정과 사용자 승인 단계는 `RELEASE_PROCESS_ko.md`를 따른다.
 
-1. PostgreSQL과 Redis를 포함한 테스트 환경에서 전체 Gradle 테스트를 실행한다.
-2. 테스트 성공 후 `weasel-api`와 `weasel-batch` 실행 JAR을 빌드한다.
-3. `linux/amd64` 운영 이미지를 GHCR에 게시한다.
-4. 두 이미지의 정확한 `sha256` digest를 확보한다.
-5. 중앙 배포 인증이 설정된 경우 각 서비스에 대해 `catchNextMoving/deployment`의 `deploy-service.yml`을 호출한다.
+1. PR merge 여부, PR 테스트 성공 상태, 제목의 릴리스 버전과 merge commit의 `main` ancestry를 검증한다.
+2. merge commit에 해당 버전의 annotated tag를 생성한다.
+3. 태그 버전을 적용해 `weasel-api`와 `weasel-batch` 실행 JAR을 빌드한다.
+4. `linux/amd64` 운영 이미지를 릴리스 버전 태그와 source SHA 태그로 GHCR에 게시한다.
+5. 두 이미지의 정확한 `sha256` digest를 확보한다.
+6. 중앙 배포 인증이 설정된 경우 각 서비스에 대해 `catchNextMoving/deployment`의 `deploy-service.yml`을 호출한다.
+
+전체 Gradle 테스트는 `develop` 또는 `main` 대상 PR에서 `.github/workflows/pull-request-test.yml`이
+실행한다. main PR 머지 후 배포 Workflow에서는 동일한 테스트를 반복하지 않는다.
 
 ## 이미지와 중앙 서비스 식별자
 
@@ -15,7 +21,9 @@
 | `weasel-api` | `ghcr.io/catchnextmoving/weasel-api` |
 | `weasel-batch` | `ghcr.io/catchnextmoving/weasel-batch` |
 
-중앙 Workflow에는 태그가 아니라 `ghcr.io/...@sha256:<digest>` 형식의 불변 이미지 주소를 전달한다. `source_repository`와 `source_sha`에는 각각 GitHub Actions의 현재 저장소와 `main` 커밋 SHA를 전달한다.
+중앙 Workflow에는 태그가 아니라 `ghcr.io/...@sha256:<digest>` 형식의 불변 이미지 주소를 전달한다.
+`source_repository`와 `source_sha`에는 각각 GitHub Actions의 현재 저장소와 릴리스 태그가 가리키는
+`main` 커밋 SHA를 전달한다.
 
 ## 중앙 호출 활성화
 
@@ -24,7 +32,8 @@
 - Repository Variable `CNT_DEPLOY_APP_ID`
 - Repository Secret `CNT_DEPLOY_APP_PRIVATE_KEY`
 
-둘 중 하나라도 없으면 테스트와 이미지 게시는 정상적으로 수행하고 중앙 배포 호출만 건너뛴다. 중앙 Workflow 또는 App 구성이 준비되지 않은 동안에는 위 Variable과 Secret을 등록하지 않는다.
+둘 중 하나라도 없으면 이미지 게시는 정상적으로 수행하고 중앙 배포 호출만 건너뛴다. 중앙 Workflow
+또는 App 구성이 준비되지 않은 동안에는 위 Variable과 Secret을 등록하지 않는다.
 
 GitHub App `catchnext-deployment-dispatcher`는 `catchNextMoving/deployment` 저장소에 설치하고 Repository permission `Actions: write`를 부여한다. 호출 대상은 다음과 같다.
 
