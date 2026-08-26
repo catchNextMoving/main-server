@@ -1,12 +1,14 @@
-name: Publish and deploy
+name: Create release tag, publish and deploy
 
 on:
-  push:
+  pull_request:
     branches:
       - main
+    types:
+      - closed
 
 concurrency:
-  group: production-${{ github.workflow }}-${{ github.ref }}
+  group: production-${{ github.repository }}
   cancel-in-progress: false
 
 permissions:
@@ -18,60 +20,97 @@ env:
   BATCH_IMAGE: ghcr.io/catchnextmoving/weasel-batch
 
 jobs:
-  test:
-    name: Test
+  release:
+    name: Create release tag
+    if: github.event.pull_request.merged == true
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_DB: weasel_test
-          POSTGRES_USER: weasel
-          POSTGRES_PASSWORD: weasel
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U weasel -d weasel_test"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-      redis:
-        image: redis:7.4-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-    env:
-      TEST_DB_URL: jdbc:postgresql://localhost:5432/weasel_test
-      TEST_DB_USERNAME: weasel
-      TEST_DB_PASSWORD: weasel
-      DB_LOCAL_URL: jdbc:postgresql://localhost:5432/weasel_test
-      DB_LOCAL_USERNAME: weasel
-      DB_LOCAL_PASSWORD: weasel
-      TEST_REDIS_HOST: localhost
-      TEST_REDIS_PORT: 6379
+    permissions:
+      contents: write
+      statuses: read
+    outputs:
+      release-tag: ${{ steps.release.outputs.release-tag }}
+      release-version: ${{ steps.release.outputs.release-version }}
+      source-sha: ${{ steps.release.outputs.source-sha }}
     steps:
       - name: Check out source
         uses: actions/checkout@v6
-
-      - name: Set up Java
-        uses: actions/setup-java@v5
         with:
-          distribution: temurin
-          java-version: "21"
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
+      - name: Require successful PR tests
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test_state="$(gh api \
+            "/repos/${GITHUB_REPOSITORY}/commits/${PR_HEAD_SHA}/statuses?per_page=100" \
+            --jq '[.[] | select(.context == "ci/pull-request-test/main")][0].state // "missing"')"
 
-      - name: Run tests
-        run: bash ./gradlew test --no-daemon
+          if [[ "$test_state" != "success" ]]; then
+            echo "Release requires successful PR tests for ${PR_HEAD_SHA}; current state: ${test_state}." >&2
+            exit 1
+          fi
+
+      - name: Validate release version and main ancestry
+        id: release
+        shell: bash
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SOURCE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          tag="$(bash .github/scripts/resolve-release-tag.sh "$PR_TITLE")"
+
+          git fetch origin main --no-tags
+          if ! git merge-base --is-ancestor "$SOURCE_SHA" origin/main; then
+            echo "Merged release commit must be contained in main." >&2
+            exit 1
+          fi
+
+          parent_count="$(git rev-list --parents -n 1 "$SOURCE_SHA" | awk '{print NF - 1}')"
+          second_parent="$(git rev-parse "$SOURCE_SHA^2" 2>/dev/null || true)"
+          if [[ "$parent_count" -ne 2 || "$second_parent" != "$PR_HEAD_SHA" ]]; then
+            echo "Release PR must be merged with 'Create a merge commit'." >&2
+            exit 1
+          fi
+
+          if ! git show-ref --verify --quiet "refs/tags/$tag"; then
+            bash .github/scripts/validate-release-tag-order.sh "$tag"
+          fi
+
+          echo "release-tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "release-version=${tag#v}" >> "$GITHUB_OUTPUT"
+          echo "source-sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Create annotated release tag
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.release-tag }}
+          SOURCE_SHA: ${{ steps.release.outputs.source-sha }}
+        run: |
+          if git show-ref --verify --quiet "refs/tags/$RELEASE_TAG"; then
+            existing_sha="$(git rev-list -n 1 "refs/tags/$RELEASE_TAG")"
+            if [[ "$existing_sha" != "$SOURCE_SHA" ]]; then
+              echo "Release tag already points to a different commit." >&2
+              exit 1
+            fi
+            if [[ "$(git cat-file -t "refs/tags/$RELEASE_TAG")" != "tag" ]]; then
+              echo "Existing release tag is not annotated." >&2
+              exit 1
+            fi
+            echo "Release tag already exists on the expected commit; continuing the rerun."
+            exit 0
+          fi
+
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              tag -a "$RELEASE_TAG" "$SOURCE_SHA" -m "release: $RELEASE_TAG"
+          git push origin "refs/tags/$RELEASE_TAG"
 
   publish:
     name: Publish production images
-    needs: test
+    needs: release
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -82,6 +121,8 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.release.outputs.source-sha }}
 
       - name: Set up Java
         uses: actions/setup-java@v5
@@ -93,7 +134,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
 
       - name: Build executable jars
-        run: bash ./gradlew :weasel-api:bootJar :weasel-batch:bootJar --no-daemon
+        env:
+          RELEASE_VERSION: ${{ needs.release.outputs.release-version }}
+        run: bash ./gradlew :weasel-api:bootJar :weasel-batch:bootJar -PreleaseVersion="$RELEASE_VERSION" --no-daemon
 
       - name: Log in to GHCR
         uses: docker/login-action@v4
@@ -115,11 +158,12 @@ jobs:
           push: true
           build-args: JAR_FILE=weasel-api/build/libs/weasel-api.jar
           tags: |
-            ${{ env.API_IMAGE }}:${{ github.sha }}
-            ${{ env.API_IMAGE }}:main
+            ${{ env.API_IMAGE }}:${{ needs.release.outputs.release-tag }}
+            ${{ env.API_IMAGE }}:${{ needs.release.outputs.source-sha }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.revision=${{ needs.release.outputs.source-sha }}
+            org.opencontainers.image.version=${{ needs.release.outputs.release-version }}
             org.opencontainers.image.title=weasel-api
 
       - name: Build and publish Batch image
@@ -132,15 +176,17 @@ jobs:
           push: true
           build-args: JAR_FILE=weasel-batch/build/libs/weasel-batch.jar
           tags: |
-            ${{ env.BATCH_IMAGE }}:${{ github.sha }}
-            ${{ env.BATCH_IMAGE }}:main
+            ${{ env.BATCH_IMAGE }}:${{ needs.release.outputs.release-tag }}
+            ${{ env.BATCH_IMAGE }}:${{ needs.release.outputs.source-sha }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.revision=${{ needs.release.outputs.source-sha }}
+            org.opencontainers.image.version=${{ needs.release.outputs.release-version }}
             org.opencontainers.image.title=weasel-batch
 
   dispatch-config:
     name: Check central deployment configuration
+    needs: release
     runs-on: ubuntu-latest
     outputs:
       enabled: ${{ steps.check.outputs.enabled }}
@@ -162,6 +208,7 @@ jobs:
   dispatch:
     name: Dispatch central deployments
     needs:
+      - release
       - publish
       - dispatch-config
     if: needs.dispatch-config.outputs.enabled == 'true'
@@ -171,6 +218,8 @@ jobs:
     steps:
       - name: Check out dispatch script
         uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.release.outputs.source-sha }}
 
       - name: Create deployment GitHub App token
         id: app-token
@@ -187,7 +236,7 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           IMAGE: ${{ env.API_IMAGE }}@${{ needs.publish.outputs.api-digest }}
           SOURCE_REPOSITORY: ${{ github.repository }}
-          SOURCE_SHA: ${{ github.sha }}
+          SOURCE_SHA: ${{ needs.release.outputs.source-sha }}
         run: bash .github/scripts/dispatch-deployment.sh weasel-api "$IMAGE" "$SOURCE_REPOSITORY" "$SOURCE_SHA"
 
       - name: Dispatch Batch deployment
@@ -195,5 +244,5 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           IMAGE: ${{ env.BATCH_IMAGE }}@${{ needs.publish.outputs.batch-digest }}
           SOURCE_REPOSITORY: ${{ github.repository }}
-          SOURCE_SHA: ${{ github.sha }}
+          SOURCE_SHA: ${{ needs.release.outputs.source-sha }}
         run: bash .github/scripts/dispatch-deployment.sh weasel-batch "$IMAGE" "$SOURCE_REPOSITORY" "$SOURCE_SHA"

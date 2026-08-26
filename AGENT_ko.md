@@ -81,6 +81,8 @@ OpenCV, NumPy, PyTorch 같은 라이브러리를 사용할 수 있다.
 
 ## 6) 브랜치 및 Pull Request 작업 흐름
 
+- `develop`에서 `main`으로 보내는 운영 릴리스 PR 또는 GitHub Release 작업을 진행하기 전에 `DOCS/ko/deploy/RELEASE_PROCESS_ko.md` 전체를 읽고 따른다. 사용자가 올바른 버전의 main 릴리스 PR을 머지하는 것은 최종 배포 승인으로 간주하며 annotated 버전 태그 생성과 운영 배포가 자동으로 시작된다. main 릴리스 PR 생성과 GitHub Release 게시는 서로 다른 외부 작업으로 취급하며, 각각 현재 대화에서 사용자의 명시적인 요청이 필요하다.
+- `main` 대상 운영 릴리스 PR 제목은 반드시 `release: vMAJOR.MINOR.PATCH` 또는 `release: vMAJOR.MINOR.PATCH-beta.N` 형식을 정확히 사용한다.
 - 사용자가 현재 대화에서 Pull Request 작업을 명시적으로 요청하지 않았다면 PR을 생성하거나 열거나 다시 열거나 갱신하지 않는다. 구현, 수정, 완료 또는 정리 요청은 PR 생성을 허용하지 않는다.
 - 사용자가 push 또는 PR을 명시적으로 요청하지 않았다면 PR 준비나 생성을 목적으로 브랜치를 push하지 않는다.
 - PR 요청이 없으면 로컬 구현과 검증까지만 수행하고 브랜치와 작업 트리 상태를 사용자에게 보고한다.

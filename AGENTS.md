@@ -71,6 +71,8 @@ Service identity: "Historical Crypto Chart Similarity Search"
 - When the work should be split into multiple commits, separate commits by cohesive units of change.
 
 ## 6) Branch and Pull Request Workflow
+- Before handling a production release PR from `develop` to `main` or a GitHub Release, read `DOCS/ko/deploy/RELEASE_PROCESS_ko.md` completely and follow it. The user merging a correctly versioned main release PR is the final deployment approval and automatically creates the annotated version tag and starts production deployment. Creating the main release PR and publishing the GitHub Release remain separate external actions, and each requires an explicit user request in the current conversation.
+- A production release PR targeting `main` must use exactly `release: vMAJOR.MINOR.PATCH` or `release: vMAJOR.MINOR.PATCH-beta.N` as its title.
 - Never create, open, reopen, or update a pull request unless the user explicitly requests that pull request action in the current conversation. A request to implement, fix, finish, or clean up work does not authorize pull request creation.
 - Do not push a branch solely to prepare or enable a pull request unless the user explicitly requests a push or pull request.
 - When no pull request was requested, stop after local implementation and verification, and report the branch and working-tree state to the user.
