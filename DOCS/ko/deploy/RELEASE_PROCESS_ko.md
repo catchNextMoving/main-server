@@ -26,8 +26,8 @@ annotated tag 자동 생성
 
 ## PR 자동 테스트
 
-`.github/workflows/pull-request-test.yml`은 현재 `develop` 대상 PR과 `main` 대상 릴리스 PR에서 모두
-소형·중형 테스트를 실행한다. 중형 테스트는 중앙 배포와 동일한
+`.github/workflows/pull-request-test.yml`은 `develop` 대상 PR에서 Docker 없이 소형 테스트를 실행하고,
+`main` 대상 릴리스 PR에서는 소형·중형 테스트를 실행한다. 중형 테스트는 중앙 배포와 동일한
 `pgvector/pgvector:pg18`, `redis:8.2-alpine` 이미지와 Java 21을 사용한다. 대형 live smoke/E2E는 준비된
 환경에서 수동·정기 또는 배포 후 실행한다. 상세 분류와 로컬 실행 계약은
 `DOCS/ko/architecture/testing_ko.md`를 따른다.

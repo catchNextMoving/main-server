@@ -44,15 +44,15 @@ API는 명시적인 `TEST_DB_*`를 우선하고 루트 `.env`의 `DB_LOCAL_*`를
 
 ## 인프라 생명주기
 
-현재는 Testcontainers를 도입하지 않는다. develop과 main PR CI가 현재 job마다
-`pgvector/pgvector:pg18` 한 개와 `redis:8.2-alpine` 한 개를 시작하고 모든 중형 테스트가 이 인스턴스와 Spring test context cache를
+현재는 Testcontainers를 도입하지 않는다. main PR CI가 job마다 `pgvector/pgvector:pg18` 한 개와
+`redis:8.2-alpine` 한 개를 시작하고 모든 중형 테스트가 이 인스턴스와 Spring test context cache를
 공유한다. 클래스별 컨테이너를 추가하면 시작 비용이 늘고 인프라 설정 방식이 이원화된다. 격리된 병렬 job이나
 개발자 관리 인프라가 더 큰 유지보수 부담이 되면 Testcontainers를 다시 검토하되, 테스트별 생성이 아니라
 suite/JVM 범위 공유 컨테이너로 구성한다.
 
 ## CI 정책
 
-- `develop` 대상 PR: 공유 PostgreSQL·Redis와 함께 `smallTest mediumTest` 실행
+- `develop` 대상 PR: 서비스 컨테이너 없이 `smallTest`만 실행
 - `main` 대상 PR: 공유 PostgreSQL·Redis와 함께 `smallTest mediumTest` 실행
 - 대형 테스트: 준비된 라이브 환경에서 수동, 정기 또는 배포 후 실행
 

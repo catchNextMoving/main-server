@@ -45,16 +45,15 @@ the corresponding `DB_LOCAL_*` values. Explicit CI variables take precedence.
 
 ## Infrastructure Lifecycle
 
-Testcontainers is intentionally not used at present. Develop and main PR CI currently start one
-`pgvector/pgvector:pg18` and one `redis:8.2-alpine` service for the job, and all medium tests reuse them and the
-Spring test context cache.
+Testcontainers is intentionally not used at present. Main PR CI starts one `pgvector/pgvector:pg18` and one
+`redis:8.2-alpine` service for the job, and all medium tests reuse them and the Spring test context cache.
 Adding class-scoped containers would increase startup cost and split configuration between two infrastructure
 models. Reconsider Testcontainers if isolated parallel jobs or developer-managed infrastructure becomes the
 larger maintenance burden; any adoption must use suite/JVM-scoped shared containers rather than per-test startup.
 
 ## CI Policy
 
-- PR to `develop`: `smallTest mediumTest`; shared PostgreSQL and Redis services.
+- PR to `develop`: `smallTest` only; no service containers.
 - PR to `main`: `smallTest mediumTest`; shared PostgreSQL and Redis services.
 - Large tests: manual, scheduled, or post-deployment execution in a prepared live environment.
 
