@@ -114,6 +114,23 @@ class ChartSearchJobServiceTest {
     }
 
     @Test
+    void failIfActiveImmediatelyFailsARunningRequest() {
+        ChartSearchRequest request = runningRequestWithAnalysisImage();
+        when(searchRequestRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(request));
+
+        boolean failed = service.failIfActive(
+            100L,
+            ChartSearchErrorCode.SEARCH_ENGINE_TIMEOUT,
+            "Search engine request timed out."
+        );
+
+        assertThat(failed).isTrue();
+        assertThat(request.getStatus()).isEqualTo(ChartSearchRequestStatus.FAILED);
+        assertThat(request.getErrorCode()).isEqualTo("SEARCH_ENGINE_TIMEOUT");
+        assertThat(request.getLeaseExpiresAt()).isNull();
+    }
+
+    @Test
     void needsInputDoesNotOccupyAnExecutionLease() {
         ChartSearchRequest request = runningRequestWithAnalysisImage();
 
