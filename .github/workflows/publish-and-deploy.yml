@@ -194,10 +194,10 @@ jobs:
       - name: Check GitHub App credentials
         id: check
         env:
-          APP_ID: ${{ vars.CNT_DEPLOY_APP_ID }}
+          APP_CLIENT_ID: ${{ vars.CNT_DEPLOY_CLIENT_ID }}
           APP_PRIVATE_KEY: ${{ secrets.CNT_DEPLOY_APP_PRIVATE_KEY }}
         run: |
-          if [[ -n "$APP_ID" && -n "$APP_PRIVATE_KEY" ]]; then
+          if [[ -n "$APP_CLIENT_ID" && -n "$APP_PRIVATE_KEY" ]]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
             echo "Central deployment dispatch is enabled."
           else
@@ -225,7 +225,7 @@ jobs:
         id: app-token
         uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ vars.CNT_DEPLOY_APP_ID }}
+          client-id: ${{ vars.CNT_DEPLOY_CLIENT_ID }}
           private-key: ${{ secrets.CNT_DEPLOY_APP_PRIVATE_KEY }}
           owner: catchNextMoving
           repositories: deployment
