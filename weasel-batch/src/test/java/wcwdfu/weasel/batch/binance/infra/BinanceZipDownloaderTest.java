@@ -131,6 +131,38 @@ class BinanceZipDownloaderTest {
         }
     }
 
+    @Test
+    void shouldDeleteAnImportedZipInsideTheConfiguredStorageDirectory() throws IOException {
+        byte[] zipBody = "delete-after-import".getBytes(StandardCharsets.UTF_8);
+        startServer(zipBody, sha256(zipBody));
+        BinanceZipDownloader downloader = new BinanceZipDownloader(storageDirectory.toString());
+        DownloadedBinanceFile downloadedFile = downloader.download(
+            request(MarketType.SPOT),
+            sourceUrl("BTCUSDT-5m-2025-01-01.zip")
+        );
+
+        downloader.delete(downloadedFile);
+
+        assertThat(downloadedFile.path()).doesNotExist();
+    }
+
+    @Test
+    void shouldNotDeleteAPathOutsideTheConfiguredStorageDirectory() throws IOException {
+        BinanceZipDownloader downloader = new BinanceZipDownloader(storageDirectory.toString());
+        Path outsidePath = storageDirectory.resolveSibling("outside.zip");
+        Files.writeString(outsidePath, "keep");
+        DownloadedBinanceFile downloadedFile = new DownloadedBinanceFile(
+            outsidePath,
+            Files.size(outsidePath),
+            "abc123",
+            "SHA-256"
+        );
+
+        downloader.delete(downloadedFile);
+
+        assertThat(outsidePath).exists();
+    }
+
     private BinanceKlineIngestionRequest request(MarketType marketType) {
         return request(marketType, "BTCUSDT");
     }

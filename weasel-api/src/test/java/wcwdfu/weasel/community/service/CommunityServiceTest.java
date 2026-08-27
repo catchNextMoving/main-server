@@ -48,6 +48,8 @@ class CommunityServiceTest {
     private final CommunityPostViewService viewService = mock(CommunityPostViewService.class);
     private final CommunityAttachmentService attachmentService = mock(CommunityAttachmentService.class);
     private final CommunityAuditService auditService = mock(CommunityAuditService.class);
+    private final CommunityBookmarkService bookmarkService = mock(CommunityBookmarkService.class);
+    private final CommunityMyActivityService myActivityService = mock(CommunityMyActivityService.class);
     private CommunityService service;
     private CommunityActor actor;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -94,7 +96,9 @@ class CommunityServiceTest {
         service = new CommunityService(
             postService,
             commentService,
-            reactionService
+            reactionService,
+            bookmarkService,
+            myActivityService
         );
     }
 

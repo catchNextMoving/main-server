@@ -14,7 +14,8 @@ import wcwdfu.weasel.community.storage.CommunityAttachmentStorage;
 @Service
 public class CommunityAttachmentDeletionWorker {
     private static final Logger log = LoggerFactory.getLogger(CommunityAttachmentDeletionWorker.class);
-    private static final Duration MAX_RETRY_DELAY = Duration.ofHours(24);
+    private static final int MAX_ATTEMPTS = 3;
+    private static final Duration RETRY_DELAY = Duration.ofMinutes(1);
 
     private final CommunityAttachmentDeletionTaskRepository taskRepository;
     private final CommunityAttachmentStorage storage;
@@ -30,20 +31,12 @@ public class CommunityAttachmentDeletionWorker {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void deleteNow(Long taskId) {
         CommunityAttachmentDeletionTask task = taskRepository.findByIdForUpdate(taskId).orElse(null);
-        if (task == null) return;
+        if (task == null || !task.isPending()) return;
         try {
             storage.delete(task.getStorageProvider(), task.getStorageKey());
             taskRepository.delete(task);
         } catch (RuntimeException exception) {
-            Duration delay = retryDelay(task.getAttempts());
-            task.markFailure(exception.getMessage(), Instant.now().plus(delay));
-            log.warn(
-                "Community attachment deletion failed. taskId={}, storageKey={}, retryIn={}",
-                taskId,
-                task.getStorageKey(),
-                delay,
-                exception
-            );
+            markFailure(task, exception, "Community attachment deletion failed.");
         }
     }
 
@@ -60,21 +53,41 @@ public class CommunityAttachmentDeletionWorker {
             storage.delete(task.getStorageProvider(), task.getStorageKey());
             taskRepository.delete(task);
         } catch (RuntimeException exception) {
-            Duration delay = retryDelay(task.getAttempts());
-            task.markFailure(exception.getMessage(), Instant.now().plus(delay));
-            log.warn(
-                "Community attachment rollback cleanup failed. taskId={}, storageKey={}, retryIn={}",
-                task.getId(),
-                task.getStorageKey(),
-                delay,
-                exception
-            );
+            markFailure(task, exception, "Community attachment rollback cleanup failed.");
         }
     }
 
-    private Duration retryDelay(int attempts) {
-        long minutes = 1L << Math.min(attempts, 10);
-        Duration calculated = Duration.ofMinutes(minutes);
-        return calculated.compareTo(MAX_RETRY_DELAY) > 0 ? MAX_RETRY_DELAY : calculated;
+    private void markFailure(
+        CommunityAttachmentDeletionTask task,
+        RuntimeException exception,
+        String message
+    ) {
+        Instant failedAt = Instant.now();
+        boolean retryScheduled = task.markFailure(
+            exception.getMessage(),
+            failedAt,
+            failedAt.plus(RETRY_DELAY),
+            MAX_ATTEMPTS
+        );
+        if (retryScheduled) {
+            log.warn(
+                "{} taskId={}, storageKey={}, attempt={}, retryIn={}",
+                message,
+                task.getId(),
+                task.getStorageKey(),
+                task.getAttempts(),
+                RETRY_DELAY,
+                exception
+            );
+            return;
+        }
+        log.error(
+            "{} Task moved to DEAD. taskId={}, storageKey={}, attempts={}",
+            message,
+            task.getId(),
+            task.getStorageKey(),
+            task.getAttempts(),
+            exception
+        );
     }
 }

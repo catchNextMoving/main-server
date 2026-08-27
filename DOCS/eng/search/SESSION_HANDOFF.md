@@ -108,6 +108,9 @@ progressive search engine endpoints integrated
   - POST /api/v1/searches/input-pattern
   - POST /api/v1/searches/results
 chart_search_request.stage / input_pattern_json / search_context_json persistence
+effective_search_options_json / effective_search_options_hash checkpoint persistence
+progressive stage Idempotency-Key headers
+structured 400/409/503 machine-code parsing and bounded Retry-After handling
 searchProfile parsing and forwarding
 staged search engine call job
 SSE stream API
@@ -116,7 +119,7 @@ ASSISTANT INPUT_PATTERN_READY/SUCCEEDED/FAILED update
 frontend resultSet mapper
 ```
 
-`/api/v1/searches/input-pattern` with `status=ok` must include both `input_pattern` and `search_context`. `/api/v1/searches/results` with `status=ok` must include `result_set`. Missing required progressive fields are treated as a search-engine contract violation.
+`/api/v1/searches/input-pattern` with `status=ok` must include both `input_pattern` and `search_context`. V2 effective options/hash are persisted and forwarded unchanged to `/results`; a mismatch between the top-level hash and the context hash stops the pipeline. `/api/v1/searches/results` with `status=ok` must include `result_set`. Missing required progressive fields are treated as a search-engine contract violation.
 
 Spring builds `SearchEngineSearchRequest` and `SearchEngineResultsRequest` inside short transaction scopes and performs the search-engine HTTP calls with those plain DTOs. Do not pass a detached `ChartSearchRequest` entity across the HTTP boundary.
 
@@ -155,8 +158,8 @@ outcome calculation policy
 
 ## Next Discussion
 1. Keep the chat/SSE/polling image-search regression path working end-to-end.
-2. Add a live smoke test against the search engine progressive endpoints.
-3. Harden failure and timeout mapping.
+2. Run a live smoke test with Python `PROGRESSIVE_RESPONSE_V2_ENABLED=true`.
+3. Enable `SEARCH_IDEMPOTENCY_REQUIRED=true` after the V2 integration check.
 4. Operationally verify chart_window_feature_fixed_* generation.
 5. Implement multi-scale feature generation and automatic hybrid retrieval.
 

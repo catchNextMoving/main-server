@@ -111,6 +111,7 @@ public class CommunityPost {
     public long getDislikeCount() { return dislikeCount; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
+    public Instant getDeletedAt() { return deletedAt; }
     public boolean isDeleted() { return deletedAt != null; }
 
     public void updateContent(

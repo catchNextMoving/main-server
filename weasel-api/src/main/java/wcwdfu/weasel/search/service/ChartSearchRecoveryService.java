@@ -3,14 +3,14 @@ package wcwdfu.weasel.search.service;
 import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.context.event.EventListener;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import wcwdfu.weasel.search.config.ChartSearchExecutionProperties;
+import wcwdfu.weasel.search.domain.ChartSearchErrorCode;
 import wcwdfu.weasel.search.domain.ChartSearchRequestStatus;
 import wcwdfu.weasel.search.infra.ChartSearchRequestRepository;
 
@@ -37,12 +37,12 @@ public class ChartSearchRecoveryService {
         this.executionProperties = executionProperties;
     }
 
-    @EventListener(ApplicationReadyEvent.class)
-    public void recoverWhenApplicationIsReady() {
-        recover();
-    }
-
     @Scheduled(fixedDelayString = "${app.chart-search.recovery-interval-millis:60000}")
+    @SchedulerLock(
+        name = "weasel:api:chart-search-recovery",
+        lockAtMostFor = "5m",
+        lockAtLeastFor = "55s"
+    )
     public void recover() {
         PageRequest batch = PageRequest.of(0, executionProperties.recoveryBatchSize());
         List<Long> expiredIds = searchRequestRepository.findExpiredActiveIds(
@@ -54,7 +54,7 @@ public class ChartSearchRecoveryService {
             try {
                 jobService.failIfActive(
                     searchRequestId,
-                    "SEARCH_EXECUTION_LEASE_EXPIRED",
+                    ChartSearchErrorCode.SEARCH_ENGINE_TIMEOUT,
                     "Search execution was interrupted or exceeded its allowed time."
                 );
             } catch (RuntimeException exception) {

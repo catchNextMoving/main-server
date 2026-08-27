@@ -1,0 +1,84 @@
+# 중앙 자동배포 연동
+
+`release: vMAJOR.MINOR.PATCH` 또는 `release: vMAJOR.MINOR.PATCH-beta.N` 제목의 main 릴리스 PR을
+사용자가 머지하면 `.github/workflows/publish-and-deploy.yml`이 다음 순서로 실행된다. 전체 릴리스
+과정과 사용자 승인 단계는 `RELEASE_PROCESS_ko.md`를 따른다.
+
+1. PR merge 여부, PR 테스트 성공 상태, 제목의 릴리스 버전과 merge commit의 `main` ancestry를 검증한다.
+2. merge commit에 해당 버전의 annotated tag를 생성한다.
+3. 태그 버전을 적용해 `weasel-api`와 `weasel-batch` 실행 JAR을 빌드한다.
+4. `linux/amd64` 운영 이미지를 릴리스 버전 태그와 source SHA 태그로 GHCR에 게시한다.
+5. 두 이미지의 정확한 `sha256` digest를 확보한다.
+6. 중앙 배포 인증이 설정된 경우 각 서비스에 대해 `catchNextMoving/deployment`의 `deploy-service.yml`을 호출한다.
+
+`.github/workflows/develop-pull-request-test.yml`은 `develop` 대상 PR에서 소형 테스트를 실행하고,
+`.github/workflows/pull-request-test.yml`은 `main` 대상 PR에서 소형·중형 테스트를 실행한다. main PR
+머지 후 배포 Workflow에서는 동일한 테스트를 반복하지 않고 소형·중형이 모두 성공해야 기록되는
+`ci/pull-request-test/main` 상태를 확인한다.
+
+## 이미지와 중앙 서비스 식별자
+
+| 중앙 서비스 | GHCR 이미지 |
+|---|---|
+| `weasel-api` | `ghcr.io/catchnextmoving/weasel-api` |
+| `weasel-batch` | `ghcr.io/catchnextmoving/weasel-batch` |
+
+중앙 Workflow에는 태그가 아니라 `ghcr.io/...@sha256:<digest>` 형식의 불변 이미지 주소를 전달한다.
+`source_repository`와 `source_sha`에는 각각 GitHub Actions의 현재 저장소와 릴리스 태그가 가리키는
+`main` 커밋 SHA를 전달한다.
+
+## 중앙 호출 활성화
+
+다음 GitHub Actions 설정이 모두 존재할 때만 중앙 배포 호출이 활성화된다.
+
+- Repository Variable `CNT_DEPLOY_APP_ID`
+- Repository Secret `CNT_DEPLOY_APP_PRIVATE_KEY`
+
+둘 중 하나라도 없으면 이미지 게시는 정상적으로 수행하고 중앙 배포 호출만 건너뛴다. 중앙 Workflow
+또는 App 구성이 준비되지 않은 동안에는 위 Variable과 Secret을 등록하지 않는다.
+
+GitHub App `catchnext-deployment-dispatcher`는 `catchNextMoving/deployment` 저장소에 설치하고 Repository permission `Actions: write`를 부여한다. 호출 대상은 다음과 같다.
+
+```text
+POST /repos/catchNextMoving/deployment/actions/workflows/deploy-service.yml/dispatches
+ref: main
+```
+
+## 역할 경계
+
+이 저장소는 테스트, 애플리케이션 이미지 생성, GHCR 게시 및 중앙 Workflow 호출까지만 담당한다. 운영 Docker Compose, PostgreSQL migration 실행 순서, Nginx 전환, health 판정, Blue/Green 및 롤백은 중앙 `deployment` 저장소가 담당한다.
+
+- `weasel-api`: Blue/Green 배포 대상
+- `weasel-batch`: 단일 인스턴스 교체 대상이며 Blue와 Green에서 동시에 실행하지 않는다.
+
+## 운영 환경 주입
+
+운영 주소와 Secret은 이미지에 포함하지 않는다. 중앙 Compose가 서버의 비추적 환경파일 또는 Secret 저장소에서
+값을 읽어 컨테이너에 주입한다.
+
+- API와 Batch는 동일한 PostgreSQL에 `DB_PROD_URL`, `DB_PROD_USERNAME`, `DB_PROD_PASSWORD`로 연결한다.
+- API는 session-event Redis에 `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_DATABASE`로 연결한다.
+- 검색 idempotency Redis는 Python 검색엔진 소유이며 해당 서비스에 별도 접속정보를 주입한다.
+- Blue와 Green API는 동일한 PostgreSQL, session-event Redis와 첨부파일 영속 볼륨을 공유한다.
+
+## Batch 실행 계약
+
+운영 API 컨테이너는 호스트 systemd와 sudo를 호출하지 않는다. 자동 Batch와 어드민 수동 실행은 중앙 배포가
+`weasel-batch` 이미지를 one-shot 컨테이너로 기동한다. 수동 실행에는 숫자 request id만 전달하고, 같은 Job을
+동시에 두 컨테이너에서 실행하지 않는다. 중앙 실행기 연동 전에는 `admin.batch.manual.systemd.enabled`를
+비활성화한다.
+
+## Nginx 프록시 계약
+
+중앙 Nginx는 `/api/`, `/oauth2/`, `/login/` 요청을 현재 활성 API로 전달하고 다음 헤더를 보존한다.
+
+```nginx
+proxy_set_header Host $host;
+proxy_set_header X-Real-IP $remote_addr;
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+proxy_set_header X-Forwarded-Proto $scheme;
+proxy_set_header X-Forwarded-Host $host;
+```
+
+특히 `X-Forwarded-Proto`가 누락되면 Google OAuth callback이 `http`로 생성될 수 있다. API 운영 설정의
+`server.forward-headers-strategy=framework`와 함께 적용한다.

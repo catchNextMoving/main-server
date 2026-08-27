@@ -140,6 +140,15 @@ public class ChatService {
     }
 
     @Transactional
+    public ChatThreadResponse updateThreadTitle(String googleSub, Long threadId, String title) {
+        UserAccount user = userAccountService.getByGoogleSubOrThrow(googleSub);
+        ChatThread thread = findThread(user.getId(), threadId);
+        thread.updateTitle(contentSupport.normalizeEditableTitle(title));
+        threadRepository.flush();
+        return responseMapper.toThreadResponse(thread);
+    }
+
+    @Transactional
     public void deleteThread(String googleSub, Long threadId) {
         UserAccount user = userAccountService.getByGoogleSubOrThrow(googleSub);
         ChatThread thread = findThread(user.getId(), threadId);

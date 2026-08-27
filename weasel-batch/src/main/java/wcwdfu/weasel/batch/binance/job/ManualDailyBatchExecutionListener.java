@@ -9,6 +9,7 @@ import org.springframework.batch.core.listener.JobExecutionListener;
 import org.springframework.stereotype.Component;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataBatchExecutionStatus;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataBatchTriggerType;
+import wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract;
 
 @Component
 @RequiredArgsConstructor
@@ -50,7 +51,7 @@ public class ManualDailyBatchExecutionListener implements JobExecutionListener {
     }
 
     private Long requestId(JobExecution jobExecution) {
-        String value = jobExecution.getJobParameters().getString("manualRequestId");
+        String value = jobExecution.getJobParameters().getString(BinanceBatchObservationContract.MANUAL_REQUEST_ID);
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException("manual-request-id is required.");
         }
@@ -58,8 +59,8 @@ public class ManualDailyBatchExecutionListener implements JobExecutionListener {
     }
 
     private boolean supports(JobExecution jobExecution) {
-        return jobExecution.getJobParameters().getString("manualRequestId") != null
-            && BinanceKlineIngestionJobConfig.RUN_MANUAL_DAILY_PIPELINE_JOB_NAME.equals(
+        return jobExecution.getJobParameters().getString(BinanceBatchObservationContract.MANUAL_REQUEST_ID) != null
+            && BinanceBatchObservationContract.RUN_MANUAL_DAILY_PIPELINE_JOB.equals(
                 jobExecution.getJobInstance().getJobName()
             );
     }

@@ -364,11 +364,11 @@ feature generation batch는 기본적으로 symbol 단위 멀티스레딩으로 
 2. 검색엔진 입력용 고품질 analysis 임시 이미지 artifact 생성
 3. chart_search_request RUNNING 생성, analysis_image_json 포함
 4. ASSISTANT RUNNING 메시지 저장
-5. 검색엔진 서버 POST /api/v1/searches/input-pattern 호출, image part에는 analysis 이미지 사용
-6. input_pattern / search_context 저장
+5. 단계별 `Idempotency-Key`로 검색엔진 서버 POST /api/v1/searches/input-pattern 호출, image part에는 analysis 이미지 사용
+6. input_pattern / search_context / effective search options와 hash 저장
 7. ASSISTANT contentJson에 inputPattern 추가
 8. RUNNING + stage=INPUT_PATTERN_READY SSE 발행
-9. 검색엔진 서버 POST /api/v1/searches/results 호출
+9. 저장한 effective search options와 단계별 `Idempotency-Key`로 검색엔진 서버 POST /api/v1/searches/results 호출
 10. result_set을 chart_search_result_set과 ASSISTANT contentJson.resultSet에 저장
 11. chart_search_request SUCCEEDED + stage=COMPLETED 처리
 12. SSE 발행
@@ -394,6 +394,10 @@ search_context
   -> chart_search_request.search_context_json
   -> 다음 /api/v1/searches/results 요청 payload
 
+effective_search_options / effective_search_options_hash
+  -> chart_search_request.effective_search_options_json / effective_search_options_hash
+  -> Python이 실제 적용한 옵션을 손실 없이 다음 /api/v1/searches/results에 전달
+
 status/requestId/searchProfile/querySource/resultCount/topScore
   -> chart_search_result_set.summary_json
 
@@ -407,19 +411,18 @@ query/appliedOptions/warnings/missingFields
 top-N 후보별 row는 MVP에서 만들지 않는다.
 
 ## 에러와 확인 필요 상태
-검색엔진 서버가 아래 오류를 반환할 수 있다.
+메인 서버가 프론트에 제공하는 `FAILED` 공개 오류 코드는 아래 6개다.
 
 ```text
-CHART_REGION_NOT_DETECTED
-TIMEFRAME_REQUIRED
-TIME_UNIT_REQUIRED
-SYMBOL_REQUIRED
-METADATA_CONFLICT
+SEARCH_ENGINE_UNAVAILABLE
 SEARCH_ENGINE_TIMEOUT
-SEARCH_ENGINE_INTERNAL_ERROR
+IMAGE_ANALYSIS_FAILED
+PATTERN_EXTRACTION_FAILED
+INVALID_REQUEST
+UNKNOWN_SEARCH_ERROR
 ```
 
-현재 메인 서버는 일반 실패를 `FAILED`로 처리한다. 검색엔진 서버가 `needs_clarification`을 반환하면 `NEEDS_INPUT`으로 저장한다.
+현재 메인 서버는 일반 실패를 `FAILED`로 처리하고 검색엔진 서버의 내부 코드를 공개 코드로 변환한다. 사용자용 문장은 응답에 포함하지 않으며 프론트가 현재 언어로 번역한다. 검색엔진 서버가 `needs_clarification`을 반환하면 `NEEDS_INPUT`으로 저장한다.
 
 ## 현재 구현 상태
 구현됨:
@@ -441,6 +444,9 @@ multi_scale chart window feature generation 별도 batch Job
   - POST /api/v1/searches/input-pattern
   - POST /api/v1/searches/results
 chart_search_request.stage / input_pattern_json / search_context_json 저장
+effective_search_options_json / effective_search_options_hash 체크포인트 저장
+progressive 단계별 Idempotency-Key와 400/409/503 machine code 처리
+REQUEST_IN_PROGRESS / IDEMPOTENCY_STORE_UNAVAILABLE Retry-After 기반 최대 3회 시도
 검색 설정 searchProfile 파싱과 검색엔진 요청 전달
 ASSISTANT RUNNING 메시지 생성
 검색엔진 서버 단계별 호출 job

@@ -5,6 +5,7 @@ import java.time.Instant;
 public record CommunityCommentResponse(
     String id,
     String postId,
+    String postCategory,
     String parentCommentId,
     int depth,
     CommunityAuthorResponse author,
@@ -15,6 +16,7 @@ public record CommunityCommentResponse(
     long dislikeCount,
     String myReaction,
     boolean isAuthor,
-    boolean isDeleted
+    boolean isDeleted,
+    boolean isPostDeleted
 ) {
 }

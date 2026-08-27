@@ -42,6 +42,7 @@ GET /api/v1/market/catalog
 
 ```json
 {
+  "defaultListingId": "binance-perp-btcusdt",
   "assetClasses": [
     {
       "id": "crypto",
@@ -75,15 +76,17 @@ GET /api/v1/market/catalog
   ],
   "symbols": [
     {
-      "id": "binance-spot-btcusdt",
+      "id": "binance-perp-btcusdt",
       "assetClass": "crypto",
       "exchange": "BINANCE",
-      "instrumentType": "spot_pair",
-      "productForm": "cash",
-      "marketType": "SPOT",
-      "market": "spot",
+      "instrumentType": "perpetual_future",
+      "productForm": "derivative",
+      "marketType": "USD_M_FUTURES",
+      "market": "futures",
       "symbol": "BTCUSDT",
-      "displayName": "BTC/USDT",
+      "status": "TRADING",
+      "tradingSupported": true,
+      "displayName": "BTC/USDT Perp",
       "baseSymbol": "BTC",
       "quoteSymbol": "USDT",
       "dataProvider": "binance",
@@ -95,7 +98,13 @@ GET /api/v1/market/catalog
 ```
 
 ### Catalog 생성 규칙
+- `defaultListingId`는 현재 거래 중인 Binance USD-M BTCUSDT 무기한 선물의 DB 저장 listing ID다.
+- 해당 listing이 없거나 `TRADING` 상태가 아니면 `defaultListingId`는 `null`이다.
+- `defaultListingId`가 null이 아니면 같은 응답의 `symbols[].id` 중 정확히 하나와 일치한다.
 - `assetClasses`, `exchanges`, `instrumentTypes`, `symbols`는 모든 `market_symbol` catalog row에서 생성한다.
+- `symbols`는 과거 차트 조회를 위해 현재 거래 중인 listing과 거래가 종료된 listing을 모두 포함한다.
+- `symbols[].status`는 `TRADING`, `BREAK`, `HALT`, `DELISTED`, `UNKNOWN` 중 하나다.
+- `symbols[].tradingSupported`는 `status`가 `TRADING`일 때만 `true`다. 프론트는 현재 거래지원 여부 표시에 이 필드를 사용하고, 거래 미지원 listing도 과거 캔들 조회용 목록에는 유지한다.
 - `assetClass`, 정확한 `instrumentType`, `productForm`은 서로 독립된 분류다.
 - `market`은 기존 프론트 호환 필드로 유지하며, 신규 필터는 `productForm`과 정확한 `instrumentType`을 사용한다.
 - `supportedTimeframes`는 `kline_interval.enabled = true`인 값 중 백엔드가 지원하는 순서 목록에 포함된 값만 반환한다.

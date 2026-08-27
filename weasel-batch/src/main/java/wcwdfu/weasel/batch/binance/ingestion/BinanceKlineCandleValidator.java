@@ -37,6 +37,7 @@ public class BinanceKlineCandleValidator {
         Duration intervalDuration = Duration.ofMinutes(intervalDurationMinutes);
 
         List<Instant> duplicateOpenTimes = new ArrayList<>();
+        List<BinanceKlineContinuityGap> continuityGaps = new ArrayList<>();
         List<ParsedKlineCandle> normalizedCandles = removeExactDuplicates(candles, duplicateOpenTimes);
         ParsedKlineCandle previous = null;
         for (ParsedKlineCandle candle : normalizedCandles) {
@@ -53,11 +54,27 @@ public class BinanceKlineCandleValidator {
             }
             if (previous != null) {
                 Instant expectedOpenTime = previous.openTime().plus(intervalDuration);
-                if (!candle.openTime().equals(expectedOpenTime)) {
+                if (candle.openTime().isBefore(expectedOpenTime)) {
                     throw new IllegalStateException(
-                        "Binance kline candles are out of order or discontinuous. expectedOpenTime="
+                        "Binance kline candles are out of order. expectedOpenTime="
                             + expectedOpenTime + ", actualOpenTime=" + candle.openTime()
                     );
+                }
+                if (candle.openTime().isAfter(expectedOpenTime)) {
+                    Duration missingDuration = Duration.between(expectedOpenTime, candle.openTime());
+                    long intervalNanos = intervalDuration.toNanos();
+                    long missingNanos = missingDuration.toNanos();
+                    if (missingNanos % intervalNanos != 0) {
+                        throw new IllegalStateException(
+                            "Binance kline candle open time is not aligned to the interval. expectedOpenTime="
+                                + expectedOpenTime + ", actualOpenTime=" + candle.openTime()
+                        );
+                    }
+                    continuityGaps.add(new BinanceKlineContinuityGap(
+                        expectedOpenTime,
+                        candle.openTime(),
+                        missingNanos / intervalNanos
+                    ));
                 }
             }
             previous = candle;
@@ -65,7 +82,8 @@ public class BinanceKlineCandleValidator {
         return new BinanceKlineValidationResult(
             normalizedCandles,
             duplicateOpenTimes.size(),
-            duplicateOpenTimes
+            duplicateOpenTimes,
+            continuityGaps
         );
     }
 

@@ -18,6 +18,7 @@ public interface CommunityPostSummaryProjection {
     long getDislikeCount();
     Instant getCreatedAt();
     Instant getUpdatedAt();
+    Instant getDeletedAt();
 
     interface AuthorProjection {
         Long getId();

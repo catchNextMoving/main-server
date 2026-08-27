@@ -96,6 +96,27 @@ GET /api/v1/chat/threads?limit=20
 
 Render the returned order as-is.
 
+## Update a Thread Title
+```text
+PATCH /api/v1/chat/threads/{threadId}
+Content-Type: application/json
+```
+
+Request:
+
+```json
+{
+  "title": "New analysis title"
+}
+```
+
+The title is required and must contain 1 to 120 characters after whitespace normalization. The
+success response is the updated `ChatThreadResponse`; update both the active thread and the sidebar
+entry from its `id`, `title`, and `updatedAt` fields.
+
+A blank or overlong title returns `400 CHAT_INVALID_REQUEST`. A thread that is not owned by the
+current user or has been deleted returns `404 CHAT_THREAD_NOT_FOUND`.
+
 ## Delete Thread
 ```text
 DELETE /api/v1/chat/threads/{threadId}
@@ -171,7 +192,8 @@ The backend does not create or delete sessions automatically. The frontend shoul
 GET /api/v1/chat/threads/{threadId}/messages?limit=50
 ```
 
-Messages are returned in ascending order. Use `attachments[].contentUrl` for images.
+Messages are returned in ascending order. Use `attachments[].contentUrl` for images and display the
+user-provided original image filename from `attachments[].originalFilename`.
 `messages[].userTurnIndex` is the 1-based index of the `USER` message within the thread. It is `null` for `ASSISTANT` messages.
 
 Example:
@@ -184,7 +206,23 @@ Example:
   "userTurnIndex": 18,
   "content": "Find similar sections.",
   "contentJson": {},
-  "attachments": [],
+  "attachments": [
+    {
+      "id": 201,
+      "type": "IMAGE",
+      "storageProvider": "LOCAL",
+      "storageKey": "chat-attachments/2026/08/1/example/display.jpg",
+      "originalFilename": "bitcoin chart 2026.png",
+      "mimeType": "image/jpeg",
+      "fileSizeBytes": 182340,
+      "width": 1080,
+      "height": 1920,
+      "sha256": "example-sha256",
+      "metadataJson": {},
+      "contentUrl": "/api/v1/chat/attachments/201/content",
+      "createdAt": 1770000000
+    }
+  ],
   "createdAt": 1770000000
 }
 ```
@@ -195,7 +233,45 @@ GET /api/v1/chart-search/stream?threadId={threadId}
 Accept: text/event-stream
 ```
 
-Event name:
+The session cookie is required in both local and production environments. When the local frontend
+uses a different origin, connect with `new EventSource(url, { withCredentials: true })`. SSE uses a
+safe GET request and does not require a CSRF header.
+
+Initial event order:
+
+```text
+connected
+snapshot
+```
+
+`connected` includes the server-recommended reconnect delay in the SSE `retry` field. `snapshot`
+restores durable database state that may have changed while the client was disconnected. It contains
+up to the latest 50 search requests in descending creation order.
+
+```json
+{
+  "threadId": 10,
+  "serverTime": 1770000012,
+  "requests": [
+    {
+      "requestId": 100,
+      "threadId": 10,
+      "userMessageId": 101,
+      "assistantMessageId": 102,
+      "status": "RUNNING",
+      "stage": "SEARCHING",
+      "searchMode": "IMAGE_ONLY",
+      "assistantContentJson": {},
+      "errorCode": null,
+      "errorMessage": null,
+      "createdAt": 1770000000,
+      "completedAt": null
+    }
+  ]
+}
+```
+
+Search progress event name:
 
 ```text
 chart-search
@@ -216,14 +292,21 @@ Event data:
 }
 ```
 
-Use SSE as the main update path. Update the matching assistant message by `assistantMessageId`.
+Use SSE as the main update path. Update the matching assistant message by `assistantMessageId`. The
+server writes an SSE comment heartbeat every 15 seconds; it is not delivered as a JavaScript event.
+During deployment shutdown the server emits `server-restarting` and completes the connection. Keep
+the browser's `EventSource` automatic reconnect behavior enabled so it connects to the new instance.
+
+Redis Pub/Sub events are transient notifications and are not replayed. `Last-Event-ID` replay is not
+supported. After reconnect, apply `snapshot` as the durable database state. Events can be duplicated,
+so merge them idempotently by `requestId`.
 
 ## Poll Search Status
 ```text
 GET /api/v1/chart-search/requests/{requestId}
 ```
 
-Use polling as a fallback if SSE reconnect fails or if the client needs to restore state after reload.
+Use polling if SSE reconnect fails, after reload, or to verify the final state of a specific request.
 
 ## Assistant States
 Running:
@@ -288,22 +371,27 @@ Failed:
 {
   "status": "FAILED",
   "stage": "FAILED",
-  "message": "Search failed.",
+  "message": null,
   "inputPattern": {},
   "resultSet": null,
-  "errorCode": "SEARCH_FAILED",
-  "errorMessage": "..."
+  "errorCode": "SEARCH_ENGINE_UNAVAILABLE"
 }
 ```
+
+For `FAILED`, translate the public `errorCode` in the frontend. Supported codes are `SEARCH_ENGINE_UNAVAILABLE`, `SEARCH_ENGINE_TIMEOUT`, `IMAGE_ANALYSIS_FAILED`, `PATTERN_EXTRACTION_FAILED`, `INVALID_REQUEST`, and `UNKNOWN_SEARCH_ERROR`. Treat missing or unknown codes as `UNKNOWN_SEARCH_ERROR`; do not render backend diagnostic text.
 
 ## Frontend Rules
 ```text
 Disable send until image attachment is ready.
 Disable duplicate send while request is in flight.
 After POST success, reload messages or subscribe to updates.
+Merge snapshot entries by requestId after the connected event.
+Keep EventSource auto-reconnect enabled after server-restarting or network errors.
+Treat the reconnect snapshot as the authoritative database state.
+Apply duplicate chart-search events idempotently.
 Render RUNNING as loading, but show the input pattern card first when contentJson.inputPattern exists.
 Render SUCCEEDED from contentJson.inputPattern and contentJson.resultSet.
-Render FAILED as an error message and keep inputPattern if present.
+Render FAILED from the localized errorCode and keep inputPattern if present.
 Ignore unknown stage values and render from status/inputPattern/resultSet.
 ```
 
@@ -314,6 +402,7 @@ Implemented:
 USER message persistence
 image attachment persistence
 thread soft delete
+thread title update
 thread/process limit enforcement
 chart_search_request creation
 ASSISTANT RUNNING message persistence

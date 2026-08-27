@@ -88,7 +88,7 @@ GET /api/v1/subscriptions/me
 - `token_max`: 44,900원, 5,445토큰.
 
 1. 프론트에서 만료, 환불, 즉시 지급 동의 체크를 받은 뒤 `POST /api/v1/payments/one-time/prepare`를 호출한다.
-2. 응답의 `storeId`, `channelKey`, `paymentId`, `orderName`, `amount`, `currency`로 PortOne `requestPayment`를 호출한다.
+2. 응답의 `storeId`, `channelKey`, `paymentId`, `orderName`, `amount`, `currency`, `customer`로 PortOne `requestPayment`를 호출한다.
 3. PortOne 클라이언트 결제 성공 후 `POST /api/v1/payments/one-time/confirm`을 호출한다.
 4. 백엔드 confirm 성공 후에만 토큰 지급 완료로 처리한다.
 5. 환불 요청은 `POST /api/v1/payments/one-time/refund`를 호출한다.
@@ -112,11 +112,16 @@ GET /api/v1/subscriptions/me
 ## 구독 결제 플로우
 1. 화면 진입 시 `GET /api/v1/subscriptions/me`로 현재 구독 상태를 조회한다.
 2. 플랜 선택 후 `POST /api/v1/subscriptions/prepare`를 호출한다. `planCode`는 `plus` 또는 `plus_x2`다.
-3. 응답의 `storeId`, `channelKey`, `billingKeyMethod`로 PortOne `requestIssueBillingKey`를 호출한다.
+3. 응답의 `storeId`, `channelKey`, `billingKeyMethod`, `issueId`, `issueName`, `customer`로 PortOne `requestIssueBillingKey`를 호출한다.
 4. PortOne에서 빌링키를 받으면 `POST /api/v1/subscriptions/start`를 호출한다.
 5. 응답의 `subscriptionActivated=true`일 때만 구독 접근권을 활성화한다.
 6. 해지는 `POST /api/v1/subscriptions/cancel`을 호출한다. 다음 결제 예약은 취소되지만 `currentPeriodEnd`까지 접근권은 유지된다.
 7. 플랜 변경은 `POST /api/v1/subscriptions/change-plan`을 호출한다. 업그레이드는 차액만 즉시 결제하고 차액 토큰만 즉시 지급한다. 다운그레이드는 다음 결제일부터 반영되며 `scheduledPlanCode`로 예정 플랜을 표시한다.
+
+`customer`는 `{ customerId, fullName, phoneNumber, email }` 형태다. `phoneNumber`는 마이페이지의
+`PATCH /api/v1/auth/me`에서 먼저 등록해야 한다. 이 값은 KG이니시스 결제 연락처이며 별도
+본인인증 완료를 의미하지 않는다. 국제 사용자는 국가번호를 포함한 E.164 번호를 등록해야 하며,
+연락처가 없으면 결제 준비 API는 `409 PAYMENT_PHONE_REQUIRED`를 반환한다. 프론트는 이 코드를 기준으로 마이페이지의 전화번호 입력을 안내할 수 있다.
 
 ## 구독 플랜 변경
 ```text
@@ -174,6 +179,7 @@ POST /api/v1/subscriptions/change-plan
 에러 코드:
 
 - `INVALID_PAYMENT_REQUEST`: 요청값 누락/오류, 존재하지 않는 결제/상품/플랜, 현재 사용자 소유가 아닌 결제. HTTP 400.
+- `PAYMENT_PHONE_REQUIRED`: 결제 고객 전화번호 미등록. `details.parameter`는 `phoneNumber`. HTTP 409.
 - `PAYMENT_STATE_CONFLICT`: 요청 형식은 맞지만 현재 상태상 처리 불가. 중복 환불, 토큰 사용 후 환불, 환불 가능 기간 만료, 이미 활성 구독 존재, 활성 구독 없음 등이 해당한다. HTTP 409.
 - `PORTONE_API_ERROR`: 백엔드가 PortOne API 호출 중 실패. HTTP 502. 프론트는 결제/환불 성공으로 처리하면 안 된다.
 - `PAYMENT_REQUEST_REJECTED`: 웹훅 서명 오류처럼 명시적으로 거절된 요청. HTTP 상태는 거절 사유를 따른다.

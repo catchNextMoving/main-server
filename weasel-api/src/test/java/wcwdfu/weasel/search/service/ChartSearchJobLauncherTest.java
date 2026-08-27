@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.core.task.TaskRejectedException;
+import wcwdfu.weasel.search.domain.ChartSearchErrorCode;
 
 class ChartSearchJobLauncherTest {
 
@@ -46,7 +47,7 @@ class ChartSearchJobLauncherTest {
 
         verify(jobService).failIfActive(
             100L,
-            "SEARCH_QUEUE_REJECTED",
+            ChartSearchErrorCode.UNKNOWN_SEARCH_ERROR,
             "Search capacity is temporarily full."
         );
     }

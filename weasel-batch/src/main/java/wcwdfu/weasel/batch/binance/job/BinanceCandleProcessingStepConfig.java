@@ -1,5 +1,11 @@
 package wcwdfu.weasel.batch.binance.job;
 
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.AFFECTED_ROW_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.ENSURED_MONTH_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.GENERATED_WINDOW_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.SELECTED_SYMBOL_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.SKIPPED_WINDOW_COUNT;
+
 import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.step.Step;
 import org.springframework.batch.core.step.builder.StepBuilder;
@@ -35,7 +41,7 @@ public class BinanceCandleProcessingStepConfig {
                     request.endMonth()
                 );
                 contribution.getStepExecution().getExecutionContext()
-                    .putInt("ensuredMonthCount", ensuredMonthCount);
+                    .putInt(ENSURED_MONTH_COUNT, ensuredMonthCount);
                 return RepeatStatus.FINISHED;
             }, transactionManager)
             .build();
@@ -54,7 +60,7 @@ public class BinanceCandleProcessingStepConfig {
                     KlineCandleAggregationRequest.from(environment)
                 );
                 contribution.getStepExecution().getExecutionContext()
-                    .putInt("affectedRowCount", result.affectedRowCount());
+                    .putInt(AFFECTED_ROW_COUNT, result.affectedRowCount());
                 return RepeatStatus.FINISHED;
             }, transactionManager)
             .build();
@@ -73,10 +79,10 @@ public class BinanceCandleProcessingStepConfig {
                     ChartWindowFeatureGenerationRequest.from(environment)
                 );
                 var context = contribution.getStepExecution().getExecutionContext();
-                context.putInt("selectedSymbolCount", result.selectedSymbolCount());
-                context.putLong("generatedWindowCount", result.generatedWindowCount());
-                context.putLong("affectedRowCount", result.affectedRowCount());
-                context.putLong("skippedWindowCount", result.skippedWindowCount());
+                context.putInt(SELECTED_SYMBOL_COUNT, result.selectedSymbolCount());
+                context.putLong(GENERATED_WINDOW_COUNT, result.generatedWindowCount());
+                context.putLong(AFFECTED_ROW_COUNT, result.affectedRowCount());
+                context.putLong(SKIPPED_WINDOW_COUNT, result.skippedWindowCount());
                 return RepeatStatus.FINISHED;
             }, transactionManager)
             .build();

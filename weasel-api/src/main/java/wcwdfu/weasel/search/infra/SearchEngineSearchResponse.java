@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import wcwdfu.weasel.search.domain.ChartSearchEffectiveOptions;
 import wcwdfu.weasel.search.domain.ChartSearchInputPattern;
 
 @JsonIgnoreProperties(ignoreUnknown = false)
@@ -23,6 +24,10 @@ public record SearchEngineSearchResponse(
     Map<String, Object> resultSet,
     @JsonProperty("search_context")
     Map<String, Object> searchContext,
+    @JsonProperty("effective_search_options")
+    ChartSearchEffectiveOptions effectiveSearchOptions,
+    @JsonProperty("effective_search_options_hash")
+    String effectiveSearchOptionsHash,
     Query query,
     @JsonProperty("search_options")
     SearchOptions searchOptions,
@@ -31,6 +36,38 @@ public record SearchEngineSearchResponse(
     List<String> missingFields,
     List<Result> results
 ) {
+
+    public SearchEngineSearchResponse(
+        String status,
+        String requestId,
+        String searchProfile,
+        String querySource,
+        ChartSearchInputPattern inputPattern,
+        Map<String, Object> resultSet,
+        Map<String, Object> searchContext,
+        Query query,
+        SearchOptions searchOptions,
+        List<Warning> warnings,
+        List<String> missingFields,
+        List<Result> results
+    ) {
+        this(
+            status,
+            requestId,
+            searchProfile,
+            querySource,
+            inputPattern,
+            resultSet,
+            searchContext,
+            null,
+            null,
+            query,
+            searchOptions,
+            warnings,
+            missingFields,
+            results
+        );
+    }
 
     @JsonIgnoreProperties(ignoreUnknown = false)
     public record Warning(

@@ -1,0 +1,10 @@
+**
+!Dockerfile
+!weasel-api/
+!weasel-api/build/
+!weasel-api/build/libs/
+!weasel-api/build/libs/weasel-api.jar
+!weasel-batch/
+!weasel-batch/build/
+!weasel-batch/build/libs/
+!weasel-batch/build/libs/weasel-batch.jar

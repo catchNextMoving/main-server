@@ -3,6 +3,8 @@ package wcwdfu.weasel.user.account.service;
 import java.time.Instant;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import wcwdfu.weasel.user.account.domain.DuplicateNicknameException;
+import wcwdfu.weasel.user.account.domain.NicknamePolicy;
 import wcwdfu.weasel.user.account.domain.UserAccount;
 import wcwdfu.weasel.user.account.infra.UserAccountRepository;
 import wcwdfu.weasel.user.credit.domain.UserCreditWallet;
@@ -21,14 +23,13 @@ public class UserAccountService {
         String googleSub,
         String email,
         boolean emailVerified,
-        String nickname,
         String name,
         String pictureUrl
     ) {
         Instant now = Instant.now();
         return userAccountRepository.findByGoogleSub(googleSub)
             .map(existing -> {
-                existing.updateProfile(email, emailVerified, nickname, name, pictureUrl, now);
+                existing.updateGoogleProfile(email, emailVerified, name, pictureUrl, now);
                 return existing;
             })
             .orElseGet(() -> {
@@ -36,7 +37,7 @@ public class UserAccountService {
                     googleSub,
                     email,
                     emailVerified,
-                    nickname,
+                    uniqueDefaultNickname(email),
                     name,
                     pictureUrl,
                     now
@@ -51,4 +52,35 @@ public class UserAccountService {
         return userAccountRepository.findByGoogleSub(googleSub)
             .orElseThrow(() -> new IllegalStateException("User not found for google_sub: " + googleSub));
     }
+
+    @Transactional
+    public UserAccount getByGoogleSubForUpdateOrThrow(String googleSub) {
+        return userAccountRepository.findByGoogleSubForUpdate(googleSub)
+            .orElseThrow(() -> new IllegalStateException("User not found for google_sub: " + googleSub));
+    }
+
+    @Transactional
+    public void changeNickname(UserAccount user, String nickname, Instant changedAt) {
+        String normalizedNickname = NicknamePolicy.normalizeAndValidate(nickname);
+        if (user.getNickname().equals(normalizedNickname)) return;
+        userAccountRepository.lockNicknameNamespace(normalizedNickname);
+        if (userAccountRepository.existsByNicknameIgnoreCaseAndIdNot(normalizedNickname, user.getId())) {
+            throw new DuplicateNicknameException();
+        }
+        user.changeNickname(normalizedNickname, changedAt);
+        userAccountRepository.flush();
+    }
+
+    private String uniqueDefaultNickname(String email) {
+        String baseNickname = NicknamePolicy.fromEmail(email);
+        userAccountRepository.lockNicknameNamespace(baseNickname);
+        if (!userAccountRepository.existsByNicknameIgnoreCase(baseNickname)) return baseNickname;
+        for (long suffix = 2; suffix < Long.MAX_VALUE; suffix++) {
+            String candidate = NicknamePolicy.withSuffix(baseNickname, suffix);
+            userAccountRepository.lockNicknameNamespace(candidate);
+            if (!userAccountRepository.existsByNicknameIgnoreCase(candidate)) return candidate;
+        }
+        throw new IllegalStateException("A unique default nickname could not be generated.");
+    }
+
 }

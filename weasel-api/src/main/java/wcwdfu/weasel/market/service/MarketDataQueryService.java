@@ -26,6 +26,7 @@ import wcwdfu.weasel.market.candle.domain.KlineInterval;
 import wcwdfu.weasel.market.candle.infra.KlineCandleRepository;
 import wcwdfu.weasel.market.candle.infra.KlineIntervalRepository;
 import wcwdfu.weasel.market.symbol.domain.MarketSymbol;
+import wcwdfu.weasel.market.symbol.domain.MarketSymbolStatus;
 import wcwdfu.weasel.market.symbol.infra.MarketSymbolRepository;
 
 @Service
@@ -51,15 +52,18 @@ public class MarketDataQueryService {
     private final MarketSymbolRepository marketSymbolRepository;
     private final KlineIntervalRepository intervalRepository;
     private final KlineCandleRepository candleRepository;
+    private final MarketCatalogDefaultPolicy defaultPolicy;
 
     public MarketDataQueryService(
         MarketSymbolRepository marketSymbolRepository,
         KlineIntervalRepository intervalRepository,
-        KlineCandleRepository candleRepository
+        KlineCandleRepository candleRepository,
+        MarketCatalogDefaultPolicy defaultPolicy
     ) {
         this.marketSymbolRepository = marketSymbolRepository;
         this.intervalRepository = intervalRepository;
         this.candleRepository = candleRepository;
+        this.defaultPolicy = defaultPolicy;
     }
 
     public MarketCatalogResponse catalog() {
@@ -71,6 +75,7 @@ public class MarketDataQueryService {
             .toList();
 
         return new MarketCatalogResponse(
+            defaultPolicy.resolveListingId(symbols),
             symbols.stream()
                 .map(MarketSymbol::getAssetClass)
                 .distinct()
@@ -219,6 +224,8 @@ public class MarketDataQueryService {
             symbol.getMarketTypeCode(),
             legacyMarket(symbol),
             symbol.getSymbol(),
+            symbol.getStatus().name(),
+            symbol.getStatus() == MarketSymbolStatus.TRADING,
             MarketListings.displayName(symbol),
             symbolParts.baseSymbol(),
             symbolParts.quoteSymbol(),

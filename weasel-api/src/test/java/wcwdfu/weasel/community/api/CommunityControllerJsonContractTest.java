@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.MediaType;
@@ -28,6 +29,7 @@ import wcwdfu.weasel.community.service.CommunityActorResolver;
 import wcwdfu.weasel.community.service.CommunityAttachmentService;
 import wcwdfu.weasel.community.service.CommunityService;
 
+@Tag("medium")
 class CommunityControllerJsonContractTest {
     private final JsonMapper objectMapper = JsonMapper.builder().findAndAddModules().build();
     private final CommunityService communityService = mock(CommunityService.class);
@@ -61,6 +63,7 @@ class CommunityControllerJsonContractTest {
             0,
             0,
             null,
+            false,
             true,
             false,
             List.of()

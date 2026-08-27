@@ -106,6 +106,9 @@ chart_window_feature 사전 생성 batch 초기 구현
   - POST /api/v1/searches/input-pattern
   - POST /api/v1/searches/results
 chart_search_request.stage / input_pattern_json / search_context_json 저장
+effective_search_options_json / effective_search_options_hash 체크포인트 저장
+progressive 단계별 Idempotency-Key 전송
+400/409/503 machine code 및 Retry-After 기반 제한적 재시도
 검색 설정 searchProfile 파싱과 검색엔진 요청 전달
 ASSISTANT RUNNING 메시지 생성
 검색엔진 서버 단계별 호출 job
@@ -131,7 +134,7 @@ V12는 `chart_window_feature_multi_scale`을 추가한다. raw window 48/72/96/1
 로컬 PostgreSQL 18.3에는 pgvector 0.8.3이 설치되어 있고, V7 migration과 작은 범위 feature generation 검증이 완료됐다.
 검증 범위: BTCUSDT, SPOT/USD_M_FUTURES, 1h, window_size 12, 2024-01, 368 rows.
 검색엔진 서버 응답 DTO는 최신 계약의 고정 필드를 typed record로 받는다. mock 결과 생성 경로는 제거했다.
-`/api/v1/searches/input-pattern`의 `status=ok` 응답은 `input_pattern`과 `search_context`를 반드시 포함해야 한다. `/api/v1/searches/results`의 `status=ok` 응답은 `result_set`을 반드시 포함해야 한다. 누락 시 메인서버는 검색엔진 계약 위반으로 실패 처리한다.
+`/api/v1/searches/input-pattern`의 `status=ok` 응답은 `input_pattern`과 `search_context`를 반드시 포함해야 한다. V2 응답의 effective options/hash는 DB에 저장하고 `/results`에 그대로 전달하며 최상위 hash와 context hash가 다르면 호출을 중단한다. `/api/v1/searches/results`의 `status=ok` 응답은 `result_set`을 반드시 포함해야 한다. 누락 시 메인서버는 검색엔진 계약 위반으로 실패 처리한다.
 
 Spring은 짧은 transaction 안에서 `SearchEngineSearchRequest`, `SearchEngineResultsRequest` plain DTO를 만들고, 검색엔진 HTTP 호출은 이 DTO로 수행한다. detached `ChartSearchRequest` entity를 HTTP 경계 밖으로 넘기지 않는다.
 
@@ -164,8 +167,8 @@ outcome 계산 기준 확정
 
 ## 다음 논의 시작점
 1. 실제 검색 기능이 chat/SSE/polling까지 end-to-end로 동작하는 회귀 테스트를 유지한다.
-2. 검색엔진 서버 progressive endpoint를 띄운 live smoke test를 추가한다.
-3. 실패 응답과 timeout을 `FAILED` 또는 `NEEDS_INPUT`으로 매핑하는 기준을 보강한다.
+2. Python `PROGRESSIVE_RESPONSE_V2_ENABLED=true` 상태에서 effective options/hash 통합 smoke test를 수행한다.
+3. 통합 확인 후 `SEARCH_IDEMPOTENCY_REQUIRED=true`를 활성화한다.
 4. chart_window_feature_fixed_* batch generation을 운영 데이터 범위로 검증한다.
 
 ## 설계 메모

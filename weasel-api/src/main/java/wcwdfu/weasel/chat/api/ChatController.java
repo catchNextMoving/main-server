@@ -12,13 +12,16 @@ import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import wcwdfu.weasel.chat.api.request.ChatContentJsonRequest;
+import wcwdfu.weasel.chat.api.request.UpdateChatThreadTitleRequest;
 import wcwdfu.weasel.chat.api.response.ChatMessageListResponse;
 import wcwdfu.weasel.chat.api.response.ChatMessageResponse;
 import wcwdfu.weasel.chat.api.response.ChatThreadListResponse;
@@ -63,6 +66,15 @@ public class ChatController {
         @PathVariable Long threadId
     ) {
         return chatService.thread(googleSub(principal), threadId);
+    }
+
+    @PatchMapping("/threads/{threadId}")
+    public ChatThreadResponse updateThreadTitle(
+        @AuthenticationPrincipal OAuth2User principal,
+        @PathVariable Long threadId,
+        @RequestBody UpdateChatThreadTitleRequest request
+    ) {
+        return chatService.updateThreadTitle(googleSub(principal), threadId, request.title());
     }
 
     @DeleteMapping("/threads/{threadId}")

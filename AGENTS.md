@@ -65,12 +65,20 @@ Service identity: "Historical Crypto Chart Similarity Search"
 ## 5) Commit Rules
 - Commit messages must use an English prefix and Korean content.
   Example: `feat: <Korean summary>`
-- When a commit needs additional detail, use multiple `-m` paragraphs with concise summaries of the main contents, not chronological work logs.
+- Use a subject-only commit when no additional explanation is necessary.
+- Only when reasons, impact, or other essential context must be recorded, use multiple `-m` arguments and write each body item as `- <Korean explanation>`.
+- Do not add a commit body merely to repeat file changes or implementation details already clear from the subject and diff.
 - When the work should be split into multiple commits, separate commits by cohesive units of change.
 
 ## 6) Branch and Pull Request Workflow
-- Always perform each task on a newly created, dedicated branch. Do not make task changes directly on the base branch.
-- Before starting a task, check the current branch and working tree, preserve unrelated user changes, and create the task branch from the intended base branch.
+- Before handling a production release PR from `develop` to `main` or a GitHub Release, read `DOCS/ko/deploy/RELEASE_PROCESS_ko.md` completely and follow it. The user merging a correctly versioned main release PR is the final deployment approval and automatically creates the annotated version tag and starts production deployment. Creating the main release PR and publishing the GitHub Release remain separate external actions, and each requires an explicit user request in the current conversation.
+- A production release PR targeting `main` must use exactly `release: vMAJOR.MINOR.PATCH` or `release: vMAJOR.MINOR.PATCH-beta.N` as its title.
+- Never create, open, reopen, or update a pull request unless the user explicitly requests that pull request action in the current conversation. A request to implement, fix, finish, or clean up work does not authorize pull request creation.
+- Do not push a branch solely to prepare or enable a pull request unless the user explicitly requests a push or pull request.
+- When no pull request was requested, stop after local implementation and verification, and report the branch and working-tree state to the user.
+- Before changing files, check the current branch and working tree and preserve unrelated user changes.
+- Use a newly created, dedicated branch when the work is substantial, high-risk, expected to contain multiple cohesive changes, explicitly requested by the user, or meaningfully benefits from isolation and review. Small, low-risk changes may be made on the current branch when the working tree can be kept safe and focused, especially when the user prefers that workflow.
+- Respect an explicit user preference to keep working on the current branch unless doing so would mix, overwrite, or endanger existing changes. If that preference cannot be followed safely, explain the concrete conflict and ask how to proceed.
 - Use a conventional branch prefix that matches the nature of the work, followed by a concise lowercase kebab-case description.
   Examples:
   - `feature/account-search-concurrency-limit`
@@ -80,12 +88,16 @@ Service identity: "Historical Crypto Chart Similarity Search"
   - `test/chart-search-recovery`
   - `chore/gradle-dependency-update`
   - `hotfix/search-request-data-loss`
-- Keep one branch and one pull request focused on one cohesive task. Do not mix unrelated changes into the same branch or pull request.
-- After implementation and verification, create intentional commits, push the branch, and open a pull request against the intended base branch.
-- Merge changes into the base branch only through the pull request after the required tests, checks, and review or approval have completed. Do not merge by directly committing or pushing to the base branch.
+- When a pull request is explicitly requested, keep it focused on one cohesive task. Do not mix unrelated changes into the same branch or pull request.
+- When a pull request is explicitly requested, review the documentation related to every change that will be included in the pull request and verify that it accurately reflects the implemented behavior and current state. Update any stale or missing relevant documentation before creating commits, pushing the branch, or opening the pull request. This requirement does not override the `README.md` restriction below; modify `README.md` only when the user explicitly requests it in the current conversation.
+- Do not add a formulaic `Verification` section to a pull request merely to list commands that were run and state that they passed. Include verification information only when failures, limitations, manual checks, risks, or other review-relevant context must be communicated, and present it concisely where it helps explain the change.
+- Create commits, push the branch, and open a pull request only when the user explicitly requests those actions.
+- When a pull request is explicitly requested, merge changes into the base branch only through the pull request after the required tests, checks, and review or approval have completed. Do not merge by directly committing or pushing to the base branch.
 - If pre-existing working-tree changes prevent the task from being isolated safely, stop and ask how those changes should be handled instead of moving, discarding, or committing them implicitly.
 
 ## 7) Documentation Rules
+- Never modify `README.md` unless the user explicitly requests a `README.md` change in the current conversation. Implementation, cleanup, documentation, or deployment requests do not implicitly authorize changes to `README.md`.
+- The repository-root `AGENT_ko.md` is the Korean reference translation of this file. Whenever `AGENTS.md` changes, update `AGENT_ko.md` in the same change so both documents remain synchronized.
 - Documents should focus on current state, settled policies, structure, and next work.
 - Do not record routine change history such as "added/moved/renamed X" unless it is necessary context.
 - `SESSION_HANDOFF` should stay concise and contain only the current state, reasons for deferral, and remaining work needed by the next person.
@@ -96,6 +108,7 @@ Service identity: "Historical Crypto Chart Similarity Search"
 - If requirements are unclear, ask first instead of assuming.
 - Check impact before changes; share verification results after changes.
 - If blocked or failed, provide the cause and 1-2 alternatives.
+- When writing a handoff prompt for another project or service, keep it concise and include only the essential cross-project contract, required context, and acceptance requirements. Do not prescribe decisions that the receiving project can make within its own boundaries.
 - Do not stop at emergency workarounds. Identify the root cause and the relevant contract/specification first, then fix the underlying behavior. If a temporary workaround is unavoidable, label it clearly and follow up with the proper fix.
 
 ## 9) Language Note

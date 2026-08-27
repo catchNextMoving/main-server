@@ -21,6 +21,8 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import wcwdfu.weasel.batch.binance.dto.BinanceKlineIngestionRequest;
@@ -30,6 +32,7 @@ import wcwdfu.weasel.market.symbol.domain.MarketType;
 @Component
 public class BinanceZipDownloader {
 
+    private static final Logger log = LoggerFactory.getLogger(BinanceZipDownloader.class);
     private static final String CHECKSUM_ALGORITHM = "SHA-256";
     private static final Pattern CHECKSUM_PATTERN = Pattern.compile("(?i)^([a-f0-9]{64})\\s+\\*?(.+?)\\s*$");
     private static final Pattern SAFE_PATH_SEGMENT = Pattern.compile("[\\p{L}\\p{N}_-]+");
@@ -78,6 +81,19 @@ public class BinanceZipDownloader {
             throw new IllegalStateException("Interrupted while downloading Binance data file.", e);
         } finally {
             deleteTemporaryFile(temporaryPath);
+        }
+    }
+
+    public void delete(DownloadedBinanceFile downloadedFile) {
+        Path path = downloadedFile.path().toAbsolutePath().normalize();
+        if (!path.startsWith(storageDirectory) || !path.getFileName().toString().endsWith(".zip")) {
+            log.warn("Skipped Binance ZIP deletion outside the configured storage scope. path={}", path);
+            return;
+        }
+        try {
+            if (Files.deleteIfExists(path)) log.debug("Deleted imported Binance ZIP. path={}", path);
+        } catch (IOException exception) {
+            log.warn("Failed to delete imported Binance ZIP. path={}, error={}", path, exception.getMessage());
         }
     }
 

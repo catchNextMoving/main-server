@@ -3,6 +3,7 @@ package wcwdfu.weasel.batch.binance.ingestion;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -11,6 +12,7 @@ import org.springframework.stereotype.Service;
 import wcwdfu.weasel.batch.binance.dto.BinanceKlineIngestionRequest;
 import wcwdfu.weasel.batch.binance.dto.BinanceKlineIngestionResult;
 import wcwdfu.weasel.batch.binance.infra.BinancePublicDataUrlBuilder;
+import wcwdfu.weasel.batch.binance.infra.BinanceDownloadedFileCleanupService;
 import wcwdfu.weasel.batch.binance.infra.BinanceZipDownloader;
 import wcwdfu.weasel.batch.binance.infra.DownloadedBinanceFile;
 import wcwdfu.weasel.market.candle.infra.KlineIntervalRepository;
@@ -28,6 +30,7 @@ public class BinanceKlineIngestionService {
 
     private final BinancePublicDataUrlBuilder urlBuilder;
     private final BinanceZipDownloader downloader;
+    private final BinanceDownloadedFileCleanupService downloadedFileCleanupService;
     private final BinanceKlineZipParser parser;
     private final BinanceKlineCandleValidator candleValidator;
     private final BinanceKlineCandleWriter candleWriter;
@@ -78,7 +81,6 @@ public class BinanceKlineIngestionService {
             dataFile = dataFileRepository.saveAndFlush(dataFile);
             DownloadedBinanceFile downloadedFile = downloader.download(request, sourceUrl);
             dataFile.markDownloaded(
-                downloadedFile.path().toString(),
                 downloadedFile.checksum(),
                 downloadedFile.checksumAlgorithm(),
                 downloadedFile.fileSizeBytes()
@@ -116,6 +118,7 @@ public class BinanceKlineIngestionService {
                 warningMessage
             );
             dataFileRepository.save(dataFile);
+            downloadedFileCleanupService.deleteAfterCommit(downloadedFile);
             log.debug(
                 "Completed Binance kline ingestion. sourceUrl={}, parsedRowCount={}, importedRowCount={}, affectedRowCount={}, deduplicatedRowCount={}",
                 sourceUrl,
@@ -143,12 +146,24 @@ public class BinanceKlineIngestionService {
     }
 
     private String warningMessage(BinanceKlineValidationResult validationResult) {
-        if (validationResult.deduplicatedRowCount() == 0) return null;
-        int displayedOpenTimeCount = Math.min(10, validationResult.duplicateOpenTimes().size());
-        List<Instant> displayedOpenTimes = validationResult.duplicateOpenTimes().subList(0, displayedOpenTimeCount);
-        String omittedSuffix = validationResult.duplicateOpenTimes().size() > displayedOpenTimeCount ? ", ..." : "";
-        return "Collapsed " + validationResult.deduplicatedRowCount()
-            + " exact duplicate Binance kline row(s). duplicateOpenTimes=" + displayedOpenTimes + omittedSuffix;
+        List<String> warnings = new ArrayList<>();
+        if (validationResult.deduplicatedRowCount() > 0) {
+            int displayedOpenTimeCount = Math.min(10, validationResult.duplicateOpenTimes().size());
+            List<Instant> displayedOpenTimes = validationResult.duplicateOpenTimes().subList(0, displayedOpenTimeCount);
+            String omittedSuffix = validationResult.duplicateOpenTimes().size() > displayedOpenTimeCount ? ", ..." : "";
+            warnings.add("Collapsed " + validationResult.deduplicatedRowCount()
+                + " exact duplicate Binance kline row(s). duplicateOpenTimes=" + displayedOpenTimes + omittedSuffix);
+        }
+        if (!validationResult.continuityGaps().isEmpty()) {
+            int displayedGapCount = Math.min(10, validationResult.continuityGaps().size());
+            List<BinanceKlineContinuityGap> displayedGaps = validationResult.continuityGaps()
+                .subList(0, displayedGapCount);
+            String omittedSuffix = validationResult.continuityGaps().size() > displayedGapCount ? ", ..." : "";
+            warnings.add("Accepted " + validationResult.continuityGaps().size()
+                + " Binance source gap(s) containing " + validationResult.missingIntervalCount()
+                + " missing interval(s). gaps=" + displayedGaps + omittedSuffix);
+        }
+        return warnings.isEmpty() ? null : String.join(" ", warnings);
     }
 
 }

@@ -31,6 +31,8 @@ chart_search_result_set 저장
 ASSISTANT RUNNING 메시지 생성
 검색엔진 서버 progressive 호출 job
 chart_search_request.stage / input_pattern_json / search_context_json 저장
+effective_search_options_json / effective_search_options_hash 체크포인트 저장
+progressive 단계별 Idempotency-Key와 구조화 오류/Retry-After 처리
 chart window feature fixed_window table
 chart window feature multi_scale 저장 스키마 V12
 chart window feature generation batch 초기 구현
@@ -97,10 +99,11 @@ SearchEngineClient
 SearchEngineSearchRequest
 SearchEngineSearchResponse
 SearchEngineResultsRequest
+SearchEngineErrorResponse
 SearchEngineRequestException
 ```
 
-`ChartSearchJobService`는 `/input-pattern` 응답을 `chart_search_request.input_pattern_json`, `chart_search_request.search_context_json`, assistant message contentJson에 먼저 저장하고 SSE를 발행한다. 이후 `/results` 응답을 `chart_search_request.query_feature_json`, `chart_search_result_set.summary_json`, `chart_search_result_set.results_json`, assistant message contentJson에 저장한다.
+`ChartSearchJobService`는 `/input-pattern` 응답을 `chart_search_request.input_pattern_json`, `search_context_json`, `effective_search_options_json`, `effective_search_options_hash`와 assistant message contentJson에 먼저 저장하고 SSE를 발행한다. 이후 `/results` 응답을 `chart_search_request.query_feature_json`, `chart_search_result_set.summary_json`, `chart_search_result_set.results_json`, assistant message contentJson에 저장한다.
 메인서버는 각 단계의 DB 저장 transaction 안에서 다음 검색엔진 호출용 plain DTO를 만들어 사용한다. 검색엔진 HTTP 호출은 detached JPA entity에 의존하지 않는다.
 
 관련 코드:
@@ -116,10 +119,10 @@ weasel-core/src/main/java/wcwdfu/weasel/search/domain/ChartSearchResultSet.java
 현재 progressive 검색의 기본 호출 순서는 다음과 같다.
 
 ```text
-1. POST /api/v1/searches/input-pattern
-2. input_pattern / search_context 저장
+1. 단계별 Idempotency-Key와 함께 POST /api/v1/searches/input-pattern
+2. input_pattern / search_context / effective options와 hash 저장
 3. RUNNING + INPUT_PATTERN_READY SSE 발행
-4. POST /api/v1/searches/results
+4. 저장한 effective options와 단계별 Idempotency-Key로 POST /api/v1/searches/results
 5. result_set 저장
 6. SUCCEEDED + COMPLETED SSE 발행
 ```
@@ -129,6 +132,7 @@ weasel-core/src/main/java/wcwdfu/weasel/search/domain/ChartSearchResultSet.java
 ```http
 POST /api/v1/searches/input-pattern
 Content-Type: multipart/form-data
+Idempotency-Key: chart-search:{requestId}:input-pattern
 ```
 
 multipart parts:
@@ -138,7 +142,7 @@ request application/json
 image   image/jpeg | image/png
 ```
 
-응답은 `status = ok`일 때 `input_pattern`과 `search_context`를 반드시 포함해야 한다. 메인서버는 둘 중 하나가 비어 있으면 검색엔진 계약 위반으로 실패 처리한다.
+응답은 `status = ok`일 때 `input_pattern`과 `search_context`를 반드시 포함해야 한다. V2 응답에서는 `effective_search_options`와 `effective_search_options_hash`도 함께 반환하며 최상위 hash는 `search_context.effectiveSearchOptionsHash`와 같아야 한다. 메인서버는 이 계약이 깨지면 `/results`를 호출하지 않는다.
 
 `input_pattern.extractionMethod`는 정상적으로 패턴을 생성한 응답에서 채운다. 허용값은 `database`, `database_with_image_tail`, `image_fallback`이다. 이전 저장 데이터와 `needs_clarification`·추출 실패 응답에서는 이 필드 또는 `input_pattern` 자체가 없을 수 있다. `search_context.querySource`는 `/results` 호출에 필요한 기존 내부 필드이므로 유지하며, 값은 각각 `db_ohlcv`, `db_ohlcv_with_image_tail`, `image_extracted`를 사용한다.
 
@@ -147,7 +151,16 @@ image   image/jpeg | image/png
   "status": "ok",
   "request_id": "100",
   "input_pattern": {},
-  "search_context": {},
+  "search_context": {
+    "featureVersion": "chart-window-v1",
+    "contextSchemaVersion": "search-context-v1",
+    "effectiveSearchOptionsHash": "canonical-sha256"
+  },
+  "effective_search_options": {
+    "search_profile": "fixed_window",
+    "top_k": 20
+  },
+  "effective_search_options_hash": "canonical-sha256",
   "warnings": [],
   "missing_fields": []
 }
@@ -157,6 +170,7 @@ image   image/jpeg | image/png
 ```http
 POST /api/v1/searches/results
 Content-Type: application/json
+Idempotency-Key: chart-search:{requestId}:results
 ```
 
 request body:
@@ -170,7 +184,7 @@ request body:
 }
 ```
 
-`search_context`는 `/input-pattern` 응답 값을 그대로 전달한다. 응답은 `status = ok`일 때 `result_set`을 반드시 포함해야 한다.
+`search_context`는 `/input-pattern` 응답 값을 그대로 전달한다. `search_options`도 최초 사용자 요청을 다시 계산하지 않고 DB에 저장한 `effective_search_options`를 그대로 전달한다. 응답은 `status = ok`일 때 `result_set`을 반드시 포함해야 한다.
 
 ```json
 {
@@ -515,31 +529,30 @@ chartDataRef
 `chartPreviewLimit`는 기본 4다. 프론트는 `results[0..3]`을 차트 카드로 보여주고 나머지는 접힌 목록 또는 텍스트 목록으로 보여준다.
 
 ## Error Response
-검색엔진 서버가 검색을 완료할 수 없으면 4xx 또는 5xx와 함께 아래 JSON을 반환한다.
+검색엔진 서버가 progressive 요청을 완료할 수 없으면 4xx 또는 5xx와 함께 내부 machine code와 진단 메시지를 반환한다.
 
 ```json
 {
-  "errorCode": "CHART_REGION_NOT_DETECTED",
-  "errorMessage": "Chart region could not be detected.",
-  "details": {
-    "requestId": 100
+  "status": "error",
+  "error": {
+    "code": "IDEMPOTENCY_STORE_UNAVAILABLE",
+    "message": "The search idempotency store is unavailable."
   }
 }
 ```
 
-권장 errorCode:
+검색엔진 서버의 내부 code는 Spring에서 아래 6개 공개 도메인 코드 중 하나로 변환한다.
 
 ```text
-CHART_REGION_NOT_DETECTED
-TIMEFRAME_REQUIRED
-TIME_UNIT_REQUIRED
-SYMBOL_REQUIRED
-METADATA_CONFLICT
+SEARCH_ENGINE_UNAVAILABLE
 SEARCH_ENGINE_TIMEOUT
-SEARCH_ENGINE_INTERNAL_ERROR
+IMAGE_ANALYSIS_FAILED
+PATTERN_EXTRACTION_FAILED
+INVALID_REQUEST
+UNKNOWN_SEARCH_ERROR
 ```
 
-현재 메인서버는 실패 시 `chart_search_request.status = FAILED`로 저장하고 ASSISTANT 메시지를 FAILED로 업데이트한다. 검색엔진 서버가 `needs_clarification`을 반환하면 `chart_search_request.status = NEEDS_INPUT`과 ASSISTANT `contentJson.status = NEEDS_INPUT`으로 매핑한다.
+현재 메인서버는 실패 시 공개 코드를 `chart_search_request.error_code`와 ASSISTANT `contentJson.errorCode`에 저장한다. 원본 machine code와 진단 메시지는 내부 장애 분석에만 사용하며 사용자 응답에는 노출하지 않는다. 검색엔진 서버가 `needs_clarification`을 반환하면 `chart_search_request.status = NEEDS_INPUT`과 ASSISTANT `contentJson.status = NEEDS_INPUT`으로 매핑한다.
 
 ## 메타데이터 확인 규칙
 아래 경우는 검색엔진 서버가 정상 검색 대신 확인 필요 에러를 반환할 수 있다.
@@ -552,11 +565,11 @@ chart region not detected           -> CHART_REGION_NOT_DETECTED
 metadata conflict                   -> METADATA_CONFLICT
 ```
 
-MVP에서는 검색엔진 서버가 구조화된 `needs_clarification` 응답을 반환하면 메인서버가 `NEEDS_INPUT`으로 저장한다. HTTP 400/422는 `SEARCH_ENGINE_INVALID_REQUEST`로 실패 처리하고, 5xx는 `SEARCH_ENGINE_UNAVAILABLE`로 실패 처리한다. 에러 응답 body의 세부 필드 매핑은 후속 보강 대상이다.
+검색엔진 서버가 구조화된 `needs_clarification` 응답을 반환하면 메인서버가 `NEEDS_INPUT`으로 저장한다. Progressive HTTP 오류는 `{"status":"error","error":{"code":"...","message":"..."}}`를 파싱하고, 내부 machine code를 공개 도메인 코드로 변환한다. `REQUEST_IN_PROGRESS`와 `IDEMPOTENCY_STORE_UNAVAILABLE`만 `Retry-After`를 따라 동일 key로 최초 호출 포함 최대 3회 시도한다. 통신 결과를 알 수 없는 연결 오류도 동일 key로 제한적으로 재호출한다. key 재사용, feature/context/options 불일치, 일반 검색 서버 5xx는 자동 재실행하지 않는다.
 
 ## 비기능 요구사항
 ```text
-idempotency: request_id 기준으로 같은 요청 재시도는 같은 결과를 반환할 수 있어야 한다.
+idempotency: progressive 단계별 Idempotency-Key와 별도 Redis를 사용하며 같은 key/payload 재호출은 완료 응답을 재사용한다.
 timeout: 메인서버 기본 timeout은 60초를 권장한다.
 result limit: resultLimit보다 많은 결과를 반환하지 않는다.
 payload size: MVP에서는 최대 30개 결과를 resultSet에 직접 담는다.
@@ -565,6 +578,6 @@ compatibility: 응답 JSON 필드는 이 문서의 계약에 맞춰 고정한다
 
 ## 구현 순서 제안
 1. 실제 검색 기능이 chat/SSE/polling까지 end-to-end로 동작하는 회귀 테스트를 유지한다.
-2. 실패 응답 body와 timeout 매핑을 보강한다.
+2. Python V2와 idempotency 필수 flag를 순서대로 활성화한 통합 smoke test를 유지한다.
 3. chart_window_feature_fixed_* batch generation을 운영 데이터 범위로 검증한다.
 4. 필요하면 레거시 `request` form string도 호환 입력으로 유지하되, 메인 계약은 JSON part로 둔다.

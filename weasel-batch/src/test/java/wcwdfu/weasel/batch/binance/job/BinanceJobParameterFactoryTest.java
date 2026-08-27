@@ -26,6 +26,7 @@ class BinanceJobParameterFactoryTest {
         JobParameters parameters = factory.build("aggregate-candles");
 
         assertThat(parameters.getString("requestedJob")).isEqualTo("aggregate-candles");
+        assertThat(parameters.getString("triggerType")).isEqualTo("MANUAL");
         assertThat(parameters.getLong("requestedAt")).isNotNull();
         assertThat(parameters.getString("marketTypes")).isEqualTo("SPOT,USD_M_FUTURES");
         assertThat(parameters.getString("symbols")).isEqualTo("BTCUSDT,ETHUSDT");
@@ -48,5 +49,18 @@ class BinanceJobParameterFactoryTest {
         JobParameters parameters = factory.build("ingest-one");
 
         assertThat(parameters.getString("symbol")).isEqualTo("BTCUSDT");
+    }
+
+    @Test
+    void buildShouldIdentifyAutomaticDailyJobAndAllowExplicitTriggerOverride() {
+        BinanceJobParameterFactory automaticFactory = new BinanceJobParameterFactory(new MockEnvironment());
+        BinanceJobParameterFactory overrideFactory = new BinanceJobParameterFactory(
+            new MockEnvironment().withProperty("trigger-type", "automatic")
+        );
+
+        assertThat(automaticFactory.build("run-daily-pipeline").getString("triggerType"))
+            .isEqualTo("AUTOMATIC");
+        assertThat(overrideFactory.build("run-historical-month-recovery").getString("triggerType"))
+            .isEqualTo("AUTOMATIC");
     }
 }

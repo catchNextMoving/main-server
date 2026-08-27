@@ -3,9 +3,42 @@ plugins {
 	id 'io.spring.dependency-management' version '1.1.7' apply false
 }
 
+def resolvedVersion = providers.gradleProperty('releaseVersion')
+	.orElse(providers.environmentVariable('RELEASE_VERSION'))
+	.getOrElse('0.1.0-SNAPSHOT')
+
+def localEnvironment = [:]
+def localEnvironmentFile = rootProject.file('.env')
+if (localEnvironmentFile.isFile()) {
+	localEnvironmentFile.eachLine('UTF-8') { line ->
+		def normalized = line.trim()
+		if (normalized && !normalized.startsWith('#')) {
+			def separator = normalized.indexOf('=')
+			if (separator > 0) {
+				def key = normalized.substring(0, separator).trim()
+				def value = normalized.substring(separator + 1).trim()
+				if (value.size() >= 2 && (
+					(value.startsWith('"') && value.endsWith('"'))
+						|| (value.startsWith("'") && value.endsWith("'"))
+				)) {
+					value = value.substring(1, value.size() - 1)
+				}
+				localEnvironment[key] = value
+			}
+		}
+	}
+}
+
+ext.testEnvironmentValue = { primaryName, fallbackName ->
+	System.getenv(primaryName)
+		?: System.getenv(fallbackName)
+		?: localEnvironment[fallbackName]
+		?: localEnvironment[primaryName]
+}
+
 allprojects {
 	group = 'wcwdfu'
-	version = '0.0.1-SNAPSHOT'
+	version = resolvedVersion
 
 	repositories {
 		mavenCentral()
@@ -39,5 +72,84 @@ subprojects {
 
 	tasks.named('test') {
 		useJUnitPlatform()
+	}
+
+	tasks.register('smallTest', Test) {
+		group = 'verification'
+		description = 'Runs tests that do not use Spring context or external infrastructure.'
+		testClassesDirs = sourceSets.test.output.classesDirs
+		classpath = sourceSets.test.runtimeClasspath
+		useJUnitPlatform {
+			excludeTags 'medium', 'large'
+		}
+		shouldRunAfter tasks.named('test')
+	}
+
+	tasks.register('mediumTest', Test) {
+		group = 'verification'
+		description = 'Runs Spring context and real infrastructure integration tests.'
+		testClassesDirs = sourceSets.test.output.classesDirs
+		classpath = sourceSets.test.runtimeClasspath
+		useJUnitPlatform {
+			includeTags 'medium'
+		}
+		shouldRunAfter tasks.named('smallTest')
+	}
+
+	tasks.register('largeTest', Test) {
+		group = 'verification'
+		description = 'Runs opt-in live smoke and end-to-end tests.'
+		testClassesDirs = sourceSets.test.output.classesDirs
+		classpath = sourceSets.test.runtimeClasspath
+		useJUnitPlatform {
+			includeTags 'large'
+		}
+		shouldRunAfter tasks.named('mediumTest')
+	}
+}
+
+tasks.register('verifyTestClassification') {
+	group = 'verification'
+	description = 'Checks that infrastructure and live tests have an explicit JUnit category tag.'
+
+	doLast {
+		def errors = []
+		subprojects.each { subproject ->
+			subproject.fileTree('src/test').matching {
+				include '**/*Test.java', '**/*Tests.java'
+			}.each { testFile ->
+				def source = testFile.getText('UTF-8')
+				def medium = source.contains('@Tag("medium")')
+				def large = source.contains('@Tag("large")')
+				def relativePath = rootProject.relativePath(testFile)
+				if (medium && large) errors << "${relativePath}: cannot be both medium and large"
+
+				def springOrInfrastructure = [
+					'@SpringBootTest',
+					'@WebMvcTest',
+					'@DataJpaTest',
+					'@JdbcTest',
+					'@ContextConfiguration',
+					'MockMvcBuilders.',
+					'Flyway.configure()',
+					'DriverManager.getConnection('
+				].any { source.contains(it) }
+				if (springOrInfrastructure && !medium && !large) {
+					errors << "${relativePath}: Spring context or real infrastructure requires @Tag(\"medium\") or @Tag(\"large\")"
+				}
+
+				def live = testFile.name.contains('LiveSmoke')
+					|| source.contains('@EnabledIfEnvironmentVariable')
+				if (live && !large) errors << "${relativePath}: live tests require @Tag(\"large\")"
+			}
+		}
+
+		if (!errors.isEmpty()) throw new GradleException(errors.join(System.lineSeparator()))
+	}
+}
+
+subprojects {
+	tasks.withType(Test).configureEach {
+		dependsOn rootProject.tasks.named('verifyTestClassification')
 	}
 }

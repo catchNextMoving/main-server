@@ -5,6 +5,8 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
@@ -33,6 +35,13 @@ public class CommunityAttachmentDeletionTask {
     @Column(name = "last_error", columnDefinition = "text")
     private String lastError;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private CommunityAttachmentDeletionTaskStatus status;
+
+    @Column(name = "dead_at")
+    private Instant deadAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -50,6 +59,7 @@ public class CommunityAttachmentDeletionTask {
         this.storageProvider = storageProvider;
         this.storageKey = storageKey;
         this.nextAttemptAt = Instant.now();
+        this.status = CommunityAttachmentDeletionTaskStatus.PENDING;
     }
 
     public Long getId() { return id; }
@@ -58,12 +68,23 @@ public class CommunityAttachmentDeletionTask {
     public int getAttempts() { return attempts; }
     public Instant getNextAttemptAt() { return nextAttemptAt; }
     public String getLastError() { return lastError; }
+    public CommunityAttachmentDeletionTaskStatus getStatus() { return status; }
+    public Instant getDeadAt() { return deadAt; }
 
-    public void markFailure(String error, Instant retryAt) {
+    public boolean markFailure(String error, Instant failedAt, Instant retryAt, int maxAttempts) {
         attempts++;
         lastError = error == null ? "unknown storage deletion error" : error.substring(0, Math.min(error.length(), 2000));
+        if (attempts >= maxAttempts) {
+            status = CommunityAttachmentDeletionTaskStatus.DEAD;
+            deadAt = failedAt;
+            nextAttemptAt = failedAt;
+            return false;
+        }
         nextAttemptAt = retryAt;
+        return true;
     }
+
+    public boolean isPending() { return status == CommunityAttachmentDeletionTaskStatus.PENDING; }
 
     @PrePersist
     void onCreate() {

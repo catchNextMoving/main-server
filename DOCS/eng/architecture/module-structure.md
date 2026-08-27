@@ -35,4 +35,6 @@ Use `assemble -x test` when only module wiring and packaging need to be verified
 ./gradlew assemble -x test
 ```
 
-The current test suite may require a configured PostgreSQL test database.
+Use `smallTest` for Docker-free verification, `mediumTest` for Spring and real infrastructure integration, and
+`largeTest` for opt-in live smoke/E2E checks. `test` remains the complete suite selector. The detailed dependency
+rules and CI contract are documented in [Backend Test Strategy](testing.md).

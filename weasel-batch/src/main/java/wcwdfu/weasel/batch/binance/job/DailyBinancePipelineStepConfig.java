@@ -1,5 +1,18 @@
 package wcwdfu.weasel.batch.binance.job;
 
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.COMPLETED_RUN_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.CREATED_SYMBOL_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.DELISTED_BY_ABSENCE_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.FAILED_RUN_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.MISSING_SYMBOL_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.OBSERVED_SYMBOL_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.PLANNED_RUN_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.RETRY_EXHAUSTED_RUN_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.STALE_RUN_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.STATUS_CHANGED_SYMBOL_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.UPDATED_SYMBOL_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.WAITING_RUN_COUNT;
+
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -59,12 +72,12 @@ public class DailyBinancePipelineStepConfig {
                     sourceRequest
                 );
                 var context = contribution.getStepExecution().getExecutionContext();
-                context.putInt("observedSymbolCount", result.observedSymbolCount());
-                context.putInt("createdSymbolCount", result.createdSymbolCount());
-                context.putInt("updatedSymbolCount", result.updatedSymbolCount());
-                context.putInt("statusChangedSymbolCount", result.statusChangedSymbolCount());
-                context.putInt("missingSymbolCount", result.missingSymbolCount());
-                context.putInt("delistedByAbsenceCount", result.delistedByAbsenceCount());
+                context.putInt(OBSERVED_SYMBOL_COUNT, result.observedSymbolCount());
+                context.putInt(CREATED_SYMBOL_COUNT, result.createdSymbolCount());
+                context.putInt(UPDATED_SYMBOL_COUNT, result.updatedSymbolCount());
+                context.putInt(STATUS_CHANGED_SYMBOL_COUNT, result.statusChangedSymbolCount());
+                context.putInt(MISSING_SYMBOL_COUNT, result.missingSymbolCount());
+                context.putInt(DELISTED_BY_ABSENCE_COUNT, result.delistedByAbsenceCount());
                 return RepeatStatus.FINISHED;
             }, transactionManager)
             .build();
@@ -91,12 +104,12 @@ public class DailyBinancePipelineStepConfig {
                     contribution.getStepExecution().getJobExecution().getId()
                 );
                 var context = contribution.getStepExecution().getExecutionContext();
-                context.putInt("plannedRunCount", result.plannedRunCount());
-                context.putInt("completedRunCount", result.completedRunCount());
-                context.putInt("waitingRunCount", result.waitingRunCount());
-                context.putInt("staleRunCount", result.staleRunCount());
-                context.putInt("failedRunCount", result.failedRunCount());
-                context.putInt("retryExhaustedRunCount", result.retryExhaustedRunCount());
+                context.putInt(PLANNED_RUN_COUNT, result.plannedRunCount());
+                context.putInt(COMPLETED_RUN_COUNT, result.completedRunCount());
+                context.putInt(WAITING_RUN_COUNT, result.waitingRunCount());
+                context.putInt(STALE_RUN_COUNT, result.staleRunCount());
+                context.putInt(FAILED_RUN_COUNT, result.failedRunCount());
+                context.putInt(RETRY_EXHAUSTED_RUN_COUNT, result.retryExhaustedRunCount());
                 return RepeatStatus.FINISHED;
             }, transactionManager)
             .build();

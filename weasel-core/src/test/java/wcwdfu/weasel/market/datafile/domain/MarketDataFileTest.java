@@ -70,6 +70,17 @@ class MarketDataFileTest {
         assertThat(dataFile.getIngestionWarningMessage()).contains("exact duplicate");
     }
 
+    @Test
+    void successfulImportShouldAllowSourceGapWarningWithoutDeduplication() {
+        MarketDataFile dataFile = dataFile();
+
+        dataFile.markImported(10, 10, 0, "Accepted 1 Binance source gap containing 2 missing intervals.");
+
+        assertThat(dataFile.getStatus()).isEqualTo(MarketDataFileStatus.IMPORTED);
+        assertThat(dataFile.getDeduplicatedRowCount()).isZero();
+        assertThat(dataFile.getIngestionWarningMessage()).contains("source gap");
+    }
+
     private MarketDataFile dataFile() {
         MarketSymbol symbol = new MarketSymbol(
             Exchange.BINANCE,

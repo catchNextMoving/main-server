@@ -155,6 +155,6 @@ Redis 도입 시 `postId + user/session/IP` TTL 키를 이용한 중복 방지�
   - 백엔드에서도 chunked 요청과 프록시 우회를 막는 제한 입력 스트림/filter 적용
   - Jackson `StreamReadConstraints`로 최대 중첩 깊이와 문자열 길이 제한
   - 현재 multipart 크기 설정은 일반 `application/json` 요청을 제한하지 않으므로 별도 작업 필요
-- S3 또는 MinIO 공용 이미지 저장소
+- 블루/그린 컨테이너가 공유하는 온프레미스 SSD 저장 경로와 백업·복구 검증
 - soft delete 게시글 복구 및 이미지 보존 기간 배치
 - 신고, 차단, 검색, 제재 기능

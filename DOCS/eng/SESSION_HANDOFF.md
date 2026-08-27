@@ -111,7 +111,8 @@ POST /api/v1/identity-verifications/kr/portone/complete
 
 ## Verification State
 - `.\gradlew.bat assemble -x test` passes.
-- `.\gradlew.bat test` passes against the configured local PostgreSQL database.
+- `.\gradlew.bat smallTest` passes without Docker; medium tests require the configured PostgreSQL and Redis.
+- `.\gradlew.bat test` remains the full-suite selector.
 - Explicit `TEST_DB_*` environment variables take precedence; local Gradle runs otherwise load `DB_LOCAL_*` from the root `.env` file.
 
 ## Remaining Work

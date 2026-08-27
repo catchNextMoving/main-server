@@ -22,12 +22,14 @@ import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
+import wcwdfu.weasel.user.account.domain.InternationalPhoneNumber;
 import wcwdfu.weasel.user.account.domain.UserAccount;
 import wcwdfu.weasel.user.account.service.UserAccountService;
 import wcwdfu.weasel.payment.api.request.ChangeSubscriptionPlanRequest;
 import wcwdfu.weasel.payment.api.response.ChangeSubscriptionPlanResponse;
 import wcwdfu.weasel.payment.config.PortOnePaymentProperties;
 import wcwdfu.weasel.payment.domain.BillingKey;
+import wcwdfu.weasel.payment.domain.PaymentCustomer;
 import wcwdfu.weasel.payment.domain.PaymentProduct;
 import wcwdfu.weasel.payment.domain.PaymentProductType;
 import wcwdfu.weasel.payment.domain.PaymentTransaction;
@@ -131,7 +133,7 @@ class SubscriptionPlanChangeServiceTest {
             response.nextPaymentId(),
             "billing-key-1",
             "plus x2 subscription",
-            "google-sub",
+            PaymentCustomer.from(user),
             21900L,
             "KRW",
             subscription.getCurrentPeriodEnd()
@@ -190,7 +192,7 @@ class SubscriptionPlanChangeServiceTest {
             response.nextPaymentId(),
             "billing-key-1",
             "plus subscription",
-            "google-sub",
+            PaymentCustomer.from(user),
             9900L,
             "KRW",
             subscription.getCurrentPeriodEnd()
@@ -220,6 +222,7 @@ class SubscriptionPlanChangeServiceTest {
             Instant.now()
         );
         ReflectionTestUtils.setField(user, "id", id);
+        user.updateContactPhone(InternationalPhoneNumber.parse("+821012345678"));
         return user;
     }
 

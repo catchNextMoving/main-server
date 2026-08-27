@@ -27,6 +27,7 @@ import wcwdfu.weasel.market.candle.infra.KlineCandleRepository;
 import wcwdfu.weasel.market.candle.infra.KlineIntervalRepository;
 import wcwdfu.weasel.market.datafile.domain.MarketDataFile;
 import wcwdfu.weasel.market.service.MarketApiException;
+import wcwdfu.weasel.market.service.MarketCatalogDefaultPolicy;
 import wcwdfu.weasel.market.service.MarketDataQueryService;
 import wcwdfu.weasel.market.symbol.domain.Exchange;
 import wcwdfu.weasel.market.symbol.domain.MarketSymbol;
@@ -42,8 +43,57 @@ class MarketDataQueryServiceTest {
     private final MarketDataQueryService service = new MarketDataQueryService(
         marketSymbolRepository,
         intervalRepository,
-        candleRepository
+        candleRepository,
+        new MarketCatalogDefaultPolicy()
     );
+
+    @Test
+    void catalogShouldSelectTradingBinanceUsdMBitcoinPerpetualAsDefault() {
+        MarketSymbol spot = marketSymbol(MarketType.SPOT, "BTCUSDT", MarketSymbolStatus.TRADING);
+        MarketSymbol perpetual = marketSymbol(
+            MarketType.USD_M_FUTURES,
+            "BTCUSDT",
+            MarketSymbolStatus.TRADING
+        );
+        when(intervalRepository.findByCodeInAndEnabledTrue(Mockito.anyCollection()))
+            .thenReturn(intervals("5m"));
+        when(marketSymbolRepository.findAllByOrderByAssetClassAscExchangeAscMarketTypeAscSymbolAsc())
+            .thenReturn(List.of(spot, perpetual));
+
+        MarketCatalogResponse result = service.catalog();
+
+        assertThat(result.defaultListingId()).isEqualTo(perpetual.getListingId());
+        assertThat(result.symbols()).extracting(MarketListingResponse::id)
+            .contains(result.defaultListingId());
+        assertThat(result.symbols()).filteredOn(listing -> listing.id().equals(result.defaultListingId()))
+            .singleElement()
+            .satisfies(listing -> {
+                assertThat(listing.status()).isEqualTo("TRADING");
+                assertThat(listing.tradingSupported()).isTrue();
+            });
+    }
+
+    @Test
+    void catalogShouldReturnNullDefaultAndKeepDelistedListingsWhenDefaultIsNotTrading() {
+        MarketSymbol delisted = marketSymbol(
+            MarketType.USD_M_FUTURES,
+            "BTCUSDT",
+            MarketSymbolStatus.DELISTED
+        );
+        when(intervalRepository.findByCodeInAndEnabledTrue(Mockito.anyCollection()))
+            .thenReturn(intervals("5m"));
+        when(marketSymbolRepository.findAllByOrderByAssetClassAscExchangeAscMarketTypeAscSymbolAsc())
+            .thenReturn(List.of(delisted));
+
+        MarketCatalogResponse result = service.catalog();
+
+        assertThat(result.defaultListingId()).isNull();
+        assertThat(result.symbols()).singleElement().satisfies(listing -> {
+            assertThat(listing.id()).isEqualTo("binance-perp-btcusdt");
+            assertThat(listing.status()).isEqualTo("DELISTED");
+            assertThat(listing.tradingSupported()).isFalse();
+        });
+    }
 
     @Test
     void catalogShouldReturnBinanceListingsWithSixHourTimeframe() {
@@ -422,13 +472,21 @@ class MarketDataQueryServiceTest {
     }
 
     private MarketSymbol marketSymbol(MarketType marketType, String symbol) {
+        return marketSymbol(marketType, symbol, MarketSymbolStatus.UNKNOWN);
+    }
+
+    private MarketSymbol marketSymbol(
+        MarketType marketType,
+        String symbol,
+        MarketSymbolStatus status
+    ) {
         return new MarketSymbol(
             Exchange.BINANCE,
             marketType,
             symbol,
             null,
             null,
-            MarketSymbolStatus.UNKNOWN
+            status
         );
     }
 

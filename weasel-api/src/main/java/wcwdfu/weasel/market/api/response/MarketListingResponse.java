@@ -11,6 +11,8 @@ public record MarketListingResponse(
     String marketType,
     String market,
     String symbol,
+    String status,
+    boolean tradingSupported,
     String displayName,
     String baseSymbol,
     String quoteSymbol,

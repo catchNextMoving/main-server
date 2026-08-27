@@ -97,6 +97,26 @@ GET /api/v1/chat/threads?limit=20
 
 응답 순서 그대로 렌더링한다.
 
+## thread 제목 수정
+```text
+PATCH /api/v1/chat/threads/{threadId}
+Content-Type: application/json
+```
+
+요청:
+
+```json
+{
+  "title": "새 분석 제목"
+}
+```
+
+제목은 필수이며 공백 정리 후 1~120자여야 한다. 성공 응답은 갱신된 `ChatThreadResponse`이므로,
+프론트는 응답의 `id`, `title`, `updatedAt`을 기준으로 현재 thread와 좌측 목록을 함께 갱신한다.
+
+빈 제목이나 120자 초과는 `400 CHAT_INVALID_REQUEST`, 소유하지 않았거나 삭제된 thread는
+`404 CHAT_THREAD_NOT_FOUND`다.
+
 ## thread 삭제
 ```text
 DELETE /api/v1/chat/threads/{threadId}
@@ -172,7 +192,8 @@ HTTP 409 Conflict
 GET /api/v1/chat/threads/{threadId}/messages?limit=50
 ```
 
-메시지는 시간 오름차순으로 반환된다. 이미지는 `attachments[].contentUrl`을 사용한다.
+메시지는 시간 오름차순으로 반환된다. 이미지는 `attachments[].contentUrl`을 사용하고,
+사용자가 업로드한 원본 이미지 파일명은 `attachments[].originalFilename`으로 표시한다.
 `messages[].userTurnIndex`는 thread 안의 `USER` 메시지 기준 1부터 시작하는 사용자 요청 순번이다. `ASSISTANT` 메시지는 `null`이다.
 
 예시:
@@ -185,7 +206,23 @@ GET /api/v1/chat/threads/{threadId}/messages?limit=50
   "userTurnIndex": 18,
   "content": "비슷한 구간 찾아줘",
   "contentJson": {},
-  "attachments": [],
+  "attachments": [
+    {
+      "id": 201,
+      "type": "IMAGE",
+      "storageProvider": "LOCAL",
+      "storageKey": "chat-attachments/2026/08/1/example/display.jpg",
+      "originalFilename": "bitcoin chart 2026.png",
+      "mimeType": "image/jpeg",
+      "fileSizeBytes": 182340,
+      "width": 1080,
+      "height": 1920,
+      "sha256": "example-sha256",
+      "metadataJson": {},
+      "contentUrl": "/api/v1/chat/attachments/201/content",
+      "createdAt": 1770000000
+    }
+  ],
   "createdAt": 1770000000
 }
 ```
@@ -196,7 +233,45 @@ GET /api/v1/chart-search/stream?threadId={threadId}
 Accept: text/event-stream
 ```
 
-이벤트 이름:
+운영과 로컬 모두 세션 쿠키가 필요하다. 다른 origin에서 연결하는 로컬 프론트는
+`new EventSource(url, { withCredentials: true })`를 사용한다. SSE는 안전한 GET 요청이므로
+CSRF 헤더는 보내지 않는다.
+
+연결 직후 이벤트 순서:
+
+```text
+connected
+snapshot
+```
+
+`connected`에는 서버가 권장하는 재연결 간격이 SSE `retry` 필드로 포함된다. `snapshot`은
+재연결 사이에 유실됐을 수 있는 이벤트를 DB 상태로 복구하기 위한 현재 상태다. 최신 검색
+요청 최대 50개를 최신순으로 반환한다.
+
+```json
+{
+  "threadId": 10,
+  "serverTime": 1770000012,
+  "requests": [
+    {
+      "requestId": 100,
+      "threadId": 10,
+      "userMessageId": 101,
+      "assistantMessageId": 102,
+      "status": "RUNNING",
+      "stage": "SEARCHING",
+      "searchMode": "IMAGE_ONLY",
+      "assistantContentJson": {},
+      "errorCode": null,
+      "errorMessage": null,
+      "createdAt": 1770000000,
+      "completedAt": null
+    }
+  ]
+}
+```
+
+검색 진행 이벤트 이름:
 
 ```text
 chart-search
@@ -218,13 +293,20 @@ chart-search
 ```
 
 SSE를 메인 업데이트 경로로 사용한다. `assistantMessageId`로 기존 assistant 메시지를 갱신한다.
+서버는 15초마다 SSE comment heartbeat를 보내며 브라우저 JavaScript에는 이벤트로 전달되지
+않는다. 배포 종료 시 `server-restarting` 이벤트를 보내고 연결을 완료한다. 브라우저는
+`EventSource` 자동 재연결로 새 인스턴스에 연결해야 한다.
+
+실시간 이벤트는 Redis Pub/Sub 알림이라 영구 재생하지 않는다. `Last-Event-ID` 기반 replay는
+지원하지 않으며 재연결 후 `snapshot`을 최종 상태로 적용한다. 같은 이벤트가 중복되거나 이미
+적용한 상태가 다시 올 수 있으므로 `requestId` 기준으로 멱등 갱신한다.
 
 ## 검색 상태 polling
 ```text
 GET /api/v1/chart-search/requests/{requestId}
 ```
 
-SSE 재연결 실패 또는 새로고침 이후 상태 복구용 fallback으로 사용한다.
+SSE 재연결 실패, 새로고침, 또는 특정 요청의 최종 상태 확인용 fallback으로 사용한다.
 
 ## Assistant 상태
 검색 중:
@@ -313,23 +395,28 @@ SSE 재연결 실패 또는 새로고침 이후 상태 복구용 fallback으로 
 {
   "status": "FAILED",
   "stage": "FAILED",
-  "message": "Search failed.",
+  "message": null,
   "inputPattern": {},
   "resultSet": null,
-  "errorCode": "SEARCH_FAILED",
-  "errorMessage": "..."
+  "errorCode": "SEARCH_ENGINE_UNAVAILABLE"
 }
 ```
+
+`FAILED`는 프론트에서 공개 `errorCode`를 현재 언어로 번역한다. 지원 코드는 `SEARCH_ENGINE_UNAVAILABLE`, `SEARCH_ENGINE_TIMEOUT`, `IMAGE_ANALYSIS_FAILED`, `PATTERN_EXTRACTION_FAILED`, `INVALID_REQUEST`, `UNKNOWN_SEARCH_ERROR`다. 코드가 없거나 알 수 없으면 `UNKNOWN_SEARCH_ERROR`로 처리하고 백엔드 진단 문장은 렌더링하지 않는다.
 
 ## 프론트 규칙
 ```text
 이미지 첨부 완료 후 전송 가능
 요청 중 중복 전송 방지
 POST 성공 후 메시지 재조회 또는 업데이트 구독
+SSE connected 이후 snapshot을 requestId 기준으로 병합
+server-restarting 또는 네트워크 오류 시 EventSource 자동 재연결 유지
+재연결 후 snapshot을 최종 DB 상태로 취급
+중복 chart-search 이벤트를 멱등 처리
 RUNNING은 로딩으로 렌더링하되 inputPattern이 있으면 입력 패턴 카드를 먼저 표시
 SUCCEEDED는 contentJson.inputPattern과 contentJson.resultSet 렌더링. 차트 이동은 result.chartTarget.listingId/timeframe/startTime/endTime 사용
 NEEDS_INPUT은 inputPattern이 있으면 유지하고 보완 요청 메시지 렌더링
-FAILED는 inputPattern이 있으면 유지하고 실패 메시지 렌더링
+FAILED는 inputPattern이 있으면 유지하고 errorCode를 현재 언어로 번역하여 렌더링
 알 수 없는 stage는 무시하고 status/inputPattern/resultSet 기준으로 렌더링
 ```
 
@@ -340,6 +427,7 @@ FAILED는 inputPattern이 있으면 유지하고 실패 메시지 렌더링
 USER 메시지 저장
 이미지 첨부 저장
 thread soft delete
+thread 제목 수정
 thread/process 제한
 chart_search_request 생성
 ASSISTANT RUNNING 메시지 저장

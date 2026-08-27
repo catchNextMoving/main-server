@@ -258,7 +258,7 @@ CHECKSUM은 파일이 공식 archive와 바이트 단위로 같은지만 검증�
 {storage-root}/futures-um/monthly/{symbol}/{interval}/{month}.zip
 ```
 
-다운로드 중에는 고유한 임시 파일을 사용하고, CHECKSUM 검증 후 최종 경로로 원자적 이동한다. 같은 최종 경로에 이미 파일이 있더라도 공식 CHECKSUM을 다시 읽어 로컬 SHA-256과 일치할 때만 재사용한다. 다운로드 결과의 저장 경로, 공식 checksum, `SHA-256`, 파일 크기는 `market_data_file`에 기록한다.
+다운로드 중에는 고유한 임시 파일을 사용하고, CHECKSUM 검증 후 최종 경로로 원자적 이동한다. 같은 최종 경로에 이미 파일이 있더라도 공식 CHECKSUM을 다시 읽어 로컬 SHA-256과 일치할 때만 재사용한다. 공식 checksum, `SHA-256`, 파일 크기와 row 수는 `market_data_file`에 기록한다. 검증된 캔들이 DB에 적재되고 해당 트랜잭션이 commit된 뒤 로컬 ZIP은 삭제한다. 삭제 실패는 적재 성공을 되돌리지 않으며 로그로 남긴다.
 
 Binance가 제공하는 중국어 등 Unicode 심볼도 동일한 경로 구조로 저장한다. 심볼 경로에는 Unicode 문자·숫자와 `_`, `-`만 허용하고 경로 구분자, 점 경로와 제어문자는 거부해 로컬 저장 루트 밖으로 벗어나는 것을 막는다.
 
@@ -279,7 +279,7 @@ smoke test는 모든 경계조건을 증명하는 전체 테스트가 아니라,
 - 날짜 run과 심볼 run 모두 `COMPLETED`
 - Spring Batch와 JVM 종료 코드 `0`
 - 같은 날짜 재실행은 완료 선행 gate에서 차단되어 심볼 동기화, 원격 조회, 다운로드, 적재, 집계와 feature 생성을 수행하지 않고 Job 실행 자체는 약 `97ms`에 종료
-- 저장 경로는 `binance-data/spot/daily/BTCUSDT/{interval}/2024-01-03.zip`으로 시장·주기별 분리 확인
+- 다운로드 작업 경로는 `binance-data/spot/daily/BTCUSDT/{interval}/2024-01-03.zip`으로 시장·주기별 분리하고, 적재 commit 후 ZIP을 삭제
 
 초기 smoke 실행에서는 신규 manifest를 `READY`로 커밋한 직후 같은 Step의 조회가 이전 심볼 상태를 읽어 실제 pipeline이 다음 실행으로 밀리는 문제가 발견됐다. processable 심볼 조회, 최종 결과 조회와 현재 상태 조회를 별도 `REQUIRES_NEW` read-only transaction으로 분리했고, 다른 날짜인 `2024-01-03`으로 최초 실행 한 번에 완료되는 것을 재검증했다.
 
@@ -393,28 +393,26 @@ lookup 인덱스만 제거하며 캔들 row와 기본키는 변경하지 않는�
 catalog·run·생명주기 이벤트 저장 완료까지다. 외부 조회 중 DB 트랜잭션은 열지 않으며, lock을 얻지 못한
 실행은 `ALREADY_RUNNING`으로 실패한다.
 
-## 온프레미스 서버 준비 후 작업
+## 중앙 Docker 배포 후 작업
 
-어드민 수동 일일 실행용 on-demand template unit은
-`DOCS/ko/deploy/weasel-manual-batch@.service.example`에 정의한다. API는 요청을 DB에 먼저 저장하고
-`weasel-manual-batch@{requestId}.service`만 시작한다. 해당 프로세스는 선택한 하루만 처리한 뒤 종료하며,
-자동 coordinator처럼 backlog를 찾지 않는다. coordinator advisory lock이 사용 중이면 요청을
-`WAITING_FOR_LOCK`으로 기록하고 종료 코드 `75`로 끝내 systemd가 이 경우만 재시도한다. 실제 Job 실패 종료
-코드 `1`은 재시작하지 않는다.
+어드민 수동 일일 실행 요청은 DB에 먼저 저장한다. 운영 API 컨테이너는 호스트 systemd나 sudo를 호출하지
+않으며, 중앙 배포의 Batch 실행기가 request id를 전달해 `weasel-batch` one-shot 컨테이너를 시작한다.
+해당 프로세스는 선택한 하루만 처리한 뒤 종료하며 자동 coordinator처럼 backlog를 찾지 않는다.
+coordinator advisory lock이 사용 중이면 요청을 `WAITING_FOR_LOCK`으로 기록하고 종료 코드 `75`로 끝낸다.
+중앙 실행기는 이 경우만 재시도하고 실제 Job 실패 종료 코드 `1`은 자동 재시도하지 않는다.
 
 `V27__create_manual_daily_batch_execution.sql`은 수동 요청 스냅샷과 상태를 저장하고 execution에
 `AUTOMATIC`/`MANUAL`, 수동 요청 FK를 추가한다. 요청 모델은 후속 월 단위 확장을 위한 period type과
 target month 자리를 포함하지만 현재 API·Job은 `DAILY`만 허용한다.
 
-다음 항목은 현재 구현 범위에서 제외하고 후속 작업으로 남긴다.
+다음 항목은 중앙 배포 후속 작업으로 남긴다.
 
-- 배치 서버용 Linux 설치와 계정/디렉토리 구성
-- 운영 JDK와 PostgreSQL/네트워크 연결 설정
-- batch executable JAR 배포 방식
-- 4시간 주기의 systemd service와 timer 작성
-- 동일 systemd service가 이미 실행 중이면 다음 timer tick이 두 번째 배치 프로세스를 기동하지 않도록 단일 활성 인스턴스 정책 적용
+- 운영 PostgreSQL·네트워크·영속 볼륨 연결
+- 자동 Batch 주기 실행과 어드민 one-shot 실행을 위한 중앙 Docker 실행기 구성
+- 모든 Batch 컨테이너에 `Asia/Seoul` 시간대 명시
+- 동일 Batch Job의 두 번째 컨테이너를 기동하지 않는 단일 활성 인스턴스 정책 적용
 - SIGTERM 등 종료 신호를 받았을 때 신규 심볼 claim을 중단하고 진행 상태와 lease를 안전하게 남기는지 검증
-- systemd 중복 방지와 별개로 PostgreSQL advisory lock이 실제 두 프로세스에서도 한 coordinator만 허용하는지 배포 환경에서 E2E 검증
+- PostgreSQL advisory lock이 실제 두 컨테이너에서도 한 coordinator만 허용하는지 배포 환경에서 E2E 검증
 - 로그 보관과 rotation
 - 디스크 용량 및 다운로드 임시 파일 정리 정책
 - `SOURCE_NOT_READY`, `STALE`, `RETRY_EXHAUSTED`, 최종 ingestion 실패, feature 실패 알림 채널

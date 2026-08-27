@@ -124,14 +124,14 @@ spring.jpa.hibernate.ddl-auto=validate
 단건 결제:
 
 1. 백엔드 `POST /api/v1/payments/one-time/prepare` 호출
-2. 응답의 `storeId`, `channelKey`, `paymentId`, `orderName`, `amount`, `currency`로 PortOne 결제창 호출
+2. 응답의 `storeId`, `channelKey`, `paymentId`, `orderName`, `amount`, `currency`, `customer`로 PortOne 결제창 호출
 3. PortOne 결제 성공 후 백엔드 `POST /api/v1/payments/one-time/confirm` 호출
 4. 백엔드 confirm 성공 후에만 토큰 충전 완료로 표시
 
 구독 결제:
 
 1. 백엔드 `POST /api/v1/subscriptions/prepare` 호출
-2. 응답의 `storeId`, `channelKey`, `billingKeyMethod`로 PortOne 빌링키 발급창 호출
+2. 응답의 `storeId`, `channelKey`, `billingKeyMethod`, `issueId`, `issueName`, `customer`로 PortOne 빌링키 발급창 호출
 3. PortOne에서 받은 `billingKey`로 백엔드 `POST /api/v1/subscriptions/start` 호출
 4. `subscriptionActivated=true`일 때만 구독 활성화 처리
 5. 플랜 변경은 `POST /api/v1/subscriptions/change-plan` 호출
@@ -183,7 +183,7 @@ https://{백엔드_공개_도메인}/api/v1/payments/portone/webhook
 
 1. 서버에 결제 환경변수 5개가 들어갔는지 확인한다.
 2. 서버가 정상 기동되고 Flyway가 V5/V6를 적용했는지 확인한다.
-3. `POST /api/v1/payments/one-time/prepare` 응답의 `storeId`, `channelKey`, `amount`가 기대값인지 확인한다. `channelKey`는 `PORTONE_KG_INICIS_ONE_TIME_CHANNEL_KEY` 값이어야 한다.
+3. `POST /api/v1/payments/one-time/prepare` 응답의 `storeId`, `channelKey`, `amount`, `customer`가 기대값인지 확인한다. `channelKey`는 `PORTONE_KG_INICIS_ONE_TIME_CHANNEL_KEY` 값이어야 한다.
 4. 프론트 PortOne 결제창에서 `token_500` 단건 결제를 완료한다.
 5. `POST /api/v1/payments/one-time/confirm` 후 토큰 지갑과 `user_credit_lot`이 증가했는지 확인한다.
 6. 미사용 상태에서 `POST /api/v1/payments/one-time/refund`를 호출하고 환불 상태를 확인한다.

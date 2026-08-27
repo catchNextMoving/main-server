@@ -40,7 +40,7 @@ SKIPPED    : 스킵 처리용 상태
 `market_data_file`은 수집 계획이자 작업 큐 역할을 한다. 동일 파일은 `market_symbol_id + data_type + interval_code + period_type + period_start` unique key로 중복 생성하지 않는다.
 
 ## 현재 Job 구조
-Binance kline 수집과 검색 feature 생성은 Spring Batch Job 열 개로 분리되어 있다.
+Binance kline 수집, 검색 feature 생성과 과거 데이터 감사는 독립 Spring Batch Job으로 분리되어 있다.
 
 ```text
 discoverMonthlyKlineJob
@@ -50,9 +50,10 @@ discoverAndIngestKlineJob
 ensureCandlePartitionsJob
 aggregateKlineCandlesJob
 generateChartWindowFeaturesJob
-syncBinanceSymbolCatalogJob
-checkDailyKlineSourceJob
 runDailyMarketDataPipelineJob
+runManualDailyMarketDataPipelineJob
+auditHistoricalBinanceDayJob
+runHistoricalMonthRecoveryJob
 ```
 
 지원하는 CLI alias는 다음과 같다.
@@ -66,11 +67,113 @@ runDailyMarketDataPipelineJob
 --job=aggregate-candles -> aggregateKlineCandlesJob
 --job=generate-chart-window-features -> generateChartWindowFeaturesJob
 --job=run-daily-pipeline -> runDailyMarketDataPipelineJob
+--job=run-manual-daily-pipeline -> runManualDailyMarketDataPipelineJob
+--job=audit-historical-day -> auditHistoricalBinanceDayJob
+--job=run-historical-month-recovery -> runHistoricalMonthRecoveryJob
 ```
 
 각 실행은 Batch metadata에 실제 Job 이름으로 남고, `requestedJob`, `marketType`, `symbol(s)`, `interval(s)`, `limit` 같은 주요 입력은 JobParameters에 기록한다.
 
 ## Job별 역할
+### runHistoricalMonthRecoveryJob
+현재 `exchangeInfo`가 아니라 Data Vision 월별 kline 심볼 디렉터리를 끝까지 페이지네이션해 과거
+심볼 후보를 만든다. 지정한 완료 월에 대해 각 심볼의 `5m`, `1h`, `1d` monthly ZIP 객체를 직접
+확인하고, 기존 `market_data_file`이 `IMPORTED`가 아닌 심볼만 복구 manifest에 등록한다. 그 달에
+신규 상장하거나 거래 종료된 심볼도 월 ZIP 내부의 실제 행만 적재하므로 날짜별 전수 조사는 하지 않는다.
+
+복구 작업은 심볼 단위로 격리하며 다음 순서로 실행한다.
+
+```text
+monthly 5m·1h·1d 적재
+→ 15m·30m, 2h·4h·6h·8h·12h, 3d·1w 집계
+→ 대상 월에 끝나는 fixed-window Feature 생성
+```
+
+원본 ZIP은 기존 ingestion 정책에 따라 파일별 DB commit 직후 삭제한다. `V29`의
+`historical_month_recovery_task`가 적재·집계·Feature 완료 시각과 결과를 저장하므로 프로세스가
+중단되면 최초 미완료 단계부터 재개한다. 한 심볼의 실패는 해당 task에만 `FAILED`로 남고 다른 심볼은
+계속 처리한다. 월 복구 Job 전체는 PostgreSQL advisory lock으로 한 프로세스만 실행한다.
+
+가장 오래된 월부터 다음처럼 월 하나씩 실행한다.
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=run-historical-month-recovery --target-month=2023-07 --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --worker-count=2 --source-check-worker-count=16"
+```
+
+실제 적재 전 단일 심볼 smoke 범위:
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=run-historical-month-recovery --target-month=2023-07 --market-types=SPOT --symbols=BTCUSDT --quote-assets=USDT --worker-count=1"
+```
+
+`target-month`는 현재 UTC 월보다 이전이어야 한다. `symbols`를 생략하거나 `ALL`로 지정하면 전체
+과거 심볼을 검사한다. 월별 원격 확인 오류는 manifest 누락으로 오판하지 않고 Job을 실패시킨다.
+세 원본 ZIP 중 일부만 존재하면 해당 task는 `SOURCE_INCOMPLETE`로 남겨 파생봉과 Feature를 실행하지
+않는다.
+
+Feature는 단일 월 실행마다 과거 최대 window 문맥을 읽고 해당 월 말까지 완성된 window만 생성한다.
+따라서 과거 월부터 순차 실행할 때 미래 캔들을 미리 읽지 않는다. 현재 정책상 `5m`, `15m`, `30m`
+Feature는 BTCUSDT와 ETHUSDT만 생성한다.
+
+공식 월 ZIP 내부에 interval 경계에 맞는 시간 공백이 있으면 파일 전체를 버리지 않는다. 존재하는 원본
+캔들을 적재하고 `market_data_file.ingestion_warning_message`에 공백 구간과 누락 interval 수를 남긴다.
+파생봉은 완전한 source bucket만 생성하고 Feature는 공백을 가로지르는 window를 저장하지 않는다.
+역순, interval 경계에 맞지 않는 open time, 같은 open time의 충돌 행은 계속 파일 실패로 처리한다.
+
+#### 월별 복구 결과 관측
+
+심볼별 단일 원천은 `historical_month_recovery_task`다. 상태는 `PENDING`, `SOURCE_INCOMPLETE`,
+`INGESTING`, `AGGREGATING`, `GENERATING_FEATURES`, `COMPLETED`, `FAILED`이며 원본 파일 수,
+원본 캔들 수, 파생봉 수, Feature 수, 단계별 완료 시각, 실패 단계와 오류를 저장한다. 심볼 실패를
+격리하므로 Spring Batch Job이 `COMPLETED`여도 내부 task에 `FAILED`가 있을 수 있다. 운영 성공 여부는
+Job 종료 코드만 보지 말고 task 상태를 함께 확인한다.
+
+```sql
+select
+    task.target_month,
+    symbol.market_type,
+    symbol.symbol,
+    task.status,
+    task.available_file_count,
+    task.imported_file_count,
+    task.failed_file_count,
+    task.source_candle_row_count,
+    task.aggregated_row_count,
+    task.generated_feature_count,
+    task.failure_stage,
+    task.error_message,
+    task.updated_at
+from historical_month_recovery_task task
+join market_symbol symbol on symbol.id = task.market_symbol_id
+where task.target_month = date '2023-07-01'
+order by symbol.market_type, symbol.symbol;
+```
+
+공통 어드민의 `/api/v1/admin/batch/binance/job-executions/{executionId}`는 실행 당시 step metrics와
+`historical_month_recovery_task`의 대상 월 현재 집계를 함께 반환한다. 현재 집계는 재실행으로 갱신될 수
+있으므로 실행 당시 값은 step metrics, 현재 재개 상태는 `historicalRecovery`를 사용한다. 실패 심볼의
+단계와 오류는 `/historical-recovery/tasks` 목록·상세 API로 확인한다. 상세 계약은
+`common-binance-batch-admin_ko.md`를 따른다. 위 SQL은 운영 교차 점검용으로 유지한다.
+
+### auditHistoricalBinanceDayJob
+과거 월별 수집이 현재 `exchangeInfo` 심볼만 기준으로 실행되어 당시 거래 중이던 심볼을 빠뜨렸는지
+UTC 하루 단위로 읽기 전용 검사한다. Data Vision 월별 kline 최상위 S3 listing을 `NextMarker`가 없을
+때까지 페이지네이션해 과거 심볼 원장을 만들고, 선택한 quote asset 심볼마다 해당 날짜의 일별 `1d`
+ZIP에 HEAD 요청을 보내 실제 존재하는 파일만 확정한다. 그 집합을 같은 날짜의 DB `1d` 캔들 보유
+심볼과 일괄 비교한다.
+
+ZIP 다운로드, `market_data_file` 생성, 캔들 적재, 파생봉과 feature 생성은 전혀 수행하지 않는다.
+INFO 로그와 Step execution context에는 시장별·전체 원장 심볼 수, 해당 날짜 ZIP 존재 심볼 수, DB
+보유 심볼 수와 누락 심볼 수만 남기며 심볼명 목록은 출력하지 않는다. 원격 확인 오류는 누락으로
+세지 않고 Job을 실패시킨다.
+
+```text
+.\gradlew.bat :weasel-batch:bootRun --args="--job=audit-historical-day --target-day=2023-08-15 --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --worker-count=16"
+```
+
+이 검사는 과거에 거래된 심볼 자체가 통째로 빠졌는지 찾는 1차 감사다. DB에 `1d`는 있지만 `5m`
+또는 `1h` 일부가 비어 있는 interval·캔들 단위 gap은 별도 정밀 검사가 필요하다.
+
 ### runDailyMarketDataPipelineJob
 어제 UTC와 같은 scope의 과거 미완료 날짜를 오래된 순서로 계획한다. 처리 대상이 있으면 준비 단계에서 Binance `exchangeInfo`를 조회해 `market_symbol`과 생명주기 이벤트를 동기화하고, 대상일의 기대 파일 manifest를 고정한다. 이어서 ZIP/CHECKSUM 준비 상태를 검사하고 준비된 심볼을 독립적으로 `ingestion -> 파생봉 집계 -> fixed-window 생성`까지 처리한다. 별도 `sync-symbols`, `check-daily-source` Job은 제공하지 않는다.
 
@@ -134,12 +237,17 @@ runDailyMarketDataPipelineJob
 2. market_data_file DOWNLOADED 기록
 3. CSV 파싱
 4. 같은 open time의 완전히 동일한 행은 하나로 축약하고 경고 이력 기록
-5. JDBC batch upsert
-6. 성공 시 IMPORTED, 실패 시 FAILED 기록
+5. 정렬된 원본의 interval 공백은 경고 이력으로 기록
+6. JDBC batch upsert
+7. 성공 시 IMPORTED, 실패 시 FAILED 기록
+```
 
 중복 행의 값이 하나라도 다르면 데이터 충돌로 보고 파일을 실패 처리한다. 완전히 동일한 행만
 안전하게 축약하며, 원본 행 수와 축약 후 적재 행 수는 `market_data_file`에 각각 보존한다.
-```
+Binance 공식 원본이 interval 경계에 맞게 앞으로 건너뛴 경우에는 존재하는 캔들을 적재하고
+`ingestion_warning_message`에 공백 구간과 누락 interval 수를 기록한다. 역순이거나 interval 경계에
+맞지 않는 open time은 계속 파일 실패로 처리한다. 파생봉은 완전한 source bucket만 생성하고,
+Feature는 공백을 가로지르는 window를 저장하지 않는다.
 
 예시:
 
@@ -310,6 +418,9 @@ wcwdfu.weasel.batch.binance.infra
 wcwdfu.weasel.batch.binance.pipeline
   일별 coordinator, 심볼별 상태 전이, 제한된 worker pool 실행
 
+wcwdfu.weasel.batch.binance.recovery
+  Data Vision 월 원장 기반 과거 누락 manifest, 심볼별 단계 재개와 실패 격리
+
 wcwdfu.weasel.batch.search.feature
   저장된 kline_candle에서 chart window embedding 생성, metadata summary 계산, pgvector feature table upsert
 ```
@@ -320,7 +431,7 @@ wcwdfu.weasel.batch.search.feature
 - `kline_candle`은 `open_time` 기준 월별 range partition table이다.
 - 필요한 월별 파티션은 ingestion worker 실행 전에 `ensureCandlePartitionsJob`으로 준비한다.
 - 파생 interval은 `aggregateKlineCandlesJob`으로 기본 interval에서 생성한다. 기본 데이터가 있으면 파생 interval을 다시 다른 파생 interval의 재료로 사용하지 않는다.
-- 다운로드한 ZIP은 DB에 저장하지 않는다. DB에는 source URL, storage path, checksum, status, 원본·적재·축약 row count와 ingestion warning을 저장한다.
+- 다운로드한 ZIP은 DB에 저장하지 않으며 캔들 적재 commit 후 로컬 파일도 삭제한다. DB에는 source URL, checksum, 파일 크기, status, 원본·적재·축약 row count와 ingestion warning을 저장한다.
 
 ## 현재 구현 한계
 - `ingestPendingKlineJob`은 `statuses`로 처리할 파일 상태를 선택할 수 있다. 기본값은 `DISCOVERED,FAILED`이며,
@@ -334,5 +445,4 @@ wcwdfu.weasel.batch.search.feature
 
 ## 다음 개선
 1. `COIN_M_FUTURES symbols=ALL` 지원
-2. 일별 어드민의 배치 실행·수동 복구 기능
-3. 필요 시 ZIP 내부 CSV row 단위 chunk 처리로 import step 개선
+2. 필요 시 ZIP 내부 CSV row 단위 chunk 처리로 import step 개선

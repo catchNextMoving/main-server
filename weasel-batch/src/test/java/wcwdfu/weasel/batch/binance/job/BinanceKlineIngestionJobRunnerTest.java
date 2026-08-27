@@ -114,6 +114,25 @@ class BinanceKlineIngestionJobRunnerTest {
         verify(jobOperator, never()).start(job, new JobParameters());
     }
 
+    @Test
+    void historicalMonthRecoveryShouldUseItsOwnCoordinatorLock() throws Exception {
+        MockEnvironment environment = new MockEnvironment().withProperty("job", "run-historical-month-recovery");
+        JobParameters parameters = new JobParameters();
+        JobExecution execution = mock(JobExecution.class);
+        when(parameterFactory.build("run-historical-month-recovery")).thenReturn(parameters);
+        when(advisoryLockManager.tryAcquire(BinanceBatchAdvisoryLocks.HISTORICAL_MONTH_RECOVERY))
+            .thenReturn(Optional.of(lockHandle));
+        when(jobOperator.start(job, parameters)).thenReturn(execution);
+        when(execution.getStatus()).thenReturn(BatchStatus.COMPLETED);
+        BinanceKlineIngestionJobRunner runner = runner(environment);
+
+        runner.run(mock(ApplicationArguments.class));
+
+        assertThat(runner.getExitCode()).isZero();
+        verify(jobOperator).start(job, parameters);
+        verify(advisoryLockManager).tryAcquire(BinanceBatchAdvisoryLocks.HISTORICAL_MONTH_RECOVERY);
+    }
+
     private BinanceKlineIngestionJobRunner runner(MockEnvironment environment) {
         return runner(environment, true);
     }
@@ -124,6 +143,8 @@ class BinanceKlineIngestionJobRunnerTest {
         );
         return new BinanceKlineIngestionJobRunner(
             jobOperator,
+            job,
+            job,
             job,
             job,
             job,

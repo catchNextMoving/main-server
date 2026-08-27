@@ -1,0 +1,107 @@
+name: PR 자동 테스트
+
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+
+permissions:
+  contents: read
+
+jobs:
+  main-small-medium-test:
+    name: 운영 브랜치 소형·중형 테스트
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: write
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_DB: weasel_test
+          POSTGRES_USER: weasel
+          POSTGRES_PASSWORD: weasel
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U weasel -d weasel_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:8.2-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      TEST_DB_URL: jdbc:postgresql://localhost:5432/weasel_test
+      TEST_DB_USERNAME: weasel
+      TEST_DB_PASSWORD: weasel
+      DB_LOCAL_URL: jdbc:postgresql://localhost:5432/weasel_test
+      DB_LOCAL_USERNAME: weasel
+      DB_LOCAL_PASSWORD: weasel
+      TEST_REDIS_HOST: localhost
+      TEST_REDIS_PORT: 6379
+    steps:
+      - name: 소스 체크아웃
+        uses: actions/checkout@v6
+
+      - name: PR 테스트 대기 상태 기록
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          STATUS_CONTEXT: ci/pull-request-test/main
+        run: |
+          gh api \
+            --method POST \
+            "/repos/${GITHUB_REPOSITORY}/statuses/${HEAD_SHA}" \
+            -f state=pending \
+            -f "context=$STATUS_CONTEXT" \
+            -f description="소형·중형 테스트 실행 중." \
+            -f target_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+
+      - name: Java 설정
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Gradle 설정
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: 소형·중형 테스트 실행
+        id: tests
+        run: bash ./gradlew smallTest mediumTest --no-daemon
+
+      - name: PR 테스트 결과 기록
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
+          STATUS_CONTEXT: ci/pull-request-test/main
+        run: |
+          if [[ "$TEST_OUTCOME" == "success" ]]; then
+            state=success
+            description="소형·중형 테스트 성공."
+          else
+            state=failure
+            description="소형·중형 테스트 실패."
+          fi
+
+          gh api \
+            --method POST \
+            "/repos/${GITHUB_REPOSITORY}/statuses/${HEAD_SHA}" \
+            -f "state=$state" \
+            -f "context=$STATUS_CONTEXT" \
+            -f "description=$description" \
+            -f target_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"

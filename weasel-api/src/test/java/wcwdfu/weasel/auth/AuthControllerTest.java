@@ -2,6 +2,7 @@ package wcwdfu.weasel.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
 
 import java.util.List;
 import java.util.Map;
@@ -12,6 +13,7 @@ import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import wcwdfu.weasel.auth.api.AuthController;
 import wcwdfu.weasel.auth.api.response.AuthMeResponse;
+import wcwdfu.weasel.auth.api.request.UpdateMyProfileRequest;
 import wcwdfu.weasel.auth.service.AuthMeService;
 
 class AuthControllerTest {
@@ -41,6 +43,9 @@ class AuthControllerTest {
                 "User",
                 "User",
                 "https://example.com/picture.png",
+                null,
+                null,
+                null,
                 "user",
                 "active",
                 7L,
@@ -57,5 +62,24 @@ class AuthControllerTest {
         assertThat(result.nickname()).isEqualTo("User");
         assertThat(result.tokenBalance()).isEqualTo(7L);
         assertThat(result.identityVerified()).isTrue();
+    }
+
+    @Test
+    void updateMeShouldPassCurrentGoogleSubjectAndProfileFields() {
+        AuthMeService authMeService = Mockito.mock(AuthMeService.class);
+        AuthController authController = new AuthController(authMeService);
+        OAuth2User user = new DefaultOAuth2User(
+            List.of(new SimpleGrantedAuthority("ROLE_USER")),
+            Map.of("sub", "google-sub-123"),
+            "sub"
+        );
+        UpdateMyProfileRequest request = new UpdateMyProfileRequest("nickname", "010-1234-5678");
+        AuthMeResponse expected = Mockito.mock(AuthMeResponse.class);
+        when(authMeService.updateMe("google-sub-123", request)).thenReturn(expected);
+
+        AuthMeResponse result = authController.updateMe(user, request);
+
+        assertThat(result).isSameAs(expected);
+        verify(authMeService).updateMe("google-sub-123", request);
     }
 }

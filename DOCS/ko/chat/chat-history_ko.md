@@ -75,10 +75,13 @@ created_at
 ```
 
 ## 첨부 저장 정책
-- 로컬 개발 환경은 로컬 파일 시스템에 이미지를 저장한다.
-- 운영 환경은 S3 또는 S3-compatible object storage 구현체로 교체할 수 있게 `ChatAttachmentStorage` 인터페이스를 사용한다.
+- 개발과 온프레미스 운영 환경 모두 로컬 파일 시스템에 이미지를 저장한다.
+- 운영 파일은 애플리케이션 컨테이너 내부가 아니라 호스트 SSD의 영속 경로에 저장한다.
+- 블루/그린 API 컨테이너는 같은 호스트 경로를 마운트해야 한다.
 - DB에는 `storage_provider`, `storage_key`, 파일 크기, 이미지 크기, sha256 같은 메타데이터만 저장한다.
 - 프론트는 저장소 종류를 직접 알 필요 없이 `contentUrl`을 사용해 이미지를 조회한다.
+- 메시지의 각 첨부 응답은 사용자가 업로드한 원본 파일명을 `originalFilename`으로 제공한다.
+- 운영 파일 경로는 DB와 별도로 정기 백업하고 복구를 검증한다.
 
 ## 전송 흐름
 이미지는 텍스트와 별도로 먼저 업로드하지 않는다.
@@ -117,6 +120,24 @@ images optional file[]
 ```
 
 `content`와 `images`가 모두 비어 있으면 요청은 거절한다.
+
+## 세션 제목 수정
+사용자는 자신이 소유한 삭제되지 않은 세션의 제목을 수정할 수 있다.
+
+```text
+PATCH /api/v1/chat/threads/{threadId}
+Content-Type: application/json
+```
+
+```json
+{
+  "title": "새 분석 제목"
+}
+```
+
+제목은 앞뒤 공백과 연속 공백을 정리한 뒤 저장하며, 비어 있거나 120자를 초과하면
+`400 CHAT_INVALID_REQUEST`를 반환한다. 성공 응답은 갱신된 `ChatThreadResponse`다.
+다른 사용자의 세션 또는 삭제된 세션은 존재 여부를 노출하지 않고 `404 CHAT_THREAD_NOT_FOUND`를 반환한다.
 
 ## 조회 흐름
 좌측 세션 목록:
@@ -165,4 +186,4 @@ GET /api/v1/chat/attachments/{attachmentId}/content
 ## 다음 연결 작업
 - 분석 요청은 이후 `chart_search_request`를 만들어 `thread_id`, `user_message_id`, `assistant_message_id`와 연결한다.
 - 분석 결과는 `ASSISTANT` role 메시지로 저장한다.
-- 운영 storage가 확정되면 `S3ChatAttachmentStorage` 구현체를 추가한다.
+- 온프레미스 배포 구성에서 두 API 컨테이너가 같은 SSD 저장 경로를 사용하는지 검증한다.

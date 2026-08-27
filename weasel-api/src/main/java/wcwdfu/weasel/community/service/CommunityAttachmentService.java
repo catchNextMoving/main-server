@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
@@ -182,7 +183,15 @@ public class CommunityAttachmentService {
         attachToPost(post, actor, attachmentIds);
     }
 
-    @Scheduled(fixedDelayString = "${app.community.attachment-storage.cleanup-interval-millis:3600000}")
+    @Scheduled(
+        cron = "${app.community.attachment-storage.cleanup-cron:0 0 4 * * *}",
+        zone = "${app.community.attachment-storage.cleanup-zone:Asia/Seoul}"
+    )
+    @SchedulerLock(
+        name = "weasel:api:community-unused-attachment-cleanup",
+        lockAtMostFor = "30m",
+        lockAtLeastFor = "5m"
+    )
     @Transactional
     public void cleanupUnused() {
         Instant cutoff = Instant.now().minus(Duration.ofHours(24));

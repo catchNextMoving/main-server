@@ -75,11 +75,11 @@ metadata conflict                    -> ask for confirmation
 2. Create a temporary high-quality analysis image artifact for the search engine
 3. Create chart_search_request as RUNNING, including analysis_image_json
 4. Store ASSISTANT message with status RUNNING, inputPattern null, and resultSet null
-5. Call search engine POST /api/v1/searches/input-pattern with the analysis image
-6. Store input_pattern and search_context
+5. Call search engine POST /api/v1/searches/input-pattern with the analysis image and stage Idempotency-Key
+6. Store input_pattern, search_context, effective search options, and their hash
 7. Update ASSISTANT contentJson.inputPattern
 8. Notify frontend through SSE with RUNNING + stage=INPUT_PATTERN_READY
-9. Call search engine POST /api/v1/searches/results with input_pattern, search_context, and search_options
+9. Call search engine POST /api/v1/searches/results with the stored checkpoint options and stage Idempotency-Key
 10. Store result_set in chart_search_result_set and ASSISTANT.contentJson.resultSet
 11. Mark chart_search_request as SUCCEEDED + stage=COMPLETED
 12. Notify frontend through SSE
@@ -157,6 +157,8 @@ chart_search_request.input_pattern_json stores display inputPattern
 inputPattern.extractionMethod stores the frontend display data source:
   database | database_with_image_tail | image_fallback
 chart_search_request.search_context_json stores internal /results payload
+chart_search_request.effective_search_options_json stores the exact Python-adjusted /results options
+chart_search_request.effective_search_options_hash stores the canonical options hash
 chart_search_result_set 1 row
 ASSISTANT.contentJson.inputPattern is available before resultSet
 ASSISTANT.contentJson.resultSet contains up to 30 results for MVP
@@ -210,6 +212,9 @@ progressive search engine endpoints integrated
   - POST /api/v1/searches/input-pattern
   - POST /api/v1/searches/results
 chart_search_request.stage / input_pattern_json / search_context_json persistence
+effective_search_options_json / effective_search_options_hash checkpoint persistence
+progressive Idempotency-Key and structured 400/409/503 machine-code handling
+bounded Retry-After processing for REQUEST_IN_PROGRESS and IDEMPOTENCY_STORE_UNAVAILABLE
 searchProfile parsing and forwarding
 staged search engine call job
 polling status API
@@ -231,8 +236,9 @@ result-reference follow-ups
 ## Next Work
 ```text
 1. Keep an end-to-end regression path for chat/SSE/polling image search.
-2. Harden failure and timeout mapping.
-3. Operationally verify chart_window_feature_fixed_* batch generation.
-4. Operationally verify chart_window_feature_multi_scale batch generation.
-5. Implement automatic hybrid retrieval and common reranking for queries with at least 48 candles.
+2. Run a live progressive smoke test with `PROGRESSIVE_RESPONSE_V2_ENABLED=true`.
+3. Enable `SEARCH_IDEMPOTENCY_REQUIRED=true` after the integration check.
+4. Operationally verify chart_window_feature_fixed_* batch generation.
+5. Operationally verify chart_window_feature_multi_scale batch generation.
+6. Implement automatic hybrid retrieval and common reranking for queries with at least 48 candles.
 ```

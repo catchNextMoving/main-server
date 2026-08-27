@@ -3,6 +3,22 @@
 이 문서는 새 월의 Binance 캔들 데이터를 추가한 뒤 파생봉과 chart window 임베딩까지 생성하는 운영 절차다.
 예시는 PowerShell 기준이다. 실행 전 `TARGET_MONTH`만 추가하려는 월로 바꾼다.
 
+## 과거 누락분 복구와 일반 월 적재 구분
+
+이 문서 아래의 6단계 명령은 신규 월을 단계별로 적재하거나 개별 단계를 운영자가 직접 제어할 때 사용한다.
+과거 월의 누락 심볼을 Data Vision 원장과 비교해 원본 적재부터 파생봉·Feature까지 한 번에 복구할 때는
+다음 one-shot Job을 우선 사용한다.
+
+```powershell
+.\gradlew.bat :weasel-batch:bootRun --args="--job=run-historical-month-recovery --target-month=2023-07 --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --worker-count=2 --source-check-worker-count=16"
+```
+
+`symbols`를 생략하면 해당 시장의 전체 과거 심볼을 검사한다. 심볼별 상태는
+`historical_month_recovery_task`에 저장되어 실패가 다른 심볼로 전파되지 않으며, 재실행은 최초 미완료
+단계부터 이어진다. 실행과 step 결과는 공통 어드민 `/job-executions`에서, 대상 월의 현재 복구 집계는
+실행 상세의 `historicalRecovery`에서 확인한다. 운영 교차 점검은
+`binance-market-data-ingestion_ko.md`의 월별 복구 결과 SQL을 사용한다.
+
 ```powershell
 $TARGET_MONTH="2026-06"
 $NEXT_MONTH="2026-07"

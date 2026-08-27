@@ -16,7 +16,7 @@
 사용한다. 댓글 요청에서도 `sourceLocale`을 제거한다.
 
 기준 경로는 `/api/v1/community`다. 변경 요청은 `credentials: 'include'`가 필요하다. 공개
-GET도 credentials를 포함하면 `myReaction`, `isAuthor`가 현재 사용자 기준으로 채워진다.
+GET도 credentials를 포함하면 `myReaction`, `isBookmarked`, `isAuthor`가 현재 사용자 기준으로 채워진다.
 
 ## 2. 공통 TypeScript 타입
 
@@ -67,6 +67,7 @@ type CommunityPost = {
   likeCount: number
   dislikeCount: number
   myReaction: 'like' | 'dislike' | null
+  isBookmarked: boolean
   isAuthor: boolean
   isPinned: boolean
   imageAttachments: CommunityImageAttachment[]
@@ -92,13 +93,16 @@ type CommunityPostSummary = {
   likeCount: number
   dislikeCount: number
   myReaction: 'like' | 'dislike' | null
+  isBookmarked: boolean
   isAuthor: boolean
   isPinned: boolean
+  isDeleted: boolean
 }
 
 type CommunityComment = {
   id: string
   postId: string
+  postCategory: CommunityCategory
   parentCommentId: string | null
   depth: 0 | 1
   author: CommunityAuthor
@@ -110,6 +114,7 @@ type CommunityComment = {
   myReaction: 'like' | 'dislike' | null
   isAuthor: boolean
   isDeleted: boolean
+  isPostDeleted: boolean
 }
 ```
 
@@ -468,6 +473,16 @@ DELETE /api/v1/community/posts/{postId}/reaction
 
 같은 값을 다시 PUT하면 취소한다. 공지 게시글에는 반응할 수 없다.
 
+### 4.7 스크랩
+
+```http
+PUT    /api/v1/community/posts/{postId}/bookmark
+DELETE /api/v1/community/posts/{postId}/bookmark
+```
+
+PUT과 DELETE는 멱등이다. PUT 성공 응답은 `isBookmarked=true`인 `CommunityPost`이며,
+DELETE 성공은 `204 No Content`다. 삭제된 글도 마이페이지 스크랩 목록에서 해제할 수 있다.
+
 ## 5. 댓글 API
 
 ```http
@@ -502,7 +517,51 @@ DELETE /api/v1/community/comments/{commentId}/reaction
 - 삭제 댓글은 `content=null`, `isDeleted=true`
 - 서버가 수정·삭제 권한을 다시 검증
 
-## 6. 이미지 API
+## 6. 마이페이지 커뮤니티 활동 API
+
+모든 API는 로그인 세션과 `credentials: 'include'`가 필요하다. `page`는 1부터 시작하고
+`size` 기본값은 10, 최대값은 50이다. 마이페이지 화면에서는 페이지당 10개를 요청한다.
+
+```http
+GET /api/v1/community/me/posts?page=1&size=10
+GET /api/v1/community/me/comments?page=1&size=10
+GET /api/v1/community/me/liked-posts?page=1&size=10
+GET /api/v1/community/me/liked-comments?page=1&size=10
+GET /api/v1/community/me/bookmarked-posts?page=1&size=10
+```
+
+글 목록은 `CommunityPostListResponse`, 댓글 목록은 같은 페이지 필드를 가진
+`CommunityCommentListResponse`를 반환한다.
+
+```ts
+type CommunityCommentListResponse = {
+  items: CommunityComment[]
+  page: number
+  pageSize: number
+  totalItems: number
+  totalPages: number
+}
+```
+
+마이페이지 활동 목록에는 soft delete된 항목도 남는다.
+
+- `CommunityPostSummary.isDeleted=true`: `title`, `contentText`가 `null`이고 첨부 수가 0이므로 `삭제된 글입니다` 표시
+- `CommunityComment.isDeleted=true`: `content=null`이며 `삭제된 댓글입니다` 표시
+- `CommunityComment.isPostDeleted=true`: 원글 이동을 막고 `삭제된 글입니다` 상태 표시
+
+작성 글·댓글은 작성 시각 최신순, 좋아요 목록은 반응 갱신 최신순, 스크랩 목록은 스크랩 최신순이다.
+
+작성한 댓글과 좋아요한 댓글은 `isPostDeleted=false`일 때 다음 주소로 이동한다.
+
+```ts
+const commentUrl = `/community/${comment.postCategory}/${comment.postId}#comment-${comment.id}`
+```
+
+상세 화면은 각 댓글 요소에 ``id={`comment-${comment.id}`}``를 지정하고, 비동기 댓글 조회가
+끝난 뒤 URL hash 대상에 `scrollIntoView()`와 포커스를 적용한다. `isPostDeleted=true`이면 링크를
+표시하지 않는다.
+
+## 7. 이미지 API
 
 ```http
 POST /api/v1/community/attachments/images
@@ -533,7 +592,7 @@ GET    /api/v1/community/attachments/images/{attachmentId}/content
 - 글 생성 실패 시 프론트는 새 임시 업로드를 DELETE
 - 기존 첨부 제거는 PATCH의 전체 `attachmentIds`에서 해당 ID를 제외
 
-## 7. 오류 응답
+## 8. 오류 응답
 
 ```json
 {
@@ -552,7 +611,7 @@ GET    /api/v1/community/attachments/images/{attachmentId}/content
 주요 상태 코드는 400, 401, 403, 404, 409, 413, 415다. `X-Request-Id` 헤더와 응답
 `traceId`는 같다.
 
-## 8. 프론트 변경 체크리스트
+## 9. 프론트 변경 체크리스트
 
 ### `src/lib/api/community.ts`
 
@@ -562,6 +621,8 @@ GET    /api/v1/community/attachments/images/{attachmentId}/content
 - 생성·수정의 `attachmentIds` 필수화
 - 댓글 생성의 `sourceLocale` 제거
 - 응답의 `contentText`는 읽기 전용으로 취급
+- 스크랩 PUT/DELETE와 마이페이지 활동 목록 API 5종 추가
+- `isBookmarked`, `isDeleted`, `isPostDeleted`에 따른 UI 상태 처리
 
 ### `src/pages/CommunityWritePage.tsx`
 
@@ -585,7 +646,7 @@ GET    /api/v1/community/attachments/images/{attachmentId}/content
 - 링크에 안전한 `rel="noopener noreferrer"` 적용
 - image 노드는 `imageAttachments`에서 UUID가 같은 항목의 `url`을 찾아 렌더링
 
-## 9. 운영 설정과 현재 한계
+## 10. 운영 설정과 현재 한계
 
 ```properties
 app.community.attachment-storage.type=local
@@ -595,9 +656,16 @@ app.community.attachment-storage.max-total-image-bytes=10485760
 app.community.attachment-storage.deletion-retry-interval-millis=60000
 app.community.attachment-storage.deletion-retry-batch-size=100
 app.community.attachment-storage.cleanup-batch-size=500
+app.community.attachment-storage.cleanup-cron=0 0 4 * * *
+app.community.attachment-storage.cleanup-zone=Asia/Seoul
 ```
 
-현재 Redis rate limit, 조회 수 중복 방지, 공용 오브젝트 스토리지는 구현되지 않았다.
+파일 삭제는 커밋 직후 즉시 시도한다. 실패하면 1분 간격으로 두 번 더 시도하고, 총 세 번
+실패한 작업은 `DEAD` 상태로 보존한다. 게시글에 연결되지 않은 채 24시간이 지난 첨부는 매일
+04:00에 정리한다.
+
+현재 Redis rate limit과 조회 수 중복 방지는 구현되지 않았다. 운영 이미지는 온프레미스 호스트
+SSD의 영속 경로를 사용하고, 블루/그린 API 컨테이너가 같은 경로를 마운트해야 한다.
 
 배포 전 인프라·백엔드 TODO:
 
