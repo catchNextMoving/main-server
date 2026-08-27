@@ -13,9 +13,9 @@ import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
-import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 import wcwdfu.weasel.chat.storage.StoredChatAttachmentContent;
 import wcwdfu.weasel.search.config.SearchEngineProperties;
 import wcwdfu.weasel.search.domain.ChartSearchRequest;
@@ -27,11 +27,9 @@ public class SearchEngineClient {
     private static final Duration DEFAULT_RETRY_DELAY = Duration.ofSeconds(1);
 
     private final RestClient restClient;
-    private final SearchEngineProperties properties;
     private final ObjectMapper objectMapper;
 
     public SearchEngineClient(SearchEngineProperties properties, ObjectMapper objectMapper) {
-        this.properties = properties;
         this.objectMapper = objectMapper;
         this.restClient = RestClient.builder()
             .baseUrl(properties.baseUrl())
@@ -89,8 +87,8 @@ public class SearchEngineClient {
     ) {
         try {
             return multipartSearch(uri, request, imageFilename, imageContent, null);
-        } catch (RestClientResponseException exception) {
-            throw SearchEngineRequestException.from(exception, objectMapper);
+        } catch (RestClientException exception) {
+            throw translate(exception);
         }
     }
 
@@ -130,10 +128,10 @@ public class SearchEngineClient {
                 );
                 if (!mapped.retryable() || attempt == MAX_PROGRESSIVE_ATTEMPTS) throw mapped;
                 waitBeforeRetry(mapped.retryAfterSeconds());
-            } catch (ResourceAccessException exception) {
-                if (attempt == MAX_PROGRESSIVE_ATTEMPTS) {
-                    throw SearchEngineRequestException.resourceAccess(exception);
-                }
+            } catch (RestClientException exception) {
+                SearchEngineRequestException mapped = SearchEngineRequestException.fromTransport(exception)
+                    .orElseThrow(() -> exception);
+                if (attempt == MAX_PROGRESSIVE_ATTEMPTS) throw mapped;
                 waitBeforeRetry(DEFAULT_RETRY_DELAY.toSeconds());
             }
         }
@@ -161,9 +159,18 @@ public class SearchEngineClient {
         return "chart-search:%s:%s".formatted(requestId, stage);
     }
 
+    private RuntimeException translate(RestClientException exception) {
+        if (exception instanceof RestClientResponseException responseException)
+            return SearchEngineRequestException.from(responseException, objectMapper);
+        return SearchEngineRequestException.fromTransport(exception)
+            .map(RuntimeException.class::cast)
+            .orElse(exception);
+    }
+
     private SimpleClientHttpRequestFactory requestFactory(SearchEngineProperties properties) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setReadTimeout((int) properties.timeout().toMillis());
+        factory.setConnectTimeout(properties.connectTimeout());
+        factory.setReadTimeout(properties.readTimeout());
         return factory;
     }
 

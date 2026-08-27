@@ -209,7 +209,32 @@ Content-Type: multipart/form-data
 
 기존 통합 endpoint는 호환용으로 유지한다. progressive UX에서는 기본적으로 `/input-pattern`, `/results`를 사용한다.
 
-검색엔진 서버의 실제 base URL과 timeout은 메인서버 실행 환경의 Spring 설정값으로 주입한다.
+검색엔진 서버의 실제 base URL과 timeout은 메인서버 실행 환경의 Spring 설정값으로 주입한다. 연결 수립 제한과 응답 대기 제한은 서로 다른 설정으로 관리한다.
+
+| Spring 설정 | 환경변수 | 기본값 | 용도 |
+| --- | --- | --- | --- |
+| `app.search-engine.base-url` | local: `SEARCH_ENGINE_LOCAL_BASE_URL`, prod: `SEARCH_ENGINE_BASE_URL`, test: `SEARCH_ENGINE_TEST_BASE_URL` | test만 `http://localhost:8000` | 검색엔진 base URL |
+| `app.search-engine.connect-timeout-seconds` | `SEARCH_ENGINE_CONNECT_TIMEOUT_SECONDS` | `5`초 | DNS 조회와 TCP 연결 수립을 포함한 연결 단계 제한 |
+| `app.search-engine.timeout-seconds` | `SEARCH_ENGINE_TIMEOUT_SECONDS` | test만 `30`초 | 연결 후 검색엔진 응답을 기다리는 read timeout |
+
+timeout 값은 모두 초 단위 양의 정수여야 하며, `0` 이하는 애플리케이션 시작 시 거부한다. 환경별 예시는 다음과 같다.
+
+```dotenv
+# local
+SEARCH_ENGINE_LOCAL_BASE_URL=http://127.0.0.1:8000
+SEARCH_ENGINE_CONNECT_TIMEOUT_SECONDS=5
+SEARCH_ENGINE_TIMEOUT_SECONDS=60
+
+# prod
+SEARCH_ENGINE_BASE_URL=http://search-engine.internal:8000
+SEARCH_ENGINE_CONNECT_TIMEOUT_SECONDS=5
+SEARCH_ENGINE_TIMEOUT_SECONDS=60
+
+# test (모두 생략 가능하며 아래 값이 기본값)
+SEARCH_ENGINE_TEST_BASE_URL=http://localhost:8000
+SEARCH_ENGINE_CONNECT_TIMEOUT_SECONDS=5
+SEARCH_ENGINE_TIMEOUT_SECONDS=30
+```
 
 ### Multipart Parts
 ```text
@@ -554,6 +579,15 @@ UNKNOWN_SEARCH_ERROR
 
 현재 메인서버는 실패 시 공개 코드를 `chart_search_request.error_code`와 ASSISTANT `contentJson.errorCode`에 저장한다. 원본 machine code와 진단 메시지는 내부 장애 분석에만 사용하며 사용자 응답에는 노출하지 않는다. 검색엔진 서버가 `needs_clarification`을 반환하면 `chart_search_request.status = NEEDS_INPUT`과 ASSISTANT `contentJson.status = NEEDS_INPUT`으로 매핑한다.
 
+메인서버에서 검색엔진 HTTP 호출 자체가 실패하면 다음처럼 공개 코드를 구분한다.
+
+```text
+연결 거부, DNS 실패, 라우팅 실패, connect timeout -> SEARCH_ENGINE_UNAVAILABLE
+연결 완료 후 read timeout                         -> SEARCH_ENGINE_TIMEOUT
+```
+
+사용자 응답에는 내부 호스트, 네트워크 주소, raw exception 메시지를 포함하지 않는다. 비동기 작업의 원인 exception은 `searchRequestId`, 정규화된 공개 `errorCode`, stack trace와 함께 서버 로그에 남기되 prompt, 이미지 내용, 인증정보나 내부 secret을 별도 로그 필드로 기록하지 않는다. 검색엔진의 HTTP 400/422, 5xx 및 구조화된 machine code 매핑은 위 공개 오류 코드 계약을 따른다.
+
 ## 메타데이터 확인 규칙
 아래 경우는 검색엔진 서버가 정상 검색 대신 확인 필요 에러를 반환할 수 있다.
 
@@ -570,7 +604,8 @@ metadata conflict                   -> METADATA_CONFLICT
 ## 비기능 요구사항
 ```text
 idempotency: progressive 단계별 Idempotency-Key와 별도 Redis를 사용하며 같은 key/payload 재호출은 완료 응답을 재사용한다.
-timeout: 메인서버 기본 timeout은 60초를 권장한다.
+connect timeout: 메인서버 기본값은 5초다.
+read timeout: 운영 환경에서는 60초를 권장한다.
 result limit: resultLimit보다 많은 결과를 반환하지 않는다.
 payload size: MVP에서는 최대 30개 결과를 resultSet에 직접 담는다.
 compatibility: 응답 JSON 필드는 이 문서의 계약에 맞춰 고정한다. 계약 변경 시 문서와 DTO를 함께 변경한다.

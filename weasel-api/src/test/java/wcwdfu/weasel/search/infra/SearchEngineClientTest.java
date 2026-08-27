@@ -9,7 +9,9 @@ import tools.jackson.databind.json.JsonMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -20,6 +22,8 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -32,6 +36,7 @@ import wcwdfu.weasel.chat.storage.StoredChatAttachmentContent;
 import wcwdfu.weasel.search.config.SearchEngineProperties;
 import wcwdfu.weasel.search.domain.ChartSearchEffectiveOptions;
 import wcwdfu.weasel.search.domain.ChartSearchAssetScope;
+import wcwdfu.weasel.search.domain.ChartSearchErrorCode;
 import wcwdfu.weasel.search.domain.ChartSearchInstrumentTypeScope;
 import wcwdfu.weasel.search.domain.ChartSearchMarketScope;
 import wcwdfu.weasel.search.domain.ChartSearchMode;
@@ -209,18 +214,29 @@ class SearchEngineClientTest {
         }
     }
 
-    @Test
-    void searchShouldMapUnprocessableSearchEngineError() throws IOException {
-        try (TestSearchEngineServer server = TestSearchEngineServer.start(exchange -> respond(exchange, 422, """
+    @ParameterizedTest
+    @CsvSource({
+        "400, INVALID_REQUEST, Search engine rejected the request.",
+        "422, INVALID_REQUEST, Search engine rejected the request.",
+        "404, UNKNOWN_SEARCH_ERROR, Search engine request failed.",
+        "500, SEARCH_ENGINE_UNAVAILABLE, Search engine returned a server error.",
+        "503, SEARCH_ENGINE_UNAVAILABLE, Search engine returned a server error."
+    })
+    void searchShouldPreserveHttpErrorMapping(
+        int statusCode,
+        ChartSearchErrorCode expectedErrorCode,
+        String expectedDiagnosticMessage
+    ) throws IOException {
+        try (TestSearchEngineServer server = TestSearchEngineServer.start(exchange -> respond(exchange, statusCode, """
             {"detail":[{"type":"missing","loc":["body","request"],"msg":"Field required","input":null}]}
             """))) {
             SearchEngineClient client = client(server);
 
             assertThatThrownBy(() -> client.search(request(), imageContent()))
                 .isInstanceOf(SearchEngineRequestException.class)
-                .hasMessage("Search engine rejected the request.")
+                .hasMessage(expectedDiagnosticMessage)
                 .extracting("errorCode")
-                .isEqualTo(wcwdfu.weasel.search.domain.ChartSearchErrorCode.INVALID_REQUEST);
+                .isEqualTo(expectedErrorCode);
         }
     }
 
@@ -314,20 +330,71 @@ class SearchEngineClientTest {
 
     @Test
     void resourceAccessTimeoutShouldUseTheTimeoutPublicCode() {
-        SearchEngineRequestException exception = SearchEngineRequestException.resourceAccess(
+        SearchEngineRequestException exception = SearchEngineRequestException.fromTransport(
             new ResourceAccessException("timed out", new SocketTimeoutException("read timed out"))
-        );
+        ).orElseThrow();
 
         assertThat(exception.errorCode()).isEqualTo("SEARCH_ENGINE_TIMEOUT");
     }
 
+    @Test
+    void resourceAccessConnectTimeoutShouldUseTheUnavailablePublicCode() {
+        SearchEngineRequestException exception = SearchEngineRequestException.fromTransport(
+            new ResourceAccessException("timed out", new SocketTimeoutException("Connect timed out"))
+        ).orElseThrow();
+
+        assertThat(exception.errorCode()).isEqualTo("SEARCH_ENGINE_UNAVAILABLE");
+    }
+
+    @Test
+    void inputPatternShouldMapConnectionRefusedToSearchEngineUnavailable() throws IOException {
+        int port = unusedLoopbackPort();
+        SearchEngineClient client = client("http://127.0.0.1:" + port, 1, 1);
+
+        assertThatThrownBy(() -> client.inputPattern(
+            SearchEngineSearchRequest.from(request()),
+            "chart.png",
+            imageContent()
+        ))
+            .isInstanceOf(SearchEngineRequestException.class)
+            .hasMessage("Search engine is unavailable.")
+            .extracting("errorCode")
+            .isEqualTo(ChartSearchErrorCode.SEARCH_ENGINE_UNAVAILABLE);
+    }
+
+    @Test
+    void searchShouldMapDelayedResponseBodyToSearchEngineTimeout() throws IOException {
+        try (TestSearchEngineServer server = TestSearchEngineServer.start(exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            respondAfterDelay(exchange, 200, "{}", 3_000);
+        })) {
+            SearchEngineClient client = client(server.baseUrl(), 1, 1);
+
+            assertThatThrownBy(() -> client.search(request(), imageContent()))
+                .isInstanceOf(SearchEngineRequestException.class)
+                .hasMessage("Search engine request timed out.")
+                .extracting("errorCode")
+                .isEqualTo(ChartSearchErrorCode.SEARCH_ENGINE_TIMEOUT);
+        }
+    }
+
     private SearchEngineClient client(TestSearchEngineServer server) {
+        return client(server.baseUrl(), 5, 5);
+    }
+
+    private SearchEngineClient client(String baseUrl, long connectTimeoutSeconds, long readTimeoutSeconds) {
         return new SearchEngineClient(
-            new SearchEngineProperties(server.baseUrl(), 5),
+            new SearchEngineProperties(baseUrl, connectTimeoutSeconds, readTimeoutSeconds),
             JsonMapper.builder()
                 .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
                 .build()
         );
+    }
+
+    private int unusedLoopbackPort() throws IOException {
+        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            return socket.getLocalPort();
+        }
     }
 
     private SearchEngineResultsRequest preparedResultsRequest() {
@@ -485,6 +552,29 @@ class SearchEngineClientTest {
         exchange.sendResponseHeaders(statusCode, response.length);
         exchange.getResponseBody().write(response);
         exchange.close();
+    }
+
+    private static void respondAfterDelay(
+        HttpExchange exchange,
+        int statusCode,
+        String body,
+        long delayMillis
+    ) throws IOException {
+        byte[] response = body.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().put("Content-Type", List.of("application/json"));
+        exchange.sendResponseHeaders(statusCode, response.length);
+        delay(delayMillis);
+        exchange.getResponseBody().write(response);
+        exchange.close();
+    }
+
+    private static void delay(long millis) throws IOException {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Test server delay was interrupted.", exception);
+        }
     }
 
     private record CapturedRequest(

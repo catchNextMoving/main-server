@@ -29,21 +29,30 @@ public class ChartSearchJobLauncher {
         try {
             taskExecutor.execute(() -> {
                 try {
-                    if (!jobService.start(searchRequestId)) {
-                        return;
-                    }
+                    if (!jobService.start(searchRequestId)) return;
                     jobService.completeWithSearchEngine(searchRequestId);
                 } catch (SearchEngineRequestException exception) {
-                    failSafely(searchRequestId, exception.publicErrorCode(), exception.getMessage());
+                    failSafely(
+                        searchRequestId,
+                        exception.publicErrorCode(),
+                        exception.getMessage(),
+                        exception
+                    );
                 } catch (Exception exception) {
-                    failSafely(searchRequestId, ChartSearchErrorCode.UNKNOWN_SEARCH_ERROR, exception.getMessage());
+                    failSafely(
+                        searchRequestId,
+                        ChartSearchErrorCode.UNKNOWN_SEARCH_ERROR,
+                        "Unexpected chart search failure.",
+                        exception
+                    );
                 }
             });
         } catch (TaskRejectedException exception) {
             failSafely(
                 searchRequestId,
                 ChartSearchErrorCode.UNKNOWN_SEARCH_ERROR,
-                "Search capacity is temporarily full."
+                "Search capacity is temporarily full.",
+                exception
             );
         }
     }
@@ -51,13 +60,20 @@ public class ChartSearchJobLauncher {
     private void failSafely(
         Long searchRequestId,
         ChartSearchErrorCode errorCode,
-        String errorMessage
+        String errorMessage,
+        Exception originalException
     ) {
+        log.error(
+            "Chart search job failed. searchRequestId={}, errorCode={}",
+            searchRequestId,
+            errorCode.name(),
+            originalException
+        );
         try {
             jobService.failIfActive(searchRequestId, errorCode, errorMessage);
         } catch (Exception failureException) {
             log.error(
-                "Failed to persist chart search failure. searchRequestId={}, originalErrorCode={}",
+                "Failed to persist chart search failure. searchRequestId={}, errorCode={}",
                 searchRequestId,
                 errorCode.name(),
                 failureException
