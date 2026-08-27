@@ -31,7 +31,7 @@
 
 다음 GitHub Actions 설정이 모두 존재할 때만 중앙 배포 호출이 활성화된다.
 
-- Repository Variable `CNT_DEPLOY_APP_ID`
+- GitHub App Client ID를 담은 Repository Variable `CNT_DEPLOY_CLIENT_ID`
 - Repository Secret `CNT_DEPLOY_APP_PRIVATE_KEY`
 
 둘 중 하나라도 없으면 이미지 게시는 정상적으로 수행하고 중앙 배포 호출만 건너뛴다. 중앙 Workflow
