@@ -15,6 +15,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -29,6 +30,7 @@ public class UnixSocketManualBatchLauncher implements ManualBatchLauncher {
     private final Duration timeout;
     private final SocketExchange socketExchange;
 
+    @Autowired
     public UnixSocketManualBatchLauncher(
         @Value("${admin.batch.manual.launcher.socket.path:/run/catchnexttrading/manual-batch.sock}") String socketPath,
         @Value("${admin.batch.manual.launcher.socket.timeout-millis:5000}") long timeoutMillis
