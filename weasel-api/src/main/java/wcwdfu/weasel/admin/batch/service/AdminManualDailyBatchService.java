@@ -70,7 +70,7 @@ public class AdminManualDailyBatchService {
         } catch (RuntimeException failure) {
             request.markLaunchFailed(failure.getMessage(), Instant.now(clock));
             requestRepository.saveAndFlush(request);
-            launchResult = new ManualBatchLauncher.LaunchResult(false, "SYSTEMD", failure.getMessage());
+            launchResult = new ManualBatchLauncher.LaunchResult(false, launcher.mode(), failure.getMessage());
         }
         return summary(request, launchResult.mode(), launchResult.message());
     }

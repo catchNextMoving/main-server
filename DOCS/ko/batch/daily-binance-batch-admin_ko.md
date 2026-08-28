@@ -59,11 +59,16 @@ POST는 `202 Accepted`와 저장된 요청을 반환한다. 요청 상태는 `QU
 종료하며, execution target과 연결된 run 상세에서 심볼별 원인을 확인한다. 개별 심볼 실패는 다른 심볼의
 처리를 중단시키지 않는다.
 
-운영 Docker 환경에서는 API 컨테이너가 호스트의 systemd나 sudo를 호출하지 않는다.
-`admin.batch.manual.systemd.enabled`는 비활성화하고 요청을 `QUEUED`로 저장한다. 중앙 배포의 Batch 실행기가
-숫자 request id만 `weasel-batch` one-shot 컨테이너에 전달하며, 시장·심볼·날짜 같은 사용자 입력은 명령행에
-넣지 않고 배치 프로세스가 DB 요청을 다시 읽는다. 중앙 실행기 연동 전에는 다음 명령으로 같은 Job을 직접
-실행할 수 있다.
+운영 Docker 환경에서는 API 컨테이너가 호스트의 systemd나 sudo를 직접 호출하지 않는다. API는 요청 저장 직후
+호스트의 systemd socket activation endpoint에 숫자 request id 한 줄만 전달하고 `STARTED` 응답을 받아야
+`LAUNCH_REQUESTED`로 응답한다. 호스트 실행기는 이 이벤트가 들어올 때만 `weasel-batch` one-shot 컨테이너를
+시작하며, timer나 주기적인 DB queue 조회를 사용하지 않는다. 시장·심볼·날짜 같은 사용자 입력은 socket이나
+명령행에 넣지 않고 배치 프로세스가 DB 요청을 다시 읽는다.
+
+운영 기본 launcher mode는 `unix-socket`이고 socket 경로 기본값은
+`/run/catchnexttrading/manual-batch.sock`이다. 연결 실패, 응답 timeout 또는 거부는 요청을
+`LAUNCH_FAILED`로 기록한다. launcher를 비활성화한 로컬 환경에서는 요청을 `QUEUED`로 저장하며 다음 명령으로
+같은 Job을 직접 실행할 수 있다.
 
 ```powershell
 .\gradlew.bat :weasel-batch:bootRun --args="--job=run-manual-daily-pipeline --manual-request-id=123"
