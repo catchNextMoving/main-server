@@ -53,13 +53,17 @@
   ZIP/CHECKSUM 존재 여부가 실제 처리 가능 여부를 결정한다.
 
 POST는 `202 Accepted`와 저장된 요청을 반환한다. 요청 상태는 `QUEUED`, `LAUNCH_REQUESTED`,
-`LAUNCH_FAILED`, `WAITING_FOR_LOCK`, `RUNNING`, `COMPLETED`, `FAILED`다. 응답의 `sourceIntervals`는
+`LAUNCH_FAILED`, `WAITING_FOR_LOCK`, `RUNNING`, `COMPLETED`, `COMPLETED_WITH_WARNINGS`, `FAILED`다.
+응답의 `sourceIntervals`는
 수집 기준봉, `generatedIntervals`는 생성될 전체 캔들 묶음이다.
-대상 run이 `WAITING_SOURCE`, `STALE`, `FAILED`, `RETRY_EXHAUSTED`로 끝나면 수동 요청도 `FAILED`로
-종료하며, execution target과 연결된 run 상세에서 심볼별 원인을 확인한다. 개별 심볼 실패는 다른 심볼의
+일부 심볼이 정상 완료됐지만 대상 run에 `WAITING_SOURCE`, `STALE`, `FAILED`, `RETRY_EXHAUSTED` 상태가
+남으면 수동 Job과 요청은 `COMPLETED_WITH_WARNINGS`로 종료한다. 완료 심볼이 하나도 없거나 인프라 예외로
+파이프라인 결과를 얻지 못하면 `FAILED`다. 대상 run 자체는 재시도 가능성을 보존하기 위해 현재 상태를
+유지하며, execution target과 연결된 run 상세에서 심볼별 원인을 확인한다. 개별 심볼 실패는 다른 심볼의
 처리를 중단시키지 않는다. 수동 요청은 감사 실행 생성이 성공한 뒤 `RUNNING`으로 전환하며, Job 초기화가
 실패하거나 감사 종료 기록이 실패하더라도 Spring Batch의 최종 상태에 따라 반드시 `COMPLETED` 또는
-`FAILED`로 확정한다. 이 상태 동기화는 실행 리스너에서 수행하며 polling을 사용하지 않는다.
+`COMPLETED_WITH_WARNINGS`, `FAILED`로 확정한다. 이 상태 동기화는 실행 리스너에서 수행하며 polling을
+사용하지 않는다.
 
 운영 Docker 환경에서는 API 컨테이너가 호스트의 systemd나 sudo를 직접 호출하지 않는다. API는 요청 저장 직후
 호스트의 systemd socket activation endpoint에 숫자 request id 한 줄만 전달하고 `STARTED` 응답을 받아야

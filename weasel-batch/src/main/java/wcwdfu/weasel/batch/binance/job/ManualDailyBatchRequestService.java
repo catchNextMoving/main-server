@@ -51,7 +51,17 @@ public class ManualDailyBatchRequestService {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void complete(Long requestId, BatchStatus status, String errorMessage) {
-        require(requestId).complete(status == BatchStatus.COMPLETED, Instant.now(clock), errorMessage);
+    public void complete(
+        Long requestId,
+        BatchStatus status,
+        boolean completedWithWarnings,
+        String errorMessage
+    ) {
+        require(requestId).complete(
+            status == BatchStatus.COMPLETED,
+            completedWithWarnings,
+            Instant.now(clock),
+            errorMessage
+        );
     }
 }

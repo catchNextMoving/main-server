@@ -50,8 +50,26 @@ public class ManualDailyBatchExecutionListener implements JobExecutionListener {
                 Instant.now(clock)
             );
         } finally {
-            requestService.complete(requestId, jobExecution.getStatus(), errorMessage);
+            requestService.complete(
+                requestId,
+                jobExecution.getStatus(),
+                completedWithWarnings(jobExecution),
+                errorMessage
+            );
         }
+    }
+
+    private boolean completedWithWarnings(JobExecution jobExecution) {
+        if (jobExecution.getStatus() != org.springframework.batch.core.BatchStatus.COMPLETED) return false;
+        return jobExecution.getStepExecutions().stream()
+            .map(step -> step.getExecutionContext())
+            .anyMatch(context -> BinanceBatchObservationContract.warningMetrics().stream()
+                .map(context::get)
+                .anyMatch(this::positive));
+    }
+
+    private boolean positive(Object value) {
+        return value instanceof Number number && number.longValue() > 0;
     }
 
     private Long requestId(JobExecution jobExecution) {

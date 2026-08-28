@@ -124,6 +124,7 @@ class AdminBatchControllerContractTest {
             0,
             0,
             0,
+            java.util.Map.of("failedTaskCount", 1),
             "COMPLETED",
             null,
             java.util.Map.of("targetMonth", "2018-01")
@@ -139,6 +140,7 @@ class AdminBatchControllerContractTest {
             .andExpect(jsonPath("$.items[0].effectiveStatus").value("COMPLETED_WITH_WARNINGS"))
             .andExpect(jsonPath("$.items[0].metricsAvailable").value(true))
             .andExpect(jsonPath("$.items[0].metricsErrorCode").doesNotExist())
+            .andExpect(jsonPath("$.items[0].metrics.failedTaskCount").value(1))
             .andExpect(jsonPath("$.items[0].parameters.targetMonth").value("2018-01"));
 
         mockMvc.perform(get("/api/v1/admin/batch/binance/job-executions/current"))
