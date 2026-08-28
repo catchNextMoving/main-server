@@ -46,6 +46,16 @@ public final class BinanceBatchObservationContract {
     public static final String STALE_RUN_COUNT = "staleRunCount";
     public static final String FAILED_RUN_COUNT = "failedRunCount";
     public static final String RETRY_EXHAUSTED_RUN_COUNT = "retryExhaustedRunCount";
+    public static final String EXPECTED_SYMBOL_COUNT = "expectedSymbolCount";
+    public static final String COMPLETED_SYMBOL_COUNT = "completedSymbolCount";
+    public static final String STALE_SYMBOL_COUNT = "staleSymbolCount";
+    public static final String FAILED_SYMBOL_COUNT = "failedSymbolCount";
+    public static final String RETRY_EXHAUSTED_SYMBOL_COUNT = "retryExhaustedSymbolCount";
+    public static final String PENDING_SYMBOL_COUNT = "pendingSymbolCount";
+    public static final String EXPECTED_FILE_COUNT = "expectedFileCount";
+    public static final String READY_FILE_COUNT = "readyFileCount";
+    public static final String MISSING_FILE_COUNT = "missingFileCount";
+    public static final String CHECK_ERROR_FILE_COUNT = "checkErrorFileCount";
     public static final String OBSERVED_SYMBOL_COUNT = "observedSymbolCount";
     public static final String CREATED_SYMBOL_COUNT = "createdSymbolCount";
     public static final String UPDATED_SYMBOL_COUNT = "updatedSymbolCount";
@@ -86,6 +96,9 @@ public final class BinanceBatchObservationContract {
         ENSURED_MONTH_COUNT, AFFECTED_ROW_COUNT, SELECTED_SYMBOL_COUNT, GENERATED_WINDOW_COUNT,
         SKIPPED_WINDOW_COUNT, PLANNED_RUN_COUNT, COMPLETED_RUN_COUNT, WAITING_RUN_COUNT,
         STALE_RUN_COUNT, FAILED_RUN_COUNT, RETRY_EXHAUSTED_RUN_COUNT, OBSERVED_SYMBOL_COUNT,
+        EXPECTED_SYMBOL_COUNT, COMPLETED_SYMBOL_COUNT, STALE_SYMBOL_COUNT, FAILED_SYMBOL_COUNT,
+        RETRY_EXHAUSTED_SYMBOL_COUNT, PENDING_SYMBOL_COUNT, EXPECTED_FILE_COUNT, READY_FILE_COUNT,
+        MISSING_FILE_COUNT, CHECK_ERROR_FILE_COUNT,
         CREATED_SYMBOL_COUNT, UPDATED_SYMBOL_COUNT, STATUS_CHANGED_SYMBOL_COUNT,
         DELISTED_BY_ABSENCE_COUNT, ARCHIVE_CATALOG_SYMBOL_COUNT, ARCHIVE_AVAILABLE_SYMBOL_COUNT,
         DATABASE_PRESENT_SYMBOL_COUNT, MISSING_SYMBOL_COUNT, CATALOG_SYMBOL_COUNT,
@@ -94,8 +107,16 @@ public final class BinanceBatchObservationContract {
         AFFECTED_FEATURE_COUNT, SKIPPED_FEATURE_COUNT
     );
     private static final Set<String> WARNING_METRICS = Set.of(
+        WAITING_RUN_COUNT,
+        STALE_RUN_COUNT,
         FAILED_RUN_COUNT,
         RETRY_EXHAUSTED_RUN_COUNT,
+        STALE_SYMBOL_COUNT,
+        FAILED_SYMBOL_COUNT,
+        RETRY_EXHAUSTED_SYMBOL_COUNT,
+        PENDING_SYMBOL_COUNT,
+        MISSING_FILE_COUNT,
+        CHECK_ERROR_FILE_COUNT,
         FAILED_FILE_COUNT,
         FAILED_TASK_COUNT,
         SOURCE_INCOMPLETE_TASK_COUNT

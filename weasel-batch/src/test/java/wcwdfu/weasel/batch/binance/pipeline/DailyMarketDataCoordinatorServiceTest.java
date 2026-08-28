@@ -54,6 +54,10 @@ class DailyMarketDataCoordinatorServiceTest {
                 1,
                 3,
                 0,
+                3,
+                0,
+                0,
+                0,
                 0,
                 0,
                 0,
@@ -72,6 +76,13 @@ class DailyMarketDataCoordinatorServiceTest {
         assertThat(result.waitingRunCount()).isEqualTo(1);
         assertThat(result.staleRunCount()).isZero();
         assertThat(result.retryExhaustedRunCount()).isZero();
+        assertThat(result.expectedSymbolCount()).isEqualTo(1);
+        assertThat(result.pendingSymbolCount()).isEqualTo(1);
+        assertThat(result.expectedFileCount()).isEqualTo(3);
+        assertThat(result.missingFileCount()).isEqualTo(3);
+        assertThat(result.metrics()).containsEntry("pendingSymbolCount", 1)
+            .containsEntry("expectedFileCount", 3)
+            .containsEntry("missingFileCount", 3);
         verify(auditService).startTarget(
             eq(101L),
             eq(failedDay),

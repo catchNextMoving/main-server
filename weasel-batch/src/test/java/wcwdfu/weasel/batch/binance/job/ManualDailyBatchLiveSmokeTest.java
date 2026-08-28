@@ -70,6 +70,7 @@ class ManualDailyBatchLiveSmokeTest {
         requestService.complete(
             request.getId(),
             result.status() == DailyMarketDataRunStatus.COMPLETED ? BatchStatus.COMPLETED : BatchStatus.FAILED,
+            false,
             result.status().name()
         );
 

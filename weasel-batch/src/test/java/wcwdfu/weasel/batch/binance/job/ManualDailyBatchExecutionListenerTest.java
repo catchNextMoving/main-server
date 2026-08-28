@@ -12,11 +12,14 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.batch.core.BatchStatus;
 import org.springframework.batch.core.job.JobExecution;
 import org.springframework.batch.core.job.JobInstance;
 import org.springframework.batch.core.job.parameters.JobParameters;
+import org.springframework.batch.core.step.StepExecution;
+import org.springframework.batch.infrastructure.item.ExecutionContext;
 import wcwdfu.weasel.batch.binance.dto.DailyKlineSourceCheckRequest;
 import wcwdfu.weasel.batch.binance.dto.DailyMarketDataCoordinatorRequest;
 import wcwdfu.weasel.batch.binance.dto.DailyMarketDataPipelineRequest;
@@ -72,7 +75,30 @@ class ManualDailyBatchExecutionListenerTest {
         );
 
         assertThatThrownBy(() -> listener.afterJob(execution)).isSameAs(completionFailure);
-        verify(requestService).complete(requestId, BatchStatus.FAILED, startFailure.getMessage());
+        verify(requestService).complete(requestId, BatchStatus.FAILED, false, startFailure.getMessage());
+    }
+
+    @Test
+    void completedExecutionWithPendingSymbolsCompletesRequestWithWarnings() {
+        long requestId = 2L;
+        long executionId = 20L;
+        JobExecution execution = execution(requestId, executionId);
+        StepExecution step = mock(StepExecution.class);
+        ExecutionContext context = new ExecutionContext();
+        context.putInt(BinanceBatchObservationContract.PENDING_SYMBOL_COUNT, 17);
+        when(step.getExecutionContext()).thenReturn(context);
+        when(execution.getStepExecutions()).thenReturn(Set.of(step));
+        when(execution.getStatus()).thenReturn(BatchStatus.COMPLETED);
+        when(execution.getFailureExceptions()).thenReturn(List.of());
+
+        listener.afterJob(execution);
+
+        verify(auditService).complete(
+            executionId,
+            DailyMarketDataBatchExecutionStatus.COMPLETED,
+            now
+        );
+        verify(requestService).complete(requestId, BatchStatus.COMPLETED, true, "");
     }
 
     private JobExecution execution(long requestId, long executionId) {

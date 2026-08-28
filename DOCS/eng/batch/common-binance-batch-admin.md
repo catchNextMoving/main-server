@@ -17,7 +17,7 @@ execution in descending order, allowing independently locked Jobs to be shown at
 
 Each summary includes the Spring Batch `executionId`, `jobName`, stable `jobType` and `category`, `triggerType`, raw
 `status`, `effectiveStatus`, `metricsAvailable`, `metricsErrorCode`, timestamps, step progress, aggregate
-read/write/filter/skip counts, exit information, and an allowlisted parameter map. Unknown future Jobs use `OTHER`
+read/write/filter/skip counts, aggregate public `metrics`, exit information, and an allowlisted parameter map. Unknown future Jobs use `OTHER`
 while retaining their raw name and execution state.
 
 For a successful execution, `exitMessage` is the literal `성공하였습니다.`. For a failed execution, it contains at
@@ -25,15 +25,24 @@ most 300 characters from the deepest cause or first error line, without package 
 trace remains in Spring Batch metadata and server logs and is not returned by the administrator API. Step exit
 messages use the same rule.
 
-`effectiveStatus` is `COMPLETED_WITH_WARNINGS` when the Job completed but an allowlisted step metric reports isolated
-file, daily-run, retry-exhaustion, recovery-task, or incomplete-source failures. This preserves the raw Spring Batch
-status while preventing isolated failures from being hidden.
+`readCount`, `writeCount`, `filterCount`, and `skipCount` are chunk metrics for items returned by an `ItemReader`,
+passed to an `ItemWriter`, removed by an `ItemProcessor`, or skipped by a configured skip policy. Tasklet steps such as
+the daily coordinator do not use those chunk components, so zero is expected and must not be interpreted as candle or
+feature throughput. Use the execution-level `metrics`, `steps[].metrics`, and `dailyExecution` instead.
+
+`effectiveStatus` is `COMPLETED_WITH_WARNINGS` when the Job completed but an allowlisted step metric reports waiting,
+stale, failed, retry-exhausted, pending, failed-file, failed-task, or source-incomplete work. This preserves the raw
+Spring Batch status while preventing isolated incomplete work from being hidden.
 
 The detail response contains step timings, built-in counts, exit results, and allowlisted execution-context metrics.
 Each step also contains `metricsAvailable` and `metricsErrorCode`. When a context cannot be decoded,
 `metricsErrorCode` is `EXECUTION_CONTEXT_UNREADABLE`; the execution and raw Spring Batch status remain visible while
 that step's metrics are returned as an empty object. Raw serialized contexts and non-allowlisted parameters are never
 returned.
+
+Automatic and manual daily coordinator steps record run and symbol outcomes, expected/imported/failed files, source
+candle rows, derived rows, and feature throughput. The list-level `metrics` field sums those public metrics for the
+execution, while `dailyExecution` is the current snapshot of the linked daily execution and its targets.
 
 The batch writer and API reader share job names, descriptors, public parameters and metrics, and warning metrics through
 `BinanceBatchObservationContract` in `weasel-core`.

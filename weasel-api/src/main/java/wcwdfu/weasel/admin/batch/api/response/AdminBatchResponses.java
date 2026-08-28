@@ -68,6 +68,7 @@ public final class AdminBatchResponses {
         long writeCount,
         long filterCount,
         long skipCount,
+        Map<String, Number> metrics,
         String exitCode,
         String exitMessage,
         Map<String, String> parameters

@@ -18,6 +18,10 @@ class BinanceBatchObservationContractTest {
             assertThat(descriptor.category()).isEqualTo("RECOVERY");
         });
         assertThat(BinanceBatchObservationContract.warningMetrics())
+            .contains(
+                BinanceBatchObservationContract.WAITING_RUN_COUNT,
+                BinanceBatchObservationContract.PENDING_SYMBOL_COUNT
+            )
             .isSubsetOf(BinanceBatchObservationContract.publicMetrics());
     }
 }
