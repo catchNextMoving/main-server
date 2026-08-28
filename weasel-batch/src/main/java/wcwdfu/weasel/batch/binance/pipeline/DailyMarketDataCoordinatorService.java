@@ -39,6 +39,23 @@ public class DailyMarketDataCoordinatorService {
         int staleCount = 0;
         int failedCount = 0;
         int retryExhaustedCount = 0;
+        int expectedSymbolCount = 0;
+        int completedSymbolCount = 0;
+        int staleSymbolCount = 0;
+        int failedSymbolCount = 0;
+        int retryExhaustedSymbolCount = 0;
+        int pendingSymbolCount = 0;
+        int expectedFileCount = 0;
+        int readyFileCount = 0;
+        int missingFileCount = 0;
+        int checkErrorFileCount = 0;
+        int importedFileCount = 0;
+        int failedFileCount = 0;
+        long sourceCandleRowCount = 0;
+        int aggregatedRowCount = 0;
+        long generatedFeatureCount = 0;
+        long affectedFeatureCount = 0;
+        long skippedFeatureCount = 0;
         for (LocalDate targetDay : targetDays) {
             Instant targetStartedAt = Instant.now(clock);
             Long targetRunId = null;
@@ -50,6 +67,23 @@ public class DailyMarketDataCoordinatorService {
                 );
                 targetRunId = result.runId();
                 targetStatus = result.status();
+                expectedSymbolCount += result.expectedSymbolCount();
+                completedSymbolCount += result.completedSymbolCount();
+                staleSymbolCount += result.staleSymbolCount();
+                failedSymbolCount += result.failedSymbolCount();
+                retryExhaustedSymbolCount += result.retryExhaustedSymbolCount();
+                pendingSymbolCount += result.pendingSymbolCount();
+                expectedFileCount += result.expectedFileCount();
+                readyFileCount += result.readyFileCount();
+                missingFileCount += result.missingFileCount();
+                checkErrorFileCount += result.checkErrorFileCount();
+                importedFileCount += result.importedFileCount();
+                failedFileCount += result.failedFileCount();
+                sourceCandleRowCount += result.sourceCandleRowCount();
+                aggregatedRowCount += result.aggregatedRowCount();
+                generatedFeatureCount += result.generatedFeatureCount();
+                affectedFeatureCount += result.affectedFeatureCount();
+                skippedFeatureCount += result.skippedFeatureCount();
                 if (result.status() == DailyMarketDataRunStatus.COMPLETED) {
                     completedCount++;
                 } else if (result.status() == DailyMarketDataRunStatus.STALE) {
@@ -86,6 +120,23 @@ public class DailyMarketDataCoordinatorService {
             staleCount,
             failedCount,
             retryExhaustedCount,
+            expectedSymbolCount,
+            completedSymbolCount,
+            staleSymbolCount,
+            failedSymbolCount,
+            retryExhaustedSymbolCount,
+            pendingSymbolCount,
+            expectedFileCount,
+            readyFileCount,
+            missingFileCount,
+            checkErrorFileCount,
+            importedFileCount,
+            failedFileCount,
+            sourceCandleRowCount,
+            aggregatedRowCount,
+            generatedFeatureCount,
+            affectedFeatureCount,
+            skippedFeatureCount,
             targetDays
         );
     }

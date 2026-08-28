@@ -7,5 +7,6 @@ public enum DailyMarketDataManualRequestStatus {
     WAITING_FOR_LOCK,
     RUNNING,
     COMPLETED,
+    COMPLETED_WITH_WARNINGS,
     FAILED
 }

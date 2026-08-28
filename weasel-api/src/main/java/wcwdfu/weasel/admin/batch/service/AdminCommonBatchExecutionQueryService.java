@@ -163,6 +163,7 @@ public class AdminCommonBatchExecutionQueryService {
             steps.stream().mapToLong(step -> step.row().writeCount()).sum(),
             steps.stream().mapToLong(step -> step.row().filterCount()).sum(),
             steps.stream().mapToLong(step -> step.row().skipCount()).sum(),
+            aggregateMetrics(steps),
             execution.exitCode(),
             conciseExitMessage(execution.exitCode(), execution.exitMessage()),
             parameters
@@ -230,6 +231,19 @@ public class AdminCommonBatchExecutionQueryService {
     private boolean positive(Map<String, Object> metrics, String key) {
         Object value = metrics.get(key);
         return value instanceof Number number && number.longValue() > 0;
+    }
+
+    private Map<String, Number> aggregateMetrics(List<ObservedStep> steps) {
+        Map<String, Number> totals = new LinkedHashMap<>();
+        steps.stream()
+            .flatMap(step -> step.metrics().metrics().entrySet().stream())
+            .filter(entry -> entry.getValue() instanceof Number)
+            .forEach(entry -> totals.merge(
+                entry.getKey(),
+                ((Number) entry.getValue()).longValue(),
+                (left, right) -> left.longValue() + right.longValue()
+            ));
+        return Map.copyOf(totals);
     }
 
     private String currentStepName(List<ObservedStep> steps) {

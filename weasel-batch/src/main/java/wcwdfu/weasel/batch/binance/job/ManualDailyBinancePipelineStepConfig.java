@@ -1,12 +1,6 @@
 package wcwdfu.weasel.batch.binance.job;
 
-import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.COMPLETED_RUN_COUNT;
-import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.FAILED_RUN_COUNT;
 import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.MANUAL_REQUEST_ID;
-import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.PLANNED_RUN_COUNT;
-import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.RETRY_EXHAUSTED_RUN_COUNT;
-import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.STALE_RUN_COUNT;
-import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.WAITING_RUN_COUNT;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -47,19 +41,18 @@ public class ManualDailyBinancePipelineStepConfig {
                     executionId
                 );
                 var context = contribution.getStepExecution().getExecutionContext();
-                context.putInt(PLANNED_RUN_COUNT, result.plannedRunCount());
-                context.putInt(COMPLETED_RUN_COUNT, result.completedRunCount());
-                context.putInt(WAITING_RUN_COUNT, result.waitingRunCount());
-                context.putInt(STALE_RUN_COUNT, result.staleRunCount());
-                context.putInt(FAILED_RUN_COUNT, result.failedRunCount());
-                context.putInt(RETRY_EXHAUSTED_RUN_COUNT, result.retryExhaustedRunCount());
-                if (result.completedRunCount() != 1) {
+                result.metrics().forEach(context::put);
+                if (!hasCompletedWork(result)) {
                     throw new IllegalStateException(
-                        "Manual daily pipeline did not complete its exact target day. targetDay=" + targetDay
+                        "Manual daily pipeline completed no symbols. targetDay=" + targetDay
                     );
                 }
                 return RepeatStatus.FINISHED;
             }, transactionManager)
             .build();
+    }
+
+    static boolean hasCompletedWork(DailyMarketDataCoordinatorResult result) {
+        return result.completedRunCount() == 1 || result.completedSymbolCount() > 0;
     }
 }

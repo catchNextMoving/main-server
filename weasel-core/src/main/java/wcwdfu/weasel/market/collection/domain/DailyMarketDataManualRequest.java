@@ -181,10 +181,12 @@ public class DailyMarketDataManualRequest {
         launchErrorMessage = null;
     }
 
-    public void complete(boolean successful, Instant at, String errorMessage) {
-        status = successful
-            ? DailyMarketDataManualRequestStatus.COMPLETED
-            : DailyMarketDataManualRequestStatus.FAILED;
+    public void complete(boolean successful, boolean completedWithWarnings, Instant at, String errorMessage) {
+        status = !successful
+            ? DailyMarketDataManualRequestStatus.FAILED
+            : completedWithWarnings
+                ? DailyMarketDataManualRequestStatus.COMPLETED_WITH_WARNINGS
+                : DailyMarketDataManualRequestStatus.COMPLETED;
         completedAt = at;
         launchErrorMessage = successful ? null : truncate(errorMessage, 2000);
     }

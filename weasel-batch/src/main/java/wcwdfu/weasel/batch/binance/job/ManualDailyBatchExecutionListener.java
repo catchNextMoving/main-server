@@ -24,7 +24,6 @@ public class ManualDailyBatchExecutionListener implements JobExecutionListener {
         if (!supports(jobExecution)) return;
         Long requestId = requestId(jobExecution);
         var manualRequest = requestService.require(requestId);
-        requestService.markRunning(requestId);
         var coordinatorRequest = requestService.coordinatorRequest(requestId);
         auditService.start(
             jobExecution.getId(),
@@ -33,21 +32,44 @@ public class ManualDailyBatchExecutionListener implements JobExecutionListener {
             manualRequest,
             Instant.now(clock)
         );
+        requestService.markRunning(requestId);
     }
 
     @Override
     public void afterJob(JobExecution jobExecution) {
         if (!supports(jobExecution)) return;
-        auditService.complete(
-            jobExecution.getId(),
-            DailyMarketDataBatchExecutionStatus.valueOf(jobExecution.getStatus().name()),
-            Instant.now(clock)
-        );
         String errorMessage = jobExecution.getFailureExceptions().stream()
             .map(Throwable::getMessage)
             .filter(message -> message != null && !message.isBlank())
             .collect(Collectors.joining(" | "));
-        requestService.complete(requestId(jobExecution), jobExecution.getStatus(), errorMessage);
+        Long requestId = requestId(jobExecution);
+        try {
+            auditService.complete(
+                jobExecution.getId(),
+                DailyMarketDataBatchExecutionStatus.valueOf(jobExecution.getStatus().name()),
+                Instant.now(clock)
+            );
+        } finally {
+            requestService.complete(
+                requestId,
+                jobExecution.getStatus(),
+                completedWithWarnings(jobExecution),
+                errorMessage
+            );
+        }
+    }
+
+    private boolean completedWithWarnings(JobExecution jobExecution) {
+        if (jobExecution.getStatus() != org.springframework.batch.core.BatchStatus.COMPLETED) return false;
+        return jobExecution.getStepExecutions().stream()
+            .map(step -> step.getExecutionContext())
+            .anyMatch(context -> BinanceBatchObservationContract.warningMetrics().stream()
+                .map(context::get)
+                .anyMatch(this::positive));
+    }
+
+    private boolean positive(Object value) {
+        return value instanceof Number number && number.longValue() > 0;
     }
 
     private Long requestId(JobExecution jobExecution) {

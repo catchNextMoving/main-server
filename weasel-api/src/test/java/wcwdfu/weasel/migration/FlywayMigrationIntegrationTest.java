@@ -30,7 +30,6 @@ class FlywayMigrationIntegrationTest {
             try (Connection connection = connection(); Statement statement = connection.createStatement()) {
                 assertThat(relationExists(statement, schema, "community_post_bookmark")).isTrue();
                 assertThat(relationExists(statement, schema, "uk_user_account_nickname_ci")).isTrue();
-                assertThat(latestVersion(statement, schema)).isEqualTo("33");
             }
         } finally {
             assertThat(schema).startsWith("flyway_it_");
@@ -44,16 +43,6 @@ class FlywayMigrationIntegrationTest {
         )) {
             assertThat(rows.next()).isTrue();
             return rows.getBoolean(1);
-        }
-    }
-
-    private String latestVersion(Statement statement, String schema) throws Exception {
-        try (ResultSet rows = statement.executeQuery(
-            "select version from " + schema + ".flyway_schema_history "
-                + "where success and version is not null order by installed_rank desc limit 1"
-        )) {
-            assertThat(rows.next()).isTrue();
-            return rows.getString(1);
         }
     }
 

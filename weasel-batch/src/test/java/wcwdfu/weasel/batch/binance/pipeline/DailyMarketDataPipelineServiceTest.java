@@ -100,7 +100,7 @@ class DailyMarketDataPipelineServiceTest {
         ChartWindowFeatureGenerationResult featureResult = new ChartWindowFeatureGenerationResult(1, 12, 12, 0);
         when(featureService.generate(any())).thenReturn(featureResult);
         DailyMarketDataPipelineResult partiallyCompleted = new DailyMarketDataPipelineResult(
-            1L, DailyMarketDataRunStatus.WAITING_SOURCE, 2, 1, 0, 0, 0, 1, 4, 2, 0, 12, 12, 12, 0
+            1L, DailyMarketDataRunStatus.WAITING_SOURCE, 2, 1, 0, 0, 0, 1, 4, 2, 2, 0, 2, 0, 0, 12, 12, 12, 0
         );
         when(stateService.summarizeAndResult(1L)).thenReturn(partiallyCompleted);
 
@@ -138,7 +138,7 @@ class DailyMarketDataPipelineServiceTest {
                 List.of()
             ));
         DailyMarketDataPipelineResult waiting = new DailyMarketDataPipelineResult(
-            1L, DailyMarketDataRunStatus.WAITING_SOURCE, 2, 0, 0, 0, 0, 2, 2, 0, 0, 0, 0, 0, 0
+            1L, DailyMarketDataRunStatus.WAITING_SOURCE, 2, 0, 0, 0, 0, 2, 2, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0
         );
         when(stateService.summarizeAndResult(1L)).thenReturn(waiting);
         when(symbolStateService.processableTargets(1L)).thenReturn(List.of());
@@ -176,7 +176,7 @@ class DailyMarketDataPipelineServiceTest {
         when(fileService.registerExpectedFiles(100L)).thenThrow(new IllegalStateException("broken symbol"));
         when(symbolStateService.claim(eq(101L), any(), eq(Duration.ofHours(6)))).thenReturn(null);
         when(stateService.summarizeAndResult(1L)).thenReturn(new DailyMarketDataPipelineResult(
-            1L, DailyMarketDataRunStatus.FAILED, 2, 0, 0, 1, 0, 1, 6, 0, 0, 0, 0, 0, 0
+            1L, DailyMarketDataRunStatus.FAILED, 2, 0, 0, 1, 0, 1, 6, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0
         ));
 
         DailyMarketDataPipelineResult result = service.run(request);
@@ -223,7 +223,7 @@ class DailyMarketDataPipelineServiceTest {
             .thenThrow(new IllegalStateException("temporary failure"));
         when(fileService.summarize(files.marketDataFileIds())).thenReturn(new DailyPipelineFileSummary(1, 0, 1, 0));
         when(stateService.summarizeAndResult(1L)).thenReturn(new DailyMarketDataPipelineResult(
-            1L, DailyMarketDataRunStatus.FAILED, 1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0
+            1L, DailyMarketDataRunStatus.FAILED, 1, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0
         ));
 
         service.run(request);
@@ -270,7 +270,7 @@ class DailyMarketDataPipelineServiceTest {
         when(aggregationService.aggregate(any())).thenReturn(new KlineCandleAggregationResult(6));
         when(featureService.generate(any())).thenReturn(new ChartWindowFeatureGenerationResult(1, 1, 1, 0));
         when(stateService.summarizeAndResult(1L)).thenReturn(new DailyMarketDataPipelineResult(
-            1L, DailyMarketDataRunStatus.COMPLETED, 1, 1, 0, 0, 0, 0, 1, 1, 0, 6, 1, 1, 0
+            1L, DailyMarketDataRunStatus.COMPLETED, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 6, 1, 1, 0
         ));
         org.mockito.ArgumentCaptor<wcwdfu.weasel.batch.binance.dto.KlineCandleAggregationRequest> captor =
             org.mockito.ArgumentCaptor.forClass(wcwdfu.weasel.batch.binance.dto.KlineCandleAggregationRequest.class);

@@ -32,21 +32,32 @@ Spring Batch metadata 테이블과 sequence는 Flyway가 관리한다. API 서�
 - `metricsErrorCode`: 메트릭을 읽지 못하면 `EXECUTION_CONTEXT_UNREADABLE`, 정상일 때는 `null`
 - `stepCount`, `completedStepCount`, `currentStepName`: 단계 진행 정보
 - `readCount`, `writeCount`, `filterCount`, `skipCount`: 모든 step의 Spring Batch 기본 처리량 합계
+- `metrics`: 모든 step의 공개 운영 메트릭을 이름별로 합산한 값. tasklet Job의 실제 처리량은 이 필드를 사용한다.
 - `parameters`: 시장·심볼·interval·대상일/월 등 공개 허용된 JobParameters만 포함
 - `exitCode`, `exitMessage`: Job 종료 결과. 정상 종료의 `exitMessage`는 `성공하였습니다.`이다.
   실패 메시지는 가장 깊은 원인 또는 첫 오류 줄에서 패키지명과 stack frame을 제거한 최대 300자 요약이다.
   원본 stack trace는 Spring Batch metadata와 서버 로그에 보존하며 API로 반환하지 않는다. 오류 메시지는
   일반 텍스트로 렌더링한다.
 
-`effectiveStatus=COMPLETED_WITH_WARNINGS`는 Job 자체는 정상 종료했지만 step context의
-`failedFileCount`, `failedRunCount`, `retryExhaustedRunCount`, `failedTaskCount`,
-`sourceIncompleteTaskCount` 중 하나가 0보다 큰 경우다. 심볼 실패 격리 정책 때문에 Job `status`만 보고
-운영 성공으로 판단하지 않도록 두 상태를 함께 제공한다.
+`readCount`, `writeCount`, `filterCount`, `skipCount`는 각각 Spring Batch `ItemReader`가 반환한 item,
+`ItemWriter`에 전달한 item, `ItemProcessor`가 `null`로 제외한 item, skip 정책으로 건너뛴 item 수다.
+일일 파이프라인처럼 내부 서비스가 심볼을 병렬 처리하는 tasklet step은 이 chunk 구성요소를 사용하지 않으므로
+정상적으로 0이다. 캔들·Feature 처리량으로 해석하지 않으며 목록의 `metrics`, 상세의 `steps[].metrics`,
+일일 Job의 `dailyExecution`을 사용한다.
+
+`effectiveStatus=COMPLETED_WITH_WARNINGS`는 Job 자체는 정상 종료했지만 step context의 경고 메트릭이
+0보다 큰 경우다. 경고에는 대기·STALE·실패·재시도 소진 run/심볼, 미완료 심볼, 실패 파일·task,
+소스 미완료 task가 포함된다. 심볼 실패 격리 정책 때문에 Job `status`만 보고 운영 성공으로 판단하지
+않도록 두 상태를 함께 제공한다.
 
 상세 응답의 `steps`는 단계별 시각, 처리량, 같은 기준으로 요약된 exit 결과와 공개 허용된 내부 `metrics`를 제공한다. 각 step도
 `metricsAvailable`, `metricsErrorCode`를 가진다. execution context를 읽지 못한 경우 실행 자체와 Spring Batch
 원본 상태는 그대로 반환하고, 해당 메트릭만 빈 객체로 반환한다. execution context 원문과 공개 목록에 없는
 parameter는 반환하지 않는다.
+
+자동·수동 일일 coordinator step은 실행 당시의 run, 심볼 상태, 기대·적재·실패 파일, 원본 캔들,
+파생봉, Feature 처리량을 공개 메트릭으로 기록한다. 목록 `metrics`는 step 메트릭의 실행 단위 합계이고,
+`dailyExecution`은 연결된 일일 실행과 대상일의 현재 snapshot이다.
 
 Job 이름·분류, 공개 parameter와 metric, 경고 metric은 `weasel-core`의
 `BinanceBatchObservationContract`를 batch 기록과 API 해석이 함께 사용한다. 새 Job이나 metric을 추가할 때

@@ -39,6 +39,7 @@ class AdminCommonBatchExecutionQueryServiceTest {
         StepRow step = step(70L, 7L, "runHistoricalMonthRecoveryStep", "COMPLETED", Map.of(
             "failedTaskCount", 2,
             "completedTaskCount", 8,
+            "pendingSymbolCount", 17,
             "unpublishedInternalValue", 99
         ));
         when(repository.findExecutions(null, null, null, null, 0, 20))
@@ -57,6 +58,10 @@ class AdminCommonBatchExecutionQueryServiceTest {
             assertThat(item.category()).isEqualTo("RECOVERY");
             assertThat(item.effectiveStatus()).isEqualTo("COMPLETED_WITH_WARNINGS");
             assertThat(item.exitMessage()).isEqualTo("성공하였습니다.");
+            assertThat(item.metrics()).containsEntry("failedTaskCount", 2L)
+                .containsEntry("completedTaskCount", 8L)
+                .containsEntry("pendingSymbolCount", 17L)
+                .doesNotContainKey("unpublishedInternalValue");
             assertThat(item.parameters()).containsEntry("targetMonth", "2018-01")
                 .doesNotContainKey("secret");
         });
