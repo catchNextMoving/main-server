@@ -56,6 +56,7 @@ class AdminCommonBatchExecutionQueryServiceTest {
             assertThat(item.jobType()).isEqualTo("HISTORICAL_MONTH_RECOVERY");
             assertThat(item.category()).isEqualTo("RECOVERY");
             assertThat(item.effectiveStatus()).isEqualTo("COMPLETED_WITH_WARNINGS");
+            assertThat(item.exitMessage()).isEqualTo("성공하였습니다.");
             assertThat(item.parameters()).containsEntry("targetMonth", "2018-01")
                 .doesNotContainKey("secret");
         });
@@ -118,7 +119,50 @@ class AdminCommonBatchExecutionQueryServiceTest {
         verifyNoInteractions(dailyExecutionQueryService);
     }
 
+    @Test
+    void exitMessagesExposeOnlyTheConciseRootCause() {
+        String rootMessage = "Named parameter statuses is missing " + "x".repeat(400);
+        String exitMessage = """
+            org.springframework.dao.InvalidDataAccessApiUsageException: Query execution failed
+                at org.springframework.orm.jpa.EntityManagerFactoryUtils.convertJpaAccessExceptionIfPossible(EntityManagerFactoryUtils.java:461)
+            Caused by: java.lang.IllegalStateException: %s
+                at org.springframework.data.jpa.repository.query.QueryParameterSetterFactory.findParameterForBinding(QueryParameterSetterFactory.java:139)
+            """.formatted(rootMessage);
+        ExecutionRow execution = execution(
+            10L,
+            "ingestPendingKlineJob",
+            "FAILED",
+            "FAILED",
+            exitMessage
+        );
+        StepRow step = stepWithExit(100L, 10L, "ingestPendingKlineStep", exitMessage);
+        when(repository.findExecution(10L)).thenReturn(java.util.Optional.of(execution));
+        when(repository.findParameters(List.of(10L))).thenReturn(Map.of());
+        when(repository.findSteps(List.of(10L))).thenReturn(Map.of(10L, List.of(step)));
+
+        JobExecutionDetail result = service.execution(10L);
+
+        assertThat(result.execution().exitMessage())
+            .startsWith("IllegalStateException: Named parameter statuses is missing")
+            .hasSize(300)
+            .endsWith("...")
+            .doesNotContain("org.springframework", "\n", "at ");
+        assertThat(result.steps()).singleElement().satisfies(item ->
+            assertThat(item.exitMessage()).isEqualTo(result.execution().exitMessage())
+        );
+    }
+
     private ExecutionRow execution(long id, String jobName, String status) {
+        return execution(id, jobName, status, "COMPLETED", "");
+    }
+
+    private ExecutionRow execution(
+        long id,
+        String jobName,
+        String status,
+        String exitCode,
+        String exitMessage
+    ) {
         return new ExecutionRow(
             id,
             jobName,
@@ -127,7 +171,30 @@ class AdminCommonBatchExecutionQueryServiceTest {
             LocalDateTime.of(2026, 8, 20, 1, 0),
             LocalDateTime.of(2026, 8, 20, 1, 10),
             LocalDateTime.of(2026, 8, 20, 1, 10),
-            "COMPLETED",
+            exitCode,
+            exitMessage
+        );
+    }
+
+    private StepRow stepWithExit(long stepId, long executionId, String stepName, String exitMessage) {
+        return new StepRow(
+            stepId,
+            executionId,
+            stepName,
+            "FAILED",
+            LocalDateTime.of(2026, 8, 20, 1, 0),
+            LocalDateTime.of(2026, 8, 20, 1, 10),
+            LocalDateTime.of(2026, 8, 20, 1, 10),
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            "FAILED",
+            exitMessage,
             ""
         );
     }

@@ -35,6 +35,7 @@ import wcwdfu.weasel.market.collection.observability.BinanceBatchObservationCont
 public class AdminCommonBatchExecutionQueryService {
 
     private static final ZoneId BATCH_ZONE = ZoneId.of("Asia/Seoul");
+    private static final int EXIT_MESSAGE_MAX_LENGTH = 300;
     private static final Set<String> VALID_STATUSES = Set.of(
         "COMPLETED", "STARTING", "STARTED", "STOPPING", "STOPPED", "FAILED", "ABANDONED", "UNKNOWN"
     );
@@ -163,7 +164,7 @@ public class AdminCommonBatchExecutionQueryService {
             steps.stream().mapToLong(step -> step.row().filterCount()).sum(),
             steps.stream().mapToLong(step -> step.row().skipCount()).sum(),
             execution.exitCode(),
-            normalized(execution.exitMessage()),
+            conciseExitMessage(execution.exitCode(), execution.exitMessage()),
             parameters
         );
     }
@@ -186,7 +187,7 @@ public class AdminCommonBatchExecutionQueryService {
             step.filterCount(),
             step.skipCount(),
             step.exitCode(),
-            normalized(step.exitMessage()),
+            conciseExitMessage(step.exitCode(), step.exitMessage()),
             metrics.available(),
             metrics.errorCode(),
             metrics.metrics()
@@ -238,6 +239,36 @@ public class AdminCommonBatchExecutionQueryService {
             .reduce((first, second) -> second)
             .map(StepRow::stepName)
             .orElse(null);
+    }
+
+    private String conciseExitMessage(String exitCode, String exitMessage) {
+        String value = normalized(exitMessage);
+        if (value == null) return "COMPLETED".equals(exitCode) ? "성공하였습니다." : null;
+        String summary = value.lines()
+            .map(String::trim)
+            .filter(line -> line.startsWith("Caused by:"))
+            .reduce((first, second) -> second)
+            .map(line -> line.substring("Caused by:".length()).trim())
+            .orElseGet(() -> firstMessageLine(value));
+        summary = simplifyExceptionClass(summary.replaceAll("\\s+", " ").trim());
+        if (summary.length() <= EXIT_MESSAGE_MAX_LENGTH) return summary;
+        return summary.substring(0, EXIT_MESSAGE_MAX_LENGTH - 3) + "...";
+    }
+
+    private String firstMessageLine(String exitMessage) {
+        return exitMessage.lines()
+            .map(String::trim)
+            .filter(line -> !line.isBlank() && !line.startsWith("at ") && !line.startsWith("... "))
+            .findFirst()
+            .orElse(exitMessage);
+    }
+
+    private String simplifyExceptionClass(String message) {
+        int separator = message.indexOf(':');
+        String type = separator < 0 ? message : message.substring(0, separator);
+        int packageSeparator = type.lastIndexOf('.');
+        if (packageSeparator < 0 || (!type.endsWith("Exception") && !type.endsWith("Error"))) return message;
+        return type.substring(packageSeparator + 1) + (separator < 0 ? "" : message.substring(separator));
     }
 
     private Instant instant(LocalDateTime value) {
