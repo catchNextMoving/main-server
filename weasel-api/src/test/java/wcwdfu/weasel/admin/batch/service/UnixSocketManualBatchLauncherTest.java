@@ -17,11 +17,30 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 
 class UnixSocketManualBatchLauncherTest {
 
+    private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
+        .withUserConfiguration(TestConfiguration.class)
+        .withPropertyValues(
+            "admin.batch.manual.launcher.mode=unix-socket",
+            "admin.batch.manual.launcher.socket.path=/tmp/manual-batch.sock",
+            "admin.batch.manual.launcher.socket.timeout-millis=5000"
+        );
+
     @TempDir
     Path tempDirectory;
+
+    @Test
+    void applicationContextCreatesUnixSocketLauncher() {
+        contextRunner.run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context.getBean(UnixSocketManualBatchLauncher.class).mode()).isEqualTo("SYSTEMD_SOCKET");
+        });
+    }
 
     @Test
     void sendsOnlyTheNumericRequestIdAndAcceptsStartedResponse() throws Exception {
@@ -110,5 +129,10 @@ class UnixSocketManualBatchLauncherTest {
             buffer.clear();
         }
         return request.toString(StandardCharsets.US_ASCII);
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @Import(UnixSocketManualBatchLauncher.class)
+    static class TestConfiguration {
     }
 }
