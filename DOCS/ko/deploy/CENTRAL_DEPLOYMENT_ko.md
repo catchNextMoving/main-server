@@ -63,10 +63,16 @@ ref: main
 
 ## Batch 실행 계약
 
-운영 API 컨테이너는 호스트 systemd와 sudo를 호출하지 않는다. 자동 Batch와 어드민 수동 실행은 중앙 배포가
-`weasel-batch` 이미지를 one-shot 컨테이너로 기동한다. 수동 실행에는 숫자 request id만 전달하고, 같은 Job을
-동시에 두 컨테이너에서 실행하지 않는다. 중앙 실행기 연동 전에는 `admin.batch.manual.systemd.enabled`를
-비활성화한다.
+운영 API 컨테이너는 호스트 systemd, sudo 또는 Docker socket에 접근하지 않는다. 어드민 수동 실행은 API가
+bind mount된 `/run/catchnexttrading/manual-batch.sock`에 숫자 request id 한 줄을 보내면 호스트의 systemd
+socket activation 실행기가 해당 요청의 `weasel-batch` one-shot 컨테이너를 기동한다. 실행기는 성공적으로
+기동 요청을 수락한 경우에만 `STARTED` 한 줄을 응답한다. 수동 요청을 찾기 위한 timer나 주기적인 DB 조회는
+두지 않는다.
+
+운영 API에는 `ADMIN_BATCH_MANUAL_LAUNCHER_MODE=unix-socket`과 socket 경로를 주입한다. socket은 API 컨테이너
+사용자에게 연결 권한만 허용하고, 호스트 실행기는 숫자 request id 외의 입력을 거부한다. 시장·심볼·날짜는
+배치가 공용 DB의 요청 snapshot에서 읽으며, 같은 Job을 동시에 두 컨테이너에서 실행하지 않는다. 자동 Batch는
+확정된 별도 systemd timer에서 동일한 `weasel-batch` 이미지를 one-shot으로 실행한다.
 
 ## Nginx 프록시 계약
 

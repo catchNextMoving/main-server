@@ -395,9 +395,10 @@ catalog·run·생명주기 이벤트 저장 완료까지다. 외부 조회 중 D
 
 ## 중앙 Docker 배포 후 작업
 
-어드민 수동 일일 실행 요청은 DB에 먼저 저장한다. 운영 API 컨테이너는 호스트 systemd나 sudo를 호출하지
-않으며, 중앙 배포의 Batch 실행기가 request id를 전달해 `weasel-batch` one-shot 컨테이너를 시작한다.
-해당 프로세스는 선택한 하루만 처리한 뒤 종료하며 자동 coordinator처럼 backlog를 찾지 않는다.
+어드민 수동 일일 실행 요청은 DB에 먼저 저장한다. 운영 API 컨테이너는 호스트 systemd나 sudo를 직접 호출하지
+않고 bind mount된 Unix socket에 숫자 request id만 전달한다. 호스트의 systemd socket activation 실행기는
+요청 이벤트가 들어온 경우에만 `weasel-batch` one-shot 컨테이너를 시작하며 timer나 주기적인 DB queue 조회를
+사용하지 않는다. 해당 프로세스는 선택한 하루만 처리한 뒤 종료하며 자동 coordinator처럼 backlog를 찾지 않는다.
 coordinator advisory lock이 사용 중이면 요청을 `WAITING_FOR_LOCK`으로 기록하고 종료 코드 `75`로 끝낸다.
 중앙 실행기는 이 경우만 재시도하고 실제 Job 실패 종료 코드 `1`은 자동 재시도하지 않는다.
 
@@ -405,10 +406,10 @@ coordinator advisory lock이 사용 중이면 요청을 `WAITING_FOR_LOCK`으로
 `AUTOMATIC`/`MANUAL`, 수동 요청 FK를 추가한다. 요청 모델은 후속 월 단위 확장을 위한 period type과
 target month 자리를 포함하지만 현재 API·Job은 `DAILY`만 허용한다.
 
-다음 항목은 중앙 배포 후속 작업으로 남긴다.
+다음 운영 구성은 중앙 배포 저장소가 소유한다.
 
 - 운영 PostgreSQL·네트워크·영속 볼륨 연결
-- 자동 Batch 주기 실행과 어드민 one-shot 실행을 위한 중앙 Docker 실행기 구성
+- 자동 Batch 주기 실행과 systemd socket activation 기반 어드민 one-shot 실행기
 - 모든 Batch 컨테이너에 `Asia/Seoul` 시간대 명시
 - 동일 Batch Job의 두 번째 컨테이너를 기동하지 않는 단일 활성 인스턴스 정책 적용
 - SIGTERM 등 종료 신호를 받았을 때 신규 심볼 claim을 중단하고 진행 상태와 lease를 안전하게 남기는지 검증
