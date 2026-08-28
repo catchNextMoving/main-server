@@ -57,7 +57,9 @@ POST는 `202 Accepted`와 저장된 요청을 반환한다. 요청 상태는 `QU
 수집 기준봉, `generatedIntervals`는 생성될 전체 캔들 묶음이다.
 대상 run이 `WAITING_SOURCE`, `STALE`, `FAILED`, `RETRY_EXHAUSTED`로 끝나면 수동 요청도 `FAILED`로
 종료하며, execution target과 연결된 run 상세에서 심볼별 원인을 확인한다. 개별 심볼 실패는 다른 심볼의
-처리를 중단시키지 않는다.
+처리를 중단시키지 않는다. 수동 요청은 감사 실행 생성이 성공한 뒤 `RUNNING`으로 전환하며, Job 초기화가
+실패하거나 감사 종료 기록이 실패하더라도 Spring Batch의 최종 상태에 따라 반드시 `COMPLETED` 또는
+`FAILED`로 확정한다. 이 상태 동기화는 실행 리스너에서 수행하며 polling을 사용하지 않는다.
 
 운영 Docker 환경에서는 API 컨테이너가 호스트의 systemd나 sudo를 직접 호출하지 않는다. API는 요청 저장 직후
 호스트의 systemd socket activation endpoint에 숫자 request id 한 줄만 전달하고 `STARTED` 응답을 받아야

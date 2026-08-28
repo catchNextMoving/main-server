@@ -17,6 +17,10 @@ This document describes daily-only detail endpoints. Use `common-binance-batch-a
 top-level execution list and current executions across every Job. The daily endpoints and response fields remain
 available for backlog targets and symbol-level details.
 
+A manual request moves to `RUNNING` only after its audit execution has been created. Initialization failures and audit
+completion failures cannot prevent the execution listener from finalizing the request as `COMPLETED` or `FAILED` from
+the Spring Batch result. This synchronization is event-driven and does not use polling.
+
 ## Current Execution and History
 
 - `GET /executions/current`
