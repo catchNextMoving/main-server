@@ -1,9 +1,17 @@
 package wcwdfu.weasel.search.infra;
 
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
 import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
+import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpTimeoutException;
+import java.util.Locale;
+import java.util.Optional;
 import java.util.concurrent.TimeoutException;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -90,11 +98,14 @@ public class SearchEngineRequestException extends RuntimeException {
         );
     }
 
-    public static SearchEngineRequestException resourceAccess(RuntimeException cause) {
-        return hasTimeoutCause(cause) ? timeout(cause) : unavailable(cause);
+    static Optional<SearchEngineRequestException> fromTransport(RestClientException cause) {
+        if (isConnectFailure(cause)) return Optional.of(unavailable(cause));
+        if (hasTimeoutCause(cause)) return Optional.of(timeout(cause));
+        if (cause instanceof ResourceAccessException) return Optional.of(unavailable(cause));
+        return Optional.empty();
     }
 
-    public static SearchEngineRequestException timeout(RuntimeException cause) {
+    static SearchEngineRequestException timeout(RuntimeException cause) {
         return new SearchEngineRequestException(
             ChartSearchErrorCode.SEARCH_ENGINE_TIMEOUT,
             "Search engine request timed out.",
@@ -157,6 +168,28 @@ public class SearchEngineRequestException extends RuntimeException {
                 || current instanceof TimeoutException) {
                 return true;
             }
+        }
+        return false;
+    }
+
+    private static boolean isConnectFailure(Throwable throwable) {
+        for (Throwable current = throwable; current != null; current = current.getCause()) {
+            if (current instanceof ConnectException
+                || current instanceof HttpConnectTimeoutException
+                || current instanceof NoRouteToHostException
+                || current instanceof UnknownHostException) {
+                return true;
+            }
+            if (current instanceof SocketTimeoutException && isConnectTimeout(current)) return true;
+        }
+        return false;
+    }
+
+    private static boolean isConnectTimeout(Throwable throwable) {
+        String message = throwable.getMessage();
+        if (message != null && message.toLowerCase(Locale.ROOT).contains("connect")) return true;
+        for (StackTraceElement element : throwable.getStackTrace()) {
+            if (element.getMethodName().toLowerCase(Locale.ROOT).contains("connect")) return true;
         }
         return false;
     }

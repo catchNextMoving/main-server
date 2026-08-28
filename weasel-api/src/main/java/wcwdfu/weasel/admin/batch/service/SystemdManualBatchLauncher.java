@@ -11,7 +11,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 @Component
-@ConditionalOnProperty(name = "admin.batch.manual.systemd.enabled", havingValue = "true")
+@ConditionalOnProperty(name = "admin.batch.manual.launcher.mode", havingValue = "systemd")
 public class SystemdManualBatchLauncher implements ManualBatchLauncher {
 
     private final String systemctlCommand;
@@ -35,6 +35,11 @@ public class SystemdManualBatchLauncher implements ManualBatchLauncher {
     }
 
     @Override
+    public String mode() {
+        return "SYSTEMD";
+    }
+
+    @Override
     public LaunchResult launch(Long requestId) {
         if (requestId == null || requestId < 1) throw new IllegalArgumentException("requestId must be positive.");
         String unitName = unitPrefix + requestId + ".service";
@@ -52,7 +57,7 @@ public class SystemdManualBatchLauncher implements ManualBatchLauncher {
             if (process.exitValue() != 0) {
                 throw new IllegalStateException("systemctl start failed for " + unitName + ": " + output);
             }
-            return new LaunchResult(true, "SYSTEMD", output.isBlank() ? "START_REQUESTED" : output);
+            return new LaunchResult(true, mode(), output.isBlank() ? "START_REQUESTED" : output);
         } catch (IOException exception) {
             throw new IllegalStateException("Failed to execute systemctl for " + unitName, exception);
         } catch (InterruptedException exception) {
