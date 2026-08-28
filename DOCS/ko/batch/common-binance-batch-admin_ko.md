@@ -33,14 +33,17 @@ Spring Batch metadata 테이블과 sequence는 Flyway가 관리한다. API 서�
 - `stepCount`, `completedStepCount`, `currentStepName`: 단계 진행 정보
 - `readCount`, `writeCount`, `filterCount`, `skipCount`: 모든 step의 Spring Batch 기본 처리량 합계
 - `parameters`: 시장·심볼·interval·대상일/월 등 공개 허용된 JobParameters만 포함
-- `exitCode`, `exitMessage`: Job 종료 결과. 오류 메시지는 일반 텍스트로 렌더링한다.
+- `exitCode`, `exitMessage`: Job 종료 결과. 정상 종료의 `exitMessage`는 `성공하였습니다.`이다.
+  실패 메시지는 가장 깊은 원인 또는 첫 오류 줄에서 패키지명과 stack frame을 제거한 최대 300자 요약이다.
+  원본 stack trace는 Spring Batch metadata와 서버 로그에 보존하며 API로 반환하지 않는다. 오류 메시지는
+  일반 텍스트로 렌더링한다.
 
 `effectiveStatus=COMPLETED_WITH_WARNINGS`는 Job 자체는 정상 종료했지만 step context의
 `failedFileCount`, `failedRunCount`, `retryExhaustedRunCount`, `failedTaskCount`,
 `sourceIncompleteTaskCount` 중 하나가 0보다 큰 경우다. 심볼 실패 격리 정책 때문에 Job `status`만 보고
 운영 성공으로 판단하지 않도록 두 상태를 함께 제공한다.
 
-상세 응답의 `steps`는 단계별 시각, 처리량, exit 결과와 공개 허용된 내부 `metrics`를 제공한다. 각 step도
+상세 응답의 `steps`는 단계별 시각, 처리량, 같은 기준으로 요약된 exit 결과와 공개 허용된 내부 `metrics`를 제공한다. 각 step도
 `metricsAvailable`, `metricsErrorCode`를 가진다. execution context를 읽지 못한 경우 실행 자체와 Spring Batch
 원본 상태는 그대로 반환하고, 해당 메트릭만 빈 객체로 반환한다. execution context 원문과 공개 목록에 없는
 parameter는 반환하지 않는다.

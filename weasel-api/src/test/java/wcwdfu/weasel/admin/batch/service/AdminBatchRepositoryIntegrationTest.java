@@ -19,6 +19,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataRun;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataBatchExecution;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataBatchExecutionStatus;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataBatchExecutionTarget;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataBatchExecutionTargetStatus;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataSymbolRun;
@@ -77,6 +78,23 @@ class AdminBatchRepositoryIntegrationTest {
         this.lifecycleRepository = lifecycleRepository;
         this.jdbcTemplate = jdbcTemplate;
         this.namedJdbcTemplate = namedJdbcTemplate;
+    }
+
+    @Test
+    void activeBatchExecutionsCanBeLockedByStatus() {
+        String suffix = suffix();
+        DailyMarketDataBatchExecution execution = batchExecutionRepository.saveAndFlush(execution(
+            7_000_000L + Integer.toUnsignedLong(suffix.hashCode()),
+            "admin-active-lock-" + suffix,
+            Instant.parse("2026-08-17T00:00:00Z")
+        ));
+
+        var activeExecutions = batchExecutionRepository.findAllActiveForUpdate(
+            DailyMarketDataBatchExecutionStatus.activeStatuses()
+        );
+
+        assertThat(activeExecutions).extracting(DailyMarketDataBatchExecution::getId)
+            .contains(execution.getId());
     }
 
     @Test
