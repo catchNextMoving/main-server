@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import wcwdfu.weasel.admin.batch.api.request.AdminManualDailyBatchRequest;
+import wcwdfu.weasel.admin.batch.api.request.AdminManualMonthlyRecoveryRequest;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.BatchExecutionPage;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.CurrentBatchExecution;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.CurrentJobExecutions;
@@ -165,6 +166,15 @@ public class AdminBatchController {
         @RequestBody AdminManualDailyBatchRequest request
     ) {
         return manualBatchService.create(request, actorResolver.requireAdmin(principal));
+    }
+
+    @PostMapping("/historical-recovery/manual-requests")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public ManualBatchRequestSummary createMonthlyRecoveryRequest(
+        @AuthenticationPrincipal OAuth2User principal,
+        @RequestBody AdminManualMonthlyRecoveryRequest request
+    ) {
+        return manualBatchService.createMonthly(request, actorResolver.requireAdmin(principal));
     }
 
     @GetMapping("/manual-requests")

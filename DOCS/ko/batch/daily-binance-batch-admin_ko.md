@@ -25,8 +25,10 @@
 - `GET /manual-requests?page=1&size=20`
 - `GET /manual-requests/{requestId}`
 
-수동 실행은 선택한 UTC 하루만 처리하며 자동 coordinator의 backlog 탐색을 하지 않는다. 현재 기간 유형은
-`DAILY`만 API에서 허용하고, 요청 저장 모델은 후속 `MONTHLY` 확장을 위한 `periodType`을 가진다.
+이 POST는 선택한 UTC 하루만 처리하며 자동 coordinator의 backlog 탐색을 하지 않는다.
+월별 누락분은 별도 `POST /historical-recovery/manual-requests`로 실행한다.
+GET 요청 이력은 `DAILY`/`MONTHLY`를 함께 반환하며, 일별 응답은 `targetMonth:null`, 월별 응답은
+`targetDay:null`이다. [월별 프론트 연동 계약](monthly-recovery-frontend-integration_ko.md)을 참고한다.
 
 ```json
 {

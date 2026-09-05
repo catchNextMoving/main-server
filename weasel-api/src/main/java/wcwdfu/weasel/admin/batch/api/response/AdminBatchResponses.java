@@ -215,6 +215,7 @@ public final class AdminBatchResponses {
         Long requestId,
         String periodType,
         LocalDate targetDay,
+        String targetMonth,
         List<String> marketTypes,
         String symbolSelectionMode,
         List<String> symbols,

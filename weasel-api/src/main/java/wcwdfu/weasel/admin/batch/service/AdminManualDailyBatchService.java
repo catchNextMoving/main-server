@@ -6,7 +6,9 @@ import static wcwdfu.weasel.admin.batch.service.AdminBatchQuerySupport.paginatio
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -14,6 +16,7 @@ import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import wcwdfu.weasel.admin.batch.api.request.AdminManualDailyBatchRequest;
+import wcwdfu.weasel.admin.batch.api.request.AdminManualMonthlyRecoveryRequest;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.ManualBatchRequestPage;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.ManualBatchRequestSummary;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataManualRequest;
@@ -45,9 +48,18 @@ public class AdminManualDailyBatchService {
     }
 
     public ManualBatchRequestSummary create(AdminManualDailyBatchRequest input, UserAccount actor) {
-        ResolvedRequest resolved = resolve(input);
-        DailyMarketDataManualRequest request = requestRepository.saveAndFlush(new DailyMarketDataManualRequest(
-            resolved.targetDay(),
+        if (input == null || input.targetDay() == null) {
+            throw badRequest("MANUAL_BATCH_TARGET_DAY_REQUIRED", "UTC 대상일이 필요합니다.");
+        }
+        LocalDate currentUtcDay = LocalDate.now(clock.withZone(ZoneOffset.UTC));
+        if (!input.targetDay().isBefore(currentUtcDay)) {
+            throw badRequest("MANUAL_BATCH_TARGET_DAY_INVALID", "UTC 대상일은 오늘보다 이전이어야 합니다.");
+        }
+        ResolvedScope resolved = resolveScope(
+            input.marketTypes(), input.sourceIntervals(), input.symbolSelectionMode(), input.symbols(), input.reason()
+        );
+        return persistAndLaunch(new DailyMarketDataManualRequest(
+            input.targetDay(),
             resolved.marketTypes().stream().map(Enum::name).toList(),
             resolved.symbolSelectionMode(),
             resolved.symbols(),
@@ -58,6 +70,35 @@ public class AdminManualDailyBatchService {
             resolved.reason(),
             Instant.now(clock)
         ));
+    }
+
+    public ManualBatchRequestSummary createMonthly(AdminManualMonthlyRecoveryRequest input, UserAccount actor) {
+        if (input == null || input.targetMonth() == null || input.targetMonth().isBlank()) {
+            throw badRequest("MANUAL_BATCH_TARGET_MONTH_REQUIRED", "UTC 대상 월이 필요합니다.");
+        }
+        if (!input.targetMonth().matches("[0-9]{4}-[0-9]{2}")) {
+            throw badRequest("MANUAL_BATCH_TARGET_MONTH_INVALID", "대상 월은 yyyy-MM 형식이어야 합니다.");
+        }
+        YearMonth targetMonth;
+        try {
+            targetMonth = YearMonth.parse(input.targetMonth());
+        } catch (DateTimeParseException exception) {
+            throw badRequest("MANUAL_BATCH_TARGET_MONTH_INVALID", "대상 월은 yyyy-MM 형식이어야 합니다.");
+        }
+        if (targetMonth.getYear() < 1 || !targetMonth.isBefore(YearMonth.now(clock.withZone(ZoneOffset.UTC)))) {
+            throw badRequest("MANUAL_BATCH_TARGET_MONTH_INVALID", "대상 월은 현재 UTC 월보다 이전이어야 합니다.");
+        }
+        ResolvedScope resolved = resolveScope(
+            input.marketTypes(), DEFAULT_SOURCE_INTERVALS, input.symbolSelectionMode(), input.symbols(), input.reason()
+        );
+        return persistAndLaunch(DailyMarketDataManualRequest.monthly(
+            targetMonth, resolved.marketTypes().stream().map(Enum::name).toList(), resolved.symbolSelectionMode(),
+            resolved.symbols(), actor.getId(), actor.getEmail(), resolved.reason(), Instant.now(clock)
+        ));
+    }
+
+    private ManualBatchRequestSummary persistAndLaunch(DailyMarketDataManualRequest newRequest) {
+        DailyMarketDataManualRequest request = requestRepository.saveAndFlush(newRequest);
         ManualBatchLauncher.LaunchResult launchResult;
         request.markLaunchRequested(Instant.now(clock));
         requestRepository.saveAndFlush(request);
@@ -87,31 +128,36 @@ public class AdminManualDailyBatchService {
         );
     }
 
-    private ResolvedRequest resolve(AdminManualDailyBatchRequest input) {
-        if (input == null || input.targetDay() == null) {
-            throw badRequest("MANUAL_BATCH_TARGET_DAY_REQUIRED", "UTC 대상일이 필요합니다.");
-        }
-        LocalDate currentUtcDay = LocalDate.now(clock.withZone(ZoneOffset.UTC));
-        if (!input.targetDay().isBefore(currentUtcDay)) {
-            throw badRequest("MANUAL_BATCH_TARGET_DAY_INVALID", "UTC 대상일은 오늘보다 이전이어야 합니다.");
-        }
-        List<MarketType> markets = input.marketTypes() == null || input.marketTypes().isEmpty()
+    private ResolvedScope resolveScope(
+        List<MarketType> marketTypes,
+        List<String> sourceIntervals,
+        DailyMarketDataManualSymbolSelectionMode requestedMode,
+        List<String> requestedSymbols,
+        String requestedReason
+    ) {
+        List<MarketType> markets = marketTypes == null || marketTypes.isEmpty()
             ? DEFAULT_MARKETS
-            : input.marketTypes().stream().distinct().toList();
+            : marketTypes.stream().distinct().toList();
+        if (markets.stream().anyMatch(value -> value == null)) {
+            throw badRequest("MANUAL_BATCH_MARKET_UNSUPPORTED", "시장 값이 필요합니다.");
+        }
         if (markets.contains(MarketType.COIN_M_FUTURES)) {
             throw badRequest("MANUAL_BATCH_MARKET_UNSUPPORTED", "COIN_M_FUTURES는 아직 지원하지 않습니다.");
         }
-        List<String> intervals = input.sourceIntervals() == null || input.sourceIntervals().isEmpty()
+        if (sourceIntervals != null && sourceIntervals.stream().anyMatch(value -> value == null)) {
+            throw badRequest("MANUAL_BATCH_INTERVAL_UNSUPPORTED", "기준봉 값이 필요합니다.");
+        }
+        List<String> intervals = sourceIntervals == null || sourceIntervals.isEmpty()
             ? DEFAULT_SOURCE_INTERVALS
-            : input.sourceIntervals().stream().map(String::trim).distinct().toList();
+            : sourceIntervals.stream().map(String::trim).distinct().toList();
         if (!ALLOWED_SOURCE_INTERVALS.containsAll(intervals)) {
             throw badRequest("MANUAL_BATCH_INTERVAL_UNSUPPORTED", "기준봉은 5m, 1h, 1d만 선택할 수 있습니다.");
         }
         intervals = intervals.stream().sorted(Comparator.comparingInt(DEFAULT_SOURCE_INTERVALS::indexOf)).toList();
-        DailyMarketDataManualSymbolSelectionMode symbolSelectionMode = input.symbolSelectionMode() == null
+        DailyMarketDataManualSymbolSelectionMode symbolSelectionMode = requestedMode == null
             ? DailyMarketDataManualSymbolSelectionMode.EXPLICIT
-            : input.symbolSelectionMode();
-        List<String> symbols = input.symbols() == null ? List.of() : input.symbols().stream()
+            : requestedMode;
+        List<String> symbols = requestedSymbols == null ? List.of() : requestedSymbols.stream()
             .map(symbol -> symbol == null ? "" : symbol.trim().toUpperCase(Locale.ROOT))
             .filter(symbol -> !symbol.isBlank())
             .distinct()
@@ -123,14 +169,14 @@ public class AdminManualDailyBatchService {
         if (symbolSelectionMode == DailyMarketDataManualSymbolSelectionMode.ALL && !symbols.isEmpty()) {
             throw badRequest("MANUAL_BATCH_SYMBOL_SCOPE_CONFLICT", "전체 심볼 실행에서는 개별 심볼을 함께 지정할 수 없습니다.");
         }
-        if (symbols.stream().anyMatch(symbol -> !symbol.matches("[A-Z0-9]{2,40}"))) {
+        if (symbols.stream().anyMatch(symbol -> symbol.equals("ALL") || !symbol.matches("[A-Z0-9]{2,40}"))) {
             throw badRequest("MANUAL_BATCH_SYMBOL_INVALID", "심볼 형식이 올바르지 않습니다.");
         }
-        String reason = input.reason() == null || input.reason().isBlank() ? null : input.reason().trim();
+        String reason = requestedReason == null || requestedReason.isBlank() ? null : requestedReason.trim();
         if (reason != null && reason.length() > 500) {
             throw badRequest("MANUAL_BATCH_REASON_TOO_LONG", "실행 사유는 500자 이하여야 합니다.");
         }
-        return new ResolvedRequest(input.targetDay(), markets, intervals, symbolSelectionMode, symbols, reason);
+        return new ResolvedScope(markets, intervals, symbolSelectionMode, symbols, reason);
     }
 
     private DailyMarketDataManualRequest require(Long requestId) {
@@ -150,6 +196,7 @@ public class AdminManualDailyBatchService {
             request.getId(),
             request.getPeriodType().name(),
             request.getTargetDay(),
+            request.getTargetMonth() == null ? null : YearMonth.from(request.getTargetMonth()).toString(),
             request.getMarketTypes(),
             request.getSymbolSelectionMode().name(),
             request.getSymbols(),
@@ -185,8 +232,7 @@ public class AdminManualDailyBatchService {
         return new AdminBatchApiException(HttpStatus.BAD_REQUEST, code, message);
     }
 
-    private record ResolvedRequest(
-        LocalDate targetDay,
+    private record ResolvedScope(
         List<MarketType> marketTypes,
         List<String> sourceIntervals,
         DailyMarketDataManualSymbolSelectionMode symbolSelectionMode,

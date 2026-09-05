@@ -65,6 +65,9 @@ class AdminManualDailyBatchServiceTest {
             "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w"
         );
         assertThat(response.status()).isEqualTo("LAUNCH_REQUESTED");
+        assertThat(response.periodType()).isEqualTo("DAILY");
+        assertThat(response.targetDay()).isEqualTo(LocalDate.parse("2026-08-18"));
+        assertThat(response.targetMonth()).isNull();
         assertThat(response.launchMode()).isEqualTo("SYSTEMD");
     }
 

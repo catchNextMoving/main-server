@@ -8,6 +8,11 @@ runtime schema initialization is disabled and the API and batch servers must use
 The batch application explicitly enables the JDBC JobRepository instead of the Spring Boot 4 / Spring Batch 6
 resourceless default.
 
+Administrators can start monthly recovery with `POST /historical-recovery/manual-requests`.
+See the [monthly recovery integration contract (Korean)](../../ko/batch/monthly-recovery-frontend-integration_ko.md)
+for request fields, lifecycle states, and frontend handoff. The existing ID-only host launcher dispatches `MONTHLY`
+requests to `runHistoricalMonthRecoveryJob`; API and batch images must both be updated.
+
 - `GET /job-executions?executedOn=&jobName=&status=&page=1&size=20`
 - `GET /job-executions/current`
 - `GET /job-executions/{executionId}`

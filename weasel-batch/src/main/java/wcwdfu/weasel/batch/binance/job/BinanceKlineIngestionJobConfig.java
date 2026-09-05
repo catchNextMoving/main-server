@@ -123,9 +123,11 @@ public class BinanceKlineIngestionJobConfig {
     @Bean
     Job runHistoricalMonthRecoveryJob(
         JobRepository jobRepository,
-        @Qualifier("runHistoricalMonthRecoveryStep") Step runHistoricalMonthRecoveryStep
+        @Qualifier("runHistoricalMonthRecoveryStep") Step runHistoricalMonthRecoveryStep,
+        ManualMonthlyRecoveryExecutionListener executionListener
     ) {
         return new JobBuilder(BinanceBatchObservationContract.RUN_HISTORICAL_MONTH_RECOVERY_JOB, jobRepository)
+            .listener(executionListener)
             .start(runHistoricalMonthRecoveryStep)
             .build();
     }

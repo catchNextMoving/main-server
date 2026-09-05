@@ -12,6 +12,9 @@ Spring Batch metadata 테이블과 sequence는 Flyway가 관리한다. API 서�
 
 ## 공통 실행 API
 
+월별 누락분의 어드민 실행 요청은 `POST /historical-recovery/manual-requests`를 사용한다.
+요청/상태/프론트 연결은 [월별 복구 연동 계약](monthly-recovery-frontend-integration_ko.md)을 참고한다.
+
 - `GET /job-executions?executedOn=&jobName=&status=&page=1&size=20`
 - `GET /job-executions/current`
 - `GET /job-executions/{executionId}`
