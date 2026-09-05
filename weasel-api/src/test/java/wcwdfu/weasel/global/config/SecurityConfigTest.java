@@ -43,7 +43,7 @@ import wcwdfu.weasel.payment.service.PortOneWebhookService;
 })
 @ContextConfiguration(classes = {
     SecurityConfig.class,
-    LocalMonitoringSecurityConfig.class,
+    MonitoringSecurityConfig.class,
     SecurityConfigTest.MetricsController.class,
     FrontendProperties.class,
     PublicController.class,
@@ -78,6 +78,11 @@ class SecurityConfigTest {
         String metrics() {
             return "test_metric 1";
         }
+
+        @GetMapping({"/actuator/health/liveness", "/actuator/health/readiness"})
+        String health() {
+            return "UP";
+        }
     }
 
     @Test
@@ -108,6 +113,12 @@ class SecurityConfigTest {
         mockMvc.perform(post("/actuator/prometheus")
                 .with(httpBasic("prometheus", "test-monitoring-password")))
             .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void deploymentHealthChecksRemainAccessibleWithoutCredentials() throws Exception {
+        mockMvc.perform(get("/actuator/health/liveness")).andExpect(status().isOk());
+        mockMvc.perform(get("/actuator/health/readiness")).andExpect(status().isOk());
     }
 
     @Test
