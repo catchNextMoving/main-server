@@ -12,6 +12,7 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-oauth2-client'
 	implementation 'org.springframework.boot:spring-boot-starter-session-data-redis'
 	implementation 'org.springframework.boot:spring-boot-starter-actuator'
+	runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
 	implementation 'net.javacrumbs.shedlock:shedlock-spring:7.7.0'
 	implementation 'net.javacrumbs.shedlock:shedlock-provider-jdbc-template:7.7.0'
 	implementation 'org.springframework.boot:spring-boot-starter-flyway'
@@ -24,6 +25,8 @@ dependencies {
 }
 
 tasks.withType(Test).configureEach {
+	// Keep test failures out of the local API log stream collected by Alloy.
+	systemProperty 'logging.file.name', layout.buildDirectory.file('test-logs/weasel-api.json').get().asFile.absolutePath
 	[
 		TEST_DB_URL: 'DB_LOCAL_URL',
 		TEST_DB_USERNAME: 'DB_LOCAL_USERNAME',

@@ -102,3 +102,10 @@ SSE heartbeat는 각 API 인스턴스가 자신이 보유한 연결에 보내야
 
 배포 자동화는 green readiness가 `UP`일 때만 신규 트래픽을 전환한다. Nginx와 실제 blue/green
 전환 스크립트는 API 컨테이너 구성이 추가된 뒤 이 계약을 사용한다.
+
+## 모니터링 식별
+
+중앙 수집기는 실행 중인 blue/green을 서로 다른 `instance`로 직접 수집한다. 서비스는 `weasel-api`,
+환경은 `MONITORING_ENVIRONMENT`와 일치시키고 `deployment_slot`을 붙인다. JSON 로그에는
+`MONITORING_INSTANCE`와 `DEPLOYMENT_SLOT`을 주입한다. 인스턴스별 알림과 대상 제거 절차는
+[운영 모니터링 연동 계약](PRODUCTION_MONITORING_ko.md)을 따른다.

@@ -1,0 +1,80 @@
+groups:
+  - name: __ENVIRONMENT__-monitoring
+    rules:
+      - alert: __ALERT_PREFIX__ApiUnavailable
+        expr: up{environment="__ENVIRONMENT__",job="weasel-api"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: API metrics cannot be collected
+          description: Check the API process, internal scrape target and monitoring credentials.
+      - alert: __ALERT_PREFIX__PostgresUnavailable
+        expr: pg_up{environment="__ENVIRONMENT__",job="postgres"} == 0 or up{environment="__ENVIRONMENT__",job="postgres"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: PostgreSQL monitoring is unavailable
+      - alert: __ALERT_PREFIX__ApiHighErrorRate
+        expr: sum by (instance, environment, service, deployment_slot) (rate(http_server_requests_seconds_count{environment="__ENVIRONMENT__",job="weasel-api",uri!~"/actuator.*|/api/v1/chart-search/stream",status=~"5.."}[5m])) / clamp_min(sum by (instance, environment, service, deployment_slot) (rate(http_server_requests_seconds_count{environment="__ENVIRONMENT__",job="weasel-api",uri!~"/actuator.*|/api/v1/chart-search/stream"}[5m])), 0.001) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: API 5xx error ratio exceeds 5 percent
+      - alert: __ALERT_PREFIX__RedisUnavailable
+        expr: redis_up{environment="__ENVIRONMENT__",job="redis"} == 0 or up{environment="__ENVIRONMENT__",job="redis"} == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Redis monitoring is unavailable
+      - alert: __ALERT_PREFIX__RedisMemoryPressure
+        expr: (redis_memory_used_bytes{environment="__ENVIRONMENT__",job="redis"} / redis_memory_max_bytes{environment="__ENVIRONMENT__",job="redis"} > 0.85) and (redis_memory_max_bytes{environment="__ENVIRONMENT__",job="redis"} > 0)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Redis memory usage exceeds 85 percent of maxmemory
+      - alert: __ALERT_PREFIX__DbPoolWaiting
+        expr: hikaricp_connections_pending{environment="__ENVIRONMENT__",job="weasel-api"} > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: API requests are waiting for database connections
+  - name: __ENVIRONMENT__-search-engine
+    rules:
+      - alert: __ALERT_PREFIX__SearchEngineMetricsUnavailable
+        expr: up{environment="__ENVIRONMENT__",job="search-engine",service="search-engine"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Search engine metrics cannot be collected
+          description: Check the process, internal target, credentials and scrape logs. Scrape success is not dependency readiness.
+      - alert: __ALERT_PREFIX__SearchEngineHttpErrors
+        expr: |
+          (sum by (instance, environment, service, deployment_slot) (increase(search_http_requests_total{environment="__ENVIRONMENT__",job="search-engine",service="search-engine",status=~"5.."}[5m]))
+          / sum by (instance, environment, service, deployment_slot) (increase(search_http_requests_total{environment="__ENVIRONMENT__",job="search-engine",service="search-engine"}[5m])) > 0.05)
+          and on (instance, environment, service, deployment_slot)
+          (sum by (instance, environment, service, deployment_slot) (increase(search_http_requests_total{environment="__ENVIRONMENT__",job="search-engine",service="search-engine"}[5m])) >= 20)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Search engine HTTP 5xx ratio exceeds 5 percent
+          description: At least 20 attempts in 5 minutes are required. Check search diagnostic logs and dependency exporters.
+      - alert: __ALERT_PREFIX__SearchEngineOperationFailures
+        expr: |
+          (sum by (instance, environment, service, deployment_slot, flow) (increase(search_operations_total{environment="__ENVIRONMENT__",job="search-engine",service="search-engine",status=~"failed|error"}[5m]))
+          / sum by (instance, environment, service, deployment_slot, flow) (increase(search_operations_total{environment="__ENVIRONMENT__",job="search-engine",service="search-engine"}[5m])) > 0.05)
+          and on (instance, environment, service, deployment_slot, flow)
+          (sum by (instance, environment, service, deployment_slot, flow) (increase(search_operations_total{environment="__ENVIRONMENT__",job="search-engine",service="search-engine"}[5m])) >= 20)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Actual search failure ratio exceeds 5 percent
+          description: Failed or exceptional executions only; clarification, invalid input and not_found are not failures. Inspect stage errors and warning codes.

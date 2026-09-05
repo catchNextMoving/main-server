@@ -1,0 +1,12 @@
+  - job_name: search-engine
+    scrape_interval: 15s
+    scrape_timeout: 5s
+    metrics_path: /metrics
+    basic_auth:
+      username: __SEARCH_USERNAME__
+      password_file: /etc/prometheus/secrets/search-engine-password
+    static_configs:
+      - targets: ['host.docker.internal:__SEARCH_PORT__']
+        labels:
+          service: search-engine
+          environment: local

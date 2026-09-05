@@ -38,6 +38,11 @@ out/
 
 # Local environment variables
 .env
+/logs/
+**/logs/
+/monitoring/local/runtime/
+/monitoring/__pycache__/
+/monitoring/tests/__pycache__/
 
 # Local uploaded chat attachments
 /storage/

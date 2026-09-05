@@ -2,6 +2,9 @@ package wcwdfu.weasel.search.service;
 
 import java.io.IOException;
 import java.time.Instant;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -25,11 +28,14 @@ public class ChartSearchStreamService {
     private final ChartSearchRedisEventPublisher eventPublisher;
     private final long timeoutMillis;
     private final long reconnectMillis;
+    private final MeterRegistry meterRegistry;
+    private final Map<SseEmitter, Timer.Sample> streamSamples = new ConcurrentHashMap<>();
     private final Map<StreamKey, CopyOnWriteArrayList<SseEmitter>> emitters = new ConcurrentHashMap<>();
 
     public ChartSearchStreamService(
         ChartSearchQueryService queryService,
         ChartSearchRedisEventPublisher eventPublisher,
+        MeterRegistry meterRegistry,
         @Value("${app.chart-search.stream.timeout-millis:1800000}") long timeoutMillis,
         @Value("${app.chart-search.stream.reconnect-millis:3000}") long reconnectMillis
     ) {
@@ -37,6 +43,10 @@ public class ChartSearchStreamService {
         if (reconnectMillis <= 0) throw new IllegalArgumentException("SSE reconnect delay must be positive.");
         this.queryService = queryService;
         this.eventPublisher = eventPublisher;
+        this.meterRegistry = meterRegistry;
+        Gauge.builder("weasel.search.sse.connections", streamSamples, Map::size)
+            .description("SSE connections registered on this API instance, not unique users")
+            .register(meterRegistry);
         this.timeoutMillis = timeoutMillis;
         this.reconnectMillis = reconnectMillis;
     }
@@ -49,7 +59,12 @@ public class ChartSearchStreamService {
         emitter.onTimeout(() -> remove(key, emitter));
         emitter.onError(ignored -> remove(key, emitter));
         synchronized (emitter) {
-            emitters.computeIfAbsent(key, ignored -> new CopyOnWriteArrayList<>()).add(emitter);
+            emitters.compute(key, (ignored, current) -> {
+                CopyOnWriteArrayList<SseEmitter> connections = current == null ? new CopyOnWriteArrayList<>() : current;
+                connections.add(emitter);
+                return connections;
+            });
+            streamSamples.put(emitter, Timer.start(meterRegistry));
             try {
                 ChartSearchThreadSnapshot snapshot = queryService.threadSnapshot(googleSub, threadId);
                 sendConnected(emitter, threadId);
@@ -95,6 +110,7 @@ public class ChartSearchStreamService {
                 .data(Map.of("threadId", threadId)));
         } catch (IOException | IllegalStateException exception) {
             emitter.completeWithError(exception);
+            throw new IllegalStateException("Failed to initialize SSE connection.", exception);
         }
     }
 
@@ -109,6 +125,7 @@ public class ChartSearchStreamService {
                 .data(new ChartSearchStreamSnapshot(threadId, Instant.now().getEpochSecond(), requests)));
         } catch (IOException | IllegalStateException exception) {
             emitter.completeWithError(exception);
+            throw new IllegalStateException("Failed to initialize SSE snapshot.", exception);
         }
     }
 
@@ -136,6 +153,7 @@ public class ChartSearchStreamService {
                         .data(Map.of("retryAfterMillis", reconnectMillis)));
                 } catch (IOException | IllegalStateException ignored) {
                 } finally {
+                    remove(key, emitter);
                     emitter.complete();
                 }
             }
@@ -144,14 +162,12 @@ public class ChartSearchStreamService {
     }
 
     private void remove(StreamKey key, SseEmitter emitter) {
-        CopyOnWriteArrayList<SseEmitter> threadEmitters = emitters.get(key);
-        if (threadEmitters == null) {
-            return;
-        }
-        threadEmitters.remove(emitter);
-        if (threadEmitters.isEmpty()) {
-            emitters.remove(key, threadEmitters);
-        }
+        Timer.Sample sample = streamSamples.remove(emitter);
+        if (sample != null) sample.stop(meterRegistry.timer("weasel.search.sse.duration"));
+        emitters.computeIfPresent(key, (ignored, threadEmitters) -> {
+            threadEmitters.remove(emitter);
+            return threadEmitters.isEmpty() ? null : threadEmitters;
+        });
     }
 
     private record StreamKey(Long userId, Long threadId) {

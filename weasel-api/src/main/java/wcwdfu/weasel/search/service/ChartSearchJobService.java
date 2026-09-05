@@ -46,6 +46,7 @@ public class ChartSearchJobService {
     private final SearchEngineClient searchEngineClient;
     private final ChartSearchExecutionIdentity executionIdentity;
     private final ChartSearchExecutionProperties executionProperties;
+    private final ChartSearchMetrics metrics;
     private final TransactionTemplate transactionTemplate;
     private final TransactionTemplate requiresNewTransactionTemplate;
 
@@ -58,6 +59,7 @@ public class ChartSearchJobService {
         SearchEngineClient searchEngineClient,
         ChartSearchExecutionIdentity executionIdentity,
         ChartSearchExecutionProperties executionProperties,
+        ChartSearchMetrics metrics,
         PlatformTransactionManager transactionManager
     ) {
         this.searchRequestRepository = searchRequestRepository;
@@ -68,6 +70,7 @@ public class ChartSearchJobService {
         this.searchEngineClient = searchEngineClient;
         this.executionIdentity = executionIdentity;
         this.executionProperties = executionProperties;
+        this.metrics = metrics;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.requiresNewTransactionTemplate = new TransactionTemplate(transactionManager);
         this.requiresNewTransactionTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -522,6 +525,7 @@ public class ChartSearchJobService {
         ChatMessage assistantMessage,
         Map<String, Object> assistantContentJson
     ) {
+        metrics.recordOutcomeAfterCommit(request);
         ChartSearchStreamEvent event = new ChartSearchStreamEvent(
             request.getId(),
             request.getThread().getId(),
