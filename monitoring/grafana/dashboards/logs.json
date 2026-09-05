@@ -1,5 +1,5 @@
 {
-  "uid": "weasel-local-logs",
+  "uid": "__DASHBOARD_PREFIX__-logs",
   "title": "06 · 로그 · 슬로쿼리",
   "description": "서비스·로그 수준·문자열로 로그를 찾고 PostgreSQL의 느린 실행을 조사합니다.",
   "schemaVersion": 39,
@@ -13,7 +13,7 @@
   },
   "tags": [
     "weasel",
-    "local",
+    "__ENVIRONMENT__",
     "catchnext"
   ],
   "panels": [
@@ -55,7 +55,7 @@
         "w": 24,
         "h": 13
       },
-      "description": "로그 구분: 애플리케이션은 API·배치 로그와 일반 DB 계정, 모니터링은 weasel_monitor 계정, DB 시스템은 계정 없는 PostgreSQL 기록입니다. 원본은 유지되며 전체로 전환하면 모두 조회합니다. 행을 클릭하면 상세 내용을 펼칩니다.",
+      "description": "로그 구분: 애플리케이션은 API·배치 로그와 일반 DB 계정, 모니터링은 __MONITOR_USERNAME__ 계정, DB 시스템은 계정 없는 PostgreSQL 기록입니다. 원본은 유지되며 전체로 전환하면 모두 조회합니다. 행을 클릭하면 상세 내용을 펼칩니다.",
       "fieldConfig": {
         "defaults": {
           "unit": "short",
@@ -66,7 +66,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "{environment=\"local\",service=~\"${service:regex}\",level=~\"${level:regex}\"} |= ${search:doublequote} | json | label_format sql_origin=\"{{ if ne .service \\\"postgresql\\\" }}application{{ else if eq .user \\\"weasel_monitor\\\" }}monitoring{{ else if .user }}application{{ else }}system{{ end }}\" | sql_origin=~\"${sql_origin:regex}\"",
+          "expr": "{environment=\"__ENVIRONMENT__\",service=~\"${service:regex}\",level=~\"${level:regex}\"} |= ${search:doublequote} | json | label_format sql_origin=\"{{ if ne .service \\\"postgresql\\\" }}application{{ else if eq .user \\\"__MONITOR_USERNAME__\\\" }}monitoring{{ else if .user }}application{{ else }}system{{ end }}\" | sql_origin=~\"${sql_origin:regex}\"",
           "legendFormat": "",
           "range": true,
           "instant": false,
@@ -104,7 +104,7 @@
         "w": 24,
         "h": 12
       },
-      "description": "로그 구분: 애플리케이션은 API·배치 로그와 일반 DB 계정, 모니터링은 weasel_monitor 계정, DB 시스템은 계정 없는 PostgreSQL 기록입니다. 원본은 유지되며 전체로 전환하면 모두 조회합니다. 행을 클릭하면 상세 내용을 펼칩니다. 500ms 기준은 PostgreSQL 로그 설정을 따릅니다.",
+      "description": "로그 구분: 애플리케이션은 API·배치 로그와 일반 DB 계정, 모니터링은 __MONITOR_USERNAME__ 계정, DB 시스템은 계정 없는 PostgreSQL 기록입니다. 원본은 유지되며 전체로 전환하면 모두 조회합니다. 행을 클릭하면 상세 내용을 펼칩니다. 500ms 기준은 PostgreSQL 로그 설정을 따릅니다.",
       "fieldConfig": {
         "defaults": {
           "unit": "short",
@@ -115,7 +115,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "{environment=\"local\",service=\"postgresql\"} |= ${search:doublequote} | json | message =~ \"(?s)^(duration|실행시간):.*\" | label_format sql_origin=\"{{ if ne .service \\\"postgresql\\\" }}application{{ else if eq .user \\\"weasel_monitor\\\" }}monitoring{{ else if .user }}application{{ else }}system{{ end }}\" | sql_origin=~\"${sql_origin:regex}\"",
+          "expr": "{environment=\"__ENVIRONMENT__\",service=\"postgresql\"} |= ${search:doublequote} | json | message =~ \"(?s)^(duration|실행시간):.*\" | label_format sql_origin=\"{{ if ne .service \\\"postgresql\\\" }}application{{ else if eq .user \\\"__MONITOR_USERNAME__\\\" }}monitoring{{ else if .user }}application{{ else }}system{{ end }}\" | sql_origin=~\"${sql_origin:regex}\"",
           "legendFormat": "",
           "range": true,
           "instant": false,
@@ -164,7 +164,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "{environment=\"local\",service=\"postgresql\",level=~\"WARNING|ERROR|FATAL|PANIC\"} |= ${search:doublequote} | json",
+          "expr": "{environment=\"__ENVIRONMENT__\",service=\"postgresql\",level=~\"WARNING|ERROR|FATAL|PANIC\"} |= ${search:doublequote} | json",
           "legendFormat": "",
           "range": true,
           "instant": false,
@@ -326,7 +326,7 @@
   "links": [
     {
       "title": "캐넥트 현황",
-      "url": "/d/weasel-local",
+      "url": "/d/__DASHBOARD_PREFIX__",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -334,7 +334,7 @@
     },
     {
       "title": "Spring Boot · API",
-      "url": "/d/weasel-local-api",
+      "url": "/d/__DASHBOARD_PREFIX__-api",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -342,7 +342,7 @@
     },
     {
       "title": "JVM",
-      "url": "/d/weasel-local-jvm",
+      "url": "/d/__DASHBOARD_PREFIX__-jvm",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -350,7 +350,7 @@
     },
     {
       "title": "PostgreSQL",
-      "url": "/d/weasel-local-postgres",
+      "url": "/d/__DASHBOARD_PREFIX__-postgres",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -358,7 +358,7 @@
     },
     {
       "title": "Redis",
-      "url": "/d/weasel-local-redis",
+      "url": "/d/__DASHBOARD_PREFIX__-redis",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -366,7 +366,7 @@
     },
     {
       "title": "로그 · 슬로쿼리",
-      "url": "/d/weasel-local-logs",
+      "url": "/d/__DASHBOARD_PREFIX__-logs",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -374,7 +374,7 @@
     },
     {
       "title": "알림 · 수집 상태",
-      "url": "/d/weasel-local-alerts",
+      "url": "/d/__DASHBOARD_PREFIX__-alerts",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -382,7 +382,7 @@
     },
     {
       "title": "PMM DB · 쿼리 분석 ↗",
-      "url": "http://localhost:8081/pmm-ui/graph/d/catchnext-pmm-postgres",
+      "url": "__PMM_URL__/pmm-ui/graph/d/catchnext-pmm-postgres",
       "type": "link",
       "targetBlank": true
     }

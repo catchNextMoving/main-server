@@ -1,7 +1,7 @@
 {
-  "uid": "weasel-local",
+  "uid": "__DASHBOARD_PREFIX__",
   "title": "01 · 캐넥트 현황",
-  "description": "로컬 API·DB·Redis 상태를 확인하고 상세 화면으로 이동합니다.",
+  "description": "API·DB·Redis 상태를 확인하고 상세 화면으로 이동합니다.",
   "schemaVersion": 39,
   "version": 5,
   "editable": true,
@@ -13,13 +13,13 @@
   },
   "tags": [
     "weasel",
-    "local",
+    "__ENVIRONMENT__",
     "catchnext"
   ],
   "panels": [
     {
       "id": 1,
-      "title": "캐넥트 로컬 모니터링",
+      "title": "캐넥트 · __ENVIRONMENT__ 모니터링",
       "type": "text",
       "gridPos": {
         "x": 0,
@@ -90,14 +90,15 @@
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "displayName": "${__field.labels.instance}"
         },
         "overrides": []
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "up{job=\"weasel-api\"}",
+          "expr": "up{environment=\"__ENVIRONMENT__\",job=\"weasel-api\"}",
           "legendFormat": "",
           "range": true,
           "instant": false,
@@ -166,14 +167,15 @@
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "displayName": "${__field.labels.instance}"
         },
         "overrides": []
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "pg_up{job=\"postgres\"}",
+          "expr": "pg_up{environment=\"__ENVIRONMENT__\",job=\"postgres\"}",
           "legendFormat": "",
           "range": true,
           "instant": false,
@@ -242,14 +244,15 @@
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "displayName": "${__field.labels.instance}"
         },
         "overrides": []
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "redis_up{service=\"redis-session\"}",
+          "expr": "redis_up{environment=\"__ENVIRONMENT__\",service=\"redis-session\"}",
           "legendFormat": "",
           "range": true,
           "instant": false,
@@ -318,14 +321,15 @@
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "displayName": "${__field.labels.instance}"
         },
         "overrides": []
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "redis_up{service=\"redis-search\"}",
+          "expr": "redis_up{environment=\"__ENVIRONMENT__\",service=\"redis-search\"}",
           "legendFormat": "",
           "range": true,
           "instant": false,
@@ -386,7 +390,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(ALERTS{alertstate=\"firing\"}) or vector(0)",
+          "expr": "sum(ALERTS{environment=\"__ENVIRONMENT__\",alertstate=\"firing\"}) or vector(0)",
           "legendFormat": "",
           "range": true,
           "instant": false,
@@ -435,7 +439,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(http_server_requests_seconds_count{job=\"weasel-api\",uri!~\"/actuator.*|/api/v1/chart-search/stream\"}[$__rate_interval]))",
+          "expr": "sum(rate(http_server_requests_seconds_count{environment=\"__ENVIRONMENT__\",job=\"weasel-api\",uri!~\"/actuator.*|/api/v1/chart-search/stream\"}[$__rate_interval]))",
           "legendFormat": "",
           "range": true,
           "instant": false,
@@ -484,7 +488,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(jvm_memory_used_bytes{job=\"weasel-api\",area=\"heap\"})",
+          "expr": "sum(jvm_memory_used_bytes{environment=\"__ENVIRONMENT__\",job=\"weasel-api\",area=\"heap\"})",
           "legendFormat": "",
           "range": true,
           "instant": false,
@@ -540,7 +544,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(sum(increase(http_server_requests_seconds_count{job=\"weasel-api\",uri!~\"/actuator.*|/api/v1/chart-search/stream\",status=~\"5..\"}[$__range])) or (sum(increase(http_server_requests_seconds_count{job=\"weasel-api\",uri!~\"/actuator.*|/api/v1/chart-search/stream\"}[$__range]))) * 0)",
+          "expr": "(sum(increase(http_server_requests_seconds_count{environment=\"__ENVIRONMENT__\",job=\"weasel-api\",uri!~\"/actuator.*|/api/v1/chart-search/stream\",status=~\"5..\"}[$__range])) or (sum(increase(http_server_requests_seconds_count{environment=\"__ENVIRONMENT__\",job=\"weasel-api\",uri!~\"/actuator.*|/api/v1/chart-search/stream\"}[$__range]))) * 0)",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -602,7 +606,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(sum(increase(http_server_requests_seconds_count{job=\"weasel-api\",uri!~\"/actuator.*|/api/v1/chart-search/stream\",status=~\"5..\"}[$__range])) or (sum(increase(http_server_requests_seconds_count{job=\"weasel-api\",uri!~\"/actuator.*|/api/v1/chart-search/stream\"}[$__range]))) * 0) / (sum(increase(http_server_requests_seconds_count{job=\"weasel-api\",uri!~\"/actuator.*|/api/v1/chart-search/stream\"}[$__range])))",
+          "expr": "(sum(increase(http_server_requests_seconds_count{environment=\"__ENVIRONMENT__\",job=\"weasel-api\",uri!~\"/actuator.*|/api/v1/chart-search/stream\",status=~\"5..\"}[$__range])) or (sum(increase(http_server_requests_seconds_count{environment=\"__ENVIRONMENT__\",job=\"weasel-api\",uri!~\"/actuator.*|/api/v1/chart-search/stream\"}[$__range]))) * 0) / (sum(increase(http_server_requests_seconds_count{environment=\"__ENVIRONMENT__\",job=\"weasel-api\",uri!~\"/actuator.*|/api/v1/chart-search/stream\"}[$__range])))",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -661,7 +665,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by(uri)(rate(http_server_requests_seconds_count{job=\"weasel-api\",uri!~\"/actuator.*|/api/v1/chart-search/stream\"}[$__rate_interval]))",
+          "expr": "sum by(uri)(rate(http_server_requests_seconds_count{environment=\"__ENVIRONMENT__\",job=\"weasel-api\",uri!~\"/actuator.*|/api/v1/chart-search/stream\"}[$__rate_interval]))",
           "legendFormat": "{{uri}}",
           "range": true,
           "instant": false,
@@ -714,7 +718,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, sum by(le,uri)(rate(http_server_requests_seconds_bucket{job=\"weasel-api\",uri!~\"/actuator.*|/api/v1/chart-search/stream\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.95, sum by(le,uri)(rate(http_server_requests_seconds_bucket{environment=\"__ENVIRONMENT__\",job=\"weasel-api\",uri!~\"/actuator.*|/api/v1/chart-search/stream\"}[$__rate_interval])))",
           "legendFormat": "{{uri}}",
           "range": true,
           "instant": false,
@@ -767,7 +771,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "pg_stat_database_numbackends{job=\"postgres\",datname!~\"template.*\"}",
+          "expr": "pg_stat_database_numbackends{environment=\"__ENVIRONMENT__\",job=\"postgres\",datname!~\"template.*\"}",
           "legendFormat": "{{datname}}",
           "range": true,
           "instant": false,
@@ -820,7 +824,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "redis_memory_used_bytes{job=\"redis\"}",
+          "expr": "redis_memory_used_bytes{environment=\"__ENVIRONMENT__\",job=\"redis\"}",
           "legendFormat": "{{service}}",
           "range": true,
           "instant": false,
@@ -867,7 +871,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "{environment=\"local\",level=~\"WARN|WARNING|ERROR|FATAL|PANIC\"} | json",
+          "expr": "{environment=\"__ENVIRONMENT__\",level=~\"WARN|WARNING|ERROR|FATAL|PANIC\"} | json",
           "legendFormat": "",
           "range": true,
           "instant": false,
@@ -898,7 +902,7 @@
   "links": [
     {
       "title": "캐넥트 현황",
-      "url": "/d/weasel-local",
+      "url": "/d/__DASHBOARD_PREFIX__",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -906,7 +910,7 @@
     },
     {
       "title": "Spring Boot · API",
-      "url": "/d/weasel-local-api",
+      "url": "/d/__DASHBOARD_PREFIX__-api",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -914,7 +918,7 @@
     },
     {
       "title": "JVM",
-      "url": "/d/weasel-local-jvm",
+      "url": "/d/__DASHBOARD_PREFIX__-jvm",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -922,7 +926,7 @@
     },
     {
       "title": "PostgreSQL",
-      "url": "/d/weasel-local-postgres",
+      "url": "/d/__DASHBOARD_PREFIX__-postgres",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -930,7 +934,7 @@
     },
     {
       "title": "Redis",
-      "url": "/d/weasel-local-redis",
+      "url": "/d/__DASHBOARD_PREFIX__-redis",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -938,7 +942,7 @@
     },
     {
       "title": "로그 · 슬로쿼리",
-      "url": "/d/weasel-local-logs",
+      "url": "/d/__DASHBOARD_PREFIX__-logs",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -946,7 +950,7 @@
     },
     {
       "title": "알림 · 수집 상태",
-      "url": "/d/weasel-local-alerts",
+      "url": "/d/__DASHBOARD_PREFIX__-alerts",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -954,7 +958,7 @@
     },
     {
       "title": "PMM DB · 쿼리 분석 ↗",
-      "url": "http://localhost:8081/pmm-ui/graph/d/catchnext-pmm-postgres",
+      "url": "__PMM_URL__/pmm-ui/graph/d/catchnext-pmm-postgres",
       "type": "link",
       "targetBlank": true
     }

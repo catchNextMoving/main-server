@@ -1,0 +1,8 @@
+{
+  "ENVIRONMENT": "local",
+  "DASHBOARD_PREFIX": "weasel-local",
+  "MONITOR_USERNAME": "weasel_monitor",
+  "PMM_URL": "http://localhost:8081",
+  "GRAFANA_URL": "http://localhost:3001",
+  "ALERT_PREFIX": "Local"
+}

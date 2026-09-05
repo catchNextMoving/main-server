@@ -32,15 +32,17 @@ foreach ($key in 'DB_LOCAL_URL', 'DB_LOCAL_USERNAME') {
 $dbUri = [Uri]($dbValues.DB_LOCAL_URL -replace '^jdbc:', '')
 $databaseName = [Uri]::UnescapeDataString($dbUri.AbsolutePath.TrimStart('/'))
 if (-not $databaseName) { throw 'DB_LOCAL_URL must include the application database name.' }
-$replacements = @{
-    '__METRICS_UID__' = $metrics[0].uid
-    '__LOCAL_METRICS_UID__' = $localMetricsUid
-    '__CLICKHOUSE_UID__' = $clickhouse[0].uid
-    '__SERVICE_NAME__' = 'weasel-local-postgresql'
-    '__DATABASE__' = $databaseName
-    '__USERNAME__' = $dbValues.DB_LOCAL_USERNAME
-    '__GRAFANA_URL__' = 'http://localhost:3001'
-}
+$renderConfig = Get-Content -Raw (Join-Path $MonitoringRoot 'render.json') | ConvertFrom-Json -AsHashtable
+$renderConfig.METRICS_UID = $metrics[0].uid
+$renderConfig.APP_METRICS_UID = $localMetricsUid
+$renderConfig.CLICKHOUSE_UID = $clickhouse[0].uid
+$renderConfig.SERVICE_NAME = 'weasel-local-postgresql'
+$renderConfig.DATABASE = $databaseName
+$renderConfig.USERNAME = $dbValues.DB_LOCAL_USERNAME
+$configPath = Join-Path $RuntimeRoot 'pmm-render.json'
+Write-Utf8 $configPath ($renderConfig | ConvertTo-Json)
+& python (Join-Path $ProjectRoot 'monitoring/render.py') --config $configPath --output (Join-Path $RuntimeRoot 'rendered') --components pmm
+if ($LASTEXITCODE -ne 0) { throw 'PMM dashboard rendering failed.' }
 
 # These UIDs are owned by this repository. Percona's provisioned dashboards are untouched.
 $folderUid = 'catchnext-pmm'
@@ -51,14 +53,8 @@ if (-not ($folders | Where-Object uid -eq $folderUid)) {
 }
 $starred = Invoke-RestMethod "$api/search?type=dash-db&starred=true&limit=1000" -Headers $headers -SkipCertificateCheck -TimeoutSec 20
 $starredUids = @($starred | ForEach-Object { $_.uid })
-foreach ($file in Get-ChildItem (Join-Path $ProjectRoot 'monitoring/pmm/dashboards') -Filter '*.json') {
+foreach ($file in Get-ChildItem (Join-Path $RuntimeRoot 'rendered/pmm/dashboards') -Filter '*.json') {
     $json = Get-Content -Raw $file.FullName
-    foreach ($entry in $replacements.GetEnumerator()) {
-        # Escape as JSON string content, including database/user names with quotes or backslashes.
-        $escaped = ConvertTo-Json -InputObject ([string]$entry.Value) -Compress
-        $json = $json.Replace($entry.Key, $escaped.Substring(1, $escaped.Length - 2))
-    }
-    if ($json -match '__[A-Z_]+__') { throw "Unresolved PMM dashboard placeholder in $($file.Name)." }
     $dashboard = $json | ConvertFrom-Json
     $body = @{dashboard=$dashboard; folderUid=$folderUid; overwrite=$true} | ConvertTo-Json -Depth 80 -Compress
     $null = Invoke-RestMethod "$api/dashboards/db" -Method Post -Headers $headers -SkipCertificateCheck `

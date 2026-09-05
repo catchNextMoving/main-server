@@ -21,7 +21,7 @@ services:
     extra_hosts: ["host.docker.internal:host-gateway"]
     volumes:
       - ./monitoring/local/runtime/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ./monitoring/local/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ./monitoring/local/runtime/rendered/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus-data:/prometheus
     mem_limit: 1g
 
@@ -40,7 +40,7 @@ services:
     volumes:
       - grafana-data:/var/lib/grafana
       - ./monitoring/local/grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./monitoring/local/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ./monitoring/local/runtime/rendered/grafana/dashboards:/var/lib/grafana/dashboards:ro
     mem_limit: 512m
 
   loki:

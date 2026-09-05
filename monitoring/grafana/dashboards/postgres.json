@@ -1,5 +1,5 @@
 {
-  "uid": "weasel-local-postgres",
+  "uid": "__DASHBOARD_PREFIX__-postgres",
   "title": "04 · PostgreSQL",
   "description": "PostgreSQL 연결, 트랜잭션, 캐시·I/O, 잠금과 장기 트랜잭션을 확인합니다.",
   "schemaVersion": 39,
@@ -13,7 +13,7 @@
   },
   "tags": [
     "weasel",
-    "local",
+    "__ENVIRONMENT__",
     "catchnext"
   ],
   "panels": [
@@ -72,7 +72,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "pg_stat_database_numbackends{job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"}",
+          "expr": "pg_stat_database_numbackends{environment=\"__ENVIRONMENT__\",job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"}",
           "legendFormat": "{{datname}}",
           "range": true,
           "instant": false,
@@ -121,7 +121,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (datname, state) (pg_stat_activity_count{job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"})",
+          "expr": "sum by (datname, state) (pg_stat_activity_count{environment=\"__ENVIRONMENT__\",job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"})",
           "legendFormat": "{{datname}} · {{state}}",
           "range": true,
           "instant": false,
@@ -170,7 +170,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "rate(pg_stat_database_xact_commit{job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"}[$__rate_interval])",
+          "expr": "rate(pg_stat_database_xact_commit{environment=\"__ENVIRONMENT__\",job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"}[$__rate_interval])",
           "legendFormat": "{{datname}} commit",
           "range": true,
           "instant": false,
@@ -178,7 +178,7 @@
         },
         {
           "refId": "B",
-          "expr": "rate(pg_stat_database_xact_rollback{job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"}[$__rate_interval])",
+          "expr": "rate(pg_stat_database_xact_rollback{environment=\"__ENVIRONMENT__\",job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"}[$__rate_interval])",
           "legendFormat": "{{datname}} rollback",
           "range": true,
           "instant": false,
@@ -227,7 +227,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "pg_custom_database_size_custom_bytes{job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"}",
+          "expr": "pg_custom_database_size_custom_bytes{environment=\"__ENVIRONMENT__\",job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"}",
           "legendFormat": "{{datname}}",
           "range": true,
           "instant": false,
@@ -280,7 +280,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "rate(pg_stat_database_blks_hit{job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"}[$__rate_interval]) / (rate(pg_stat_database_blks_hit{job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"}[$__rate_interval]) + rate(pg_stat_database_blks_read{job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"}[$__rate_interval]))",
+          "expr": "rate(pg_stat_database_blks_hit{environment=\"__ENVIRONMENT__\",job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"}[$__rate_interval]) / (rate(pg_stat_database_blks_hit{environment=\"__ENVIRONMENT__\",job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"}[$__rate_interval]) + rate(pg_stat_database_blks_read{environment=\"__ENVIRONMENT__\",job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"}[$__rate_interval]))",
           "legendFormat": "{{datname}}",
           "range": true,
           "instant": false,
@@ -329,7 +329,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "rate(pg_stat_database_temp_bytes{job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"}[$__rate_interval])",
+          "expr": "rate(pg_stat_database_temp_bytes{environment=\"__ENVIRONMENT__\",job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"}[$__rate_interval])",
           "legendFormat": "{{datname}}",
           "range": true,
           "instant": false,
@@ -378,7 +378,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "increase(pg_stat_database_deadlocks{job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"}[5m])",
+          "expr": "increase(pg_stat_database_deadlocks{environment=\"__ENVIRONMENT__\",job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"}[5m])",
           "legendFormat": "{{datname}}",
           "range": true,
           "instant": false,
@@ -427,7 +427,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "pg_locks_count{job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"}",
+          "expr": "pg_locks_count{environment=\"__ENVIRONMENT__\",job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"}",
           "legendFormat": "{{datname}} · {{mode}}",
           "range": true,
           "instant": false,
@@ -476,7 +476,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max by (datname, state) (pg_stat_activity_max_tx_duration{job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"})",
+          "expr": "max by (datname, state) (pg_stat_activity_max_tx_duration{environment=\"__ENVIRONMENT__\",job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"})",
           "legendFormat": "{{datname}} · {{state}}",
           "range": true,
           "instant": false,
@@ -525,7 +525,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "rate(pg_stat_database_tup_inserted{job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"}[$__rate_interval])",
+          "expr": "rate(pg_stat_database_tup_inserted{environment=\"__ENVIRONMENT__\",job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"}[$__rate_interval])",
           "legendFormat": "{{datname}} insert",
           "range": true,
           "instant": false,
@@ -533,7 +533,7 @@
         },
         {
           "refId": "B",
-          "expr": "rate(pg_stat_database_tup_updated{job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"}[$__rate_interval])",
+          "expr": "rate(pg_stat_database_tup_updated{environment=\"__ENVIRONMENT__\",job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"}[$__rate_interval])",
           "legendFormat": "{{datname}} update",
           "range": true,
           "instant": false,
@@ -541,7 +541,7 @@
         },
         {
           "refId": "C",
-          "expr": "rate(pg_stat_database_tup_deleted{job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"}[$__rate_interval])",
+          "expr": "rate(pg_stat_database_tup_deleted{environment=\"__ENVIRONMENT__\",job=\"postgres\",datname=~\"${database:regex}\",datname!~\"template.*\"}[$__rate_interval])",
           "legendFormat": "{{datname}} delete",
           "range": true,
           "instant": false,
@@ -570,7 +570,7 @@
           "type": "prometheus",
           "uid": "prometheus"
         },
-        "query": "label_values(pg_stat_database_numbackends{job=\"postgres\",datname!~\"template.*\"}, datname)",
+        "query": "label_values(pg_stat_database_numbackends{environment=\"__ENVIRONMENT__\",job=\"postgres\",datname!~\"template.*\"}, datname)",
         "refresh": 1,
         "includeAll": true,
         "allValue": ".*",
@@ -586,7 +586,7 @@
   "links": [
     {
       "title": "캐넥트 현황",
-      "url": "/d/weasel-local",
+      "url": "/d/__DASHBOARD_PREFIX__",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -594,7 +594,7 @@
     },
     {
       "title": "Spring Boot · API",
-      "url": "/d/weasel-local-api",
+      "url": "/d/__DASHBOARD_PREFIX__-api",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -602,7 +602,7 @@
     },
     {
       "title": "JVM",
-      "url": "/d/weasel-local-jvm",
+      "url": "/d/__DASHBOARD_PREFIX__-jvm",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -610,7 +610,7 @@
     },
     {
       "title": "PostgreSQL",
-      "url": "/d/weasel-local-postgres",
+      "url": "/d/__DASHBOARD_PREFIX__-postgres",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -618,7 +618,7 @@
     },
     {
       "title": "Redis",
-      "url": "/d/weasel-local-redis",
+      "url": "/d/__DASHBOARD_PREFIX__-redis",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -626,7 +626,7 @@
     },
     {
       "title": "로그 · 슬로쿼리",
-      "url": "/d/weasel-local-logs",
+      "url": "/d/__DASHBOARD_PREFIX__-logs",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -634,7 +634,7 @@
     },
     {
       "title": "알림 · 수집 상태",
-      "url": "/d/weasel-local-alerts",
+      "url": "/d/__DASHBOARD_PREFIX__-alerts",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -642,7 +642,7 @@
     },
     {
       "title": "PMM DB · 쿼리 분석 ↗",
-      "url": "http://localhost:8081/pmm-ui/graph/d/catchnext-pmm-postgres",
+      "url": "__PMM_URL__/pmm-ui/graph/d/catchnext-pmm-postgres",
       "type": "link",
       "targetBlank": true
     }

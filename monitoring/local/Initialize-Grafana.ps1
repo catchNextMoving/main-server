@@ -5,7 +5,7 @@ $values = Read-EnvFile $RuntimeEnvFile
 $headers = @{ Authorization = 'Basic ' + [Convert]::ToBase64String(
     [Text.Encoding]::UTF8.GetBytes("admin:$($values.GRAFANA_PASSWORD)")) }
 $api = 'http://127.0.0.1:3001/api'
-$expected = @(Get-ChildItem (Join-Path $MonitoringRoot 'grafana/dashboards') -Filter '*.json' |
+$expected = @(Get-ChildItem (Join-Path $RuntimeRoot 'rendered/grafana/dashboards') -Filter '*.json' |
     ForEach-Object { (Get-Content -Raw $_.FullName | ConvertFrom-Json).uid })
 $deadline = [DateTime]::UtcNow.AddSeconds(90)
 do {

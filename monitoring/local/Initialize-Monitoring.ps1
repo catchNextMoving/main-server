@@ -3,6 +3,8 @@ param([ValidateRange(1,65535)][int] $ApiPort = 8080)
 . "$PSScriptRoot/Common.ps1"
 
 $null = New-Item -ItemType Directory -Force $RuntimeRoot
+& python (Join-Path $ProjectRoot 'monitoring/render.py') --config (Join-Path $MonitoringRoot 'render.json') --output (Join-Path $RuntimeRoot 'rendered')
+if ($LASTEXITCODE -ne 0) { throw 'Monitoring dashboard/rule rendering failed. Python 3.10+ is required.' }
 foreach ($directory in 'logs', 'weasel-api/logs', 'weasel-batch/logs') {
     $null = New-Item -ItemType Directory -Force (Join-Path $ProjectRoot $directory)
 }

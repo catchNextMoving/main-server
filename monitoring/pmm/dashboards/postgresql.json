@@ -196,16 +196,16 @@
       "description": "선택 DB가 차지하는 공간입니다. 최초 조회 후 12시간 캐시한 마지막 계산값이며, 수집기 재시작 시에는 다시 조회합니다. 호스트 디스크 용량이나 여유 공간이 아닙니다.",
       "datasource": {
         "type": "prometheus",
-        "uid": "__LOCAL_METRICS_UID__"
+        "uid": "__APP_METRICS_UID__"
       },
       "targets": [
         {
           "refId": "A",
           "datasource": {
             "type": "prometheus",
-            "uid": "__LOCAL_METRICS_UID__"
+            "uid": "__APP_METRICS_UID__"
           },
-          "expr": "max(pg_custom_database_size_custom_bytes{job=\"postgres\",datname=\"${database}\"})",
+          "expr": "max(pg_custom_database_size_custom_bytes{job=\"postgres\",environment=\"__ENVIRONMENT__\",datname=\"${database}\"})",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -1128,7 +1128,7 @@
     {
       "title": "슬로쿼리 로그 · 500ms 이상",
       "type": "link",
-      "url": "__GRAFANA_URL__/d/weasel-local-logs?var-service=postgresql",
+      "url": "__GRAFANA_URL__/d/__DASHBOARD_PREFIX__-logs?var-service=postgresql",
       "includeVars": false,
       "keepTime": true,
       "targetBlank": true
@@ -1136,7 +1136,7 @@
     {
       "title": "캐넥트 현황",
       "type": "link",
-      "url": "__GRAFANA_URL__/d/weasel-local",
+      "url": "__GRAFANA_URL__/d/__DASHBOARD_PREFIX__",
       "includeVars": false,
       "keepTime": true,
       "targetBlank": true

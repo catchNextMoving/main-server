@@ -2,7 +2,7 @@
 . "$PSScriptRoot/Common.ps1"
 $checked = 0
 $empty = @()
-foreach ($file in Get-ChildItem (Join-Path $MonitoringRoot 'grafana/dashboards') -Filter '*.json') {
+foreach ($file in Get-ChildItem (Join-Path $RuntimeRoot 'rendered/grafana/dashboards') -Filter '*.json') {
     $dashboard = Get-Content -Raw $file.FullName | ConvertFrom-Json
     foreach ($panel in $dashboard.panels) {
         if ($panel.type -in 'row', 'text') { continue }

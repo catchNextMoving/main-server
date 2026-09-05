@@ -88,7 +88,7 @@ if (@($redis.data.result).Count -ne 2 -or @($redis.data.result | Where-Object { 
 
 $queries = @(@{Query='{environment="local",service="weasel-api"}'; Since='72h'})
 if ($GenerateTraffic) {
-    $logsDashboard = Get-Content -Raw (Join-Path $MonitoringRoot 'grafana/dashboards/logs.json') | ConvertFrom-Json
+    $logsDashboard = Get-Content -Raw (Join-Path $RuntimeRoot 'rendered/grafana/dashboards/logs.json') | ConvertFrom-Json
     $slowPanel = $logsDashboard.panels | Where-Object title -eq 'PostgreSQL 슬로쿼리 · 500ms 이상'
     $slowQuery = $slowPanel.targets[0].expr.Replace('${search:doublequote}', ('"' + $smokeId + '"'))
     $slowQuery = $slowQuery.Replace('${sql_origin:regex}', 'monitoring')

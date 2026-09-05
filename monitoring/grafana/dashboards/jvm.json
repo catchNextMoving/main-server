@@ -1,5 +1,5 @@
 {
-  "uid": "weasel-local-jvm",
+  "uid": "__DASHBOARD_PREFIX__-jvm",
   "title": "03 · JVM",
   "description": "인스턴스별 JVM 메모리 한도, GC, CPU, 스레드와 가동 시간",
   "schemaVersion": 39,
@@ -13,7 +13,7 @@
   },
   "tags": [
     "weasel",
-    "local",
+    "__ENVIRONMENT__",
     "catchnext"
   ],
   "panels": [
@@ -40,7 +40,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "process_uptime_seconds{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}",
+          "expr": "process_uptime_seconds{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\"}",
           "legendFormat": "{{instance}}",
           "range": false,
           "instant": true,
@@ -90,7 +90,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "process_start_time_seconds{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"} * 1000",
+          "expr": "process_start_time_seconds{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\"} * 1000",
           "legendFormat": "{{instance}}",
           "range": false,
           "instant": true,
@@ -140,7 +140,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "process_cpu_usage{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}",
+          "expr": "process_cpu_usage{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\"}",
           "legendFormat": "{{instance}}",
           "range": false,
           "instant": true,
@@ -190,7 +190,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by(instance)(jvm_memory_used_bytes{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",area=\"heap\"})",
+          "expr": "sum by(instance)(jvm_memory_used_bytes{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\",area=\"heap\"})",
           "legendFormat": "{{instance}}",
           "range": false,
           "instant": true,
@@ -240,7 +240,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(sum by(instance)(jvm_memory_used_bytes{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",area=\"heap\"})) / (sum by(instance)(jvm_memory_max_bytes{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",area=\"heap\"} > 0))",
+          "expr": "(sum by(instance)(jvm_memory_used_bytes{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\",area=\"heap\"})) / (sum by(instance)(jvm_memory_max_bytes{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\",area=\"heap\"} > 0))",
           "legendFormat": "{{instance}}",
           "range": false,
           "instant": true,
@@ -290,7 +290,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by(instance)(jvm_memory_max_bytes{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",area=\"heap\"} > 0)",
+          "expr": "sum by(instance)(jvm_memory_max_bytes{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\",area=\"heap\"} > 0)",
           "legendFormat": "{{instance}}",
           "range": false,
           "instant": true,
@@ -378,7 +378,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "process_uptime_seconds{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}",
+          "expr": "process_uptime_seconds{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\"}",
           "legendFormat": "{{instance}}",
           "range": true,
           "instant": false,
@@ -431,7 +431,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "process_cpu_usage{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}",
+          "expr": "process_cpu_usage{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\"}",
           "legendFormat": "API · {{instance}}",
           "range": true,
           "instant": false,
@@ -439,7 +439,7 @@
         },
         {
           "refId": "B",
-          "expr": "system_cpu_usage{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}",
+          "expr": "system_cpu_usage{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\"}",
           "legendFormat": "시스템 · {{instance}}",
           "range": true,
           "instant": false,
@@ -517,7 +517,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by(instance)(jvm_memory_used_bytes{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",area=\"heap\"})",
+          "expr": "sum by(instance)(jvm_memory_used_bytes{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\",area=\"heap\"})",
           "legendFormat": "{{instance}} 사용",
           "range": true,
           "instant": false,
@@ -525,7 +525,7 @@
         },
         {
           "refId": "B",
-          "expr": "sum by(instance)(jvm_memory_committed_bytes{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",area=\"heap\"})",
+          "expr": "sum by(instance)(jvm_memory_committed_bytes{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\",area=\"heap\"})",
           "legendFormat": "{{instance}} 확보",
           "range": true,
           "instant": false,
@@ -578,7 +578,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by(instance)(jvm_memory_used_bytes{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",area=\"heap\"}) / sum by(instance)(jvm_memory_max_bytes{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",area=\"heap\"} > 0)",
+          "expr": "sum by(instance)(jvm_memory_used_bytes{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\",area=\"heap\"}) / sum by(instance)(jvm_memory_max_bytes{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\",area=\"heap\"} > 0)",
           "legendFormat": "{{instance}}",
           "range": true,
           "instant": false,
@@ -633,7 +633,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "jvm_memory_used_bytes{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}",
+          "expr": "jvm_memory_used_bytes{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\"}",
           "legendFormat": "{{instance}} {{area}} {{id}}",
           "range": true,
           "instant": false,
@@ -686,7 +686,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "jvm_memory_used_bytes{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",area=\"nonheap\"}",
+          "expr": "jvm_memory_used_bytes{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\",area=\"nonheap\"}",
           "legendFormat": "{{instance}} {{id}} 사용",
           "range": true,
           "instant": false,
@@ -694,7 +694,7 @@
         },
         {
           "refId": "B",
-          "expr": "jvm_memory_committed_bytes{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",area=\"nonheap\"}",
+          "expr": "jvm_memory_committed_bytes{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\",area=\"nonheap\"}",
           "legendFormat": "{{instance}} {{id}} 확보",
           "range": true,
           "instant": false,
@@ -747,7 +747,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "jvm_buffer_memory_used_bytes{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}",
+          "expr": "jvm_buffer_memory_used_bytes{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\"}",
           "legendFormat": "{{instance}} {{id}}",
           "range": true,
           "instant": false,
@@ -800,7 +800,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "jvm_memory_usage_after_gc{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}",
+          "expr": "jvm_memory_usage_after_gc{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\"}",
           "legendFormat": "{{instance}} {{area}} {{pool}}",
           "range": true,
           "instant": false,
@@ -878,7 +878,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by(instance,action,cause)(rate(jvm_gc_pause_seconds_count{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}[$__rate_interval]))",
+          "expr": "sum by(instance,action,cause)(rate(jvm_gc_pause_seconds_count{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\"}[$__rate_interval]))",
           "legendFormat": "{{action}} · {{cause}} · {{instance}}",
           "range": true,
           "instant": false,
@@ -931,7 +931,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by(instance)(rate(jvm_gc_pause_seconds_sum{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}[$__rate_interval]))",
+          "expr": "sum by(instance)(rate(jvm_gc_pause_seconds_sum{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\"}[$__rate_interval]))",
           "legendFormat": "{{instance}}",
           "range": true,
           "instant": false,
@@ -984,7 +984,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by(instance,action,cause)(rate(jvm_gc_pause_seconds_sum{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}[$__rate_interval])) / sum by(instance,action,cause)(rate(jvm_gc_pause_seconds_count{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}[$__rate_interval]))",
+          "expr": "sum by(instance,action,cause)(rate(jvm_gc_pause_seconds_sum{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\"}[$__rate_interval])) / sum by(instance,action,cause)(rate(jvm_gc_pause_seconds_count{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\"}[$__rate_interval]))",
           "legendFormat": "{{action}} · {{cause}} · {{instance}}",
           "range": true,
           "instant": false,
@@ -1037,7 +1037,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max by(instance,action,cause)(jvm_gc_pause_seconds_max{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"})",
+          "expr": "max by(instance,action,cause)(jvm_gc_pause_seconds_max{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\"})",
           "legendFormat": "{{action}} · {{cause}} · {{instance}}",
           "range": true,
           "instant": false,
@@ -1090,7 +1090,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by(instance)(rate(jvm_gc_memory_allocated_bytes_total{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}[$__rate_interval]))",
+          "expr": "sum by(instance)(rate(jvm_gc_memory_allocated_bytes_total{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\"}[$__rate_interval]))",
           "legendFormat": "{{instance}}",
           "range": true,
           "instant": false,
@@ -1143,7 +1143,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by(instance)(rate(jvm_gc_memory_promoted_bytes_total{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}[$__rate_interval]))",
+          "expr": "sum by(instance)(rate(jvm_gc_memory_promoted_bytes_total{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\"}[$__rate_interval]))",
           "legendFormat": "{{instance}}",
           "range": true,
           "instant": false,
@@ -1219,7 +1219,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "jvm_threads_live_threads{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}",
+          "expr": "jvm_threads_live_threads{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\"}",
           "legendFormat": "{{instance}} 현재",
           "range": true,
           "instant": false,
@@ -1227,7 +1227,7 @@
         },
         {
           "refId": "B",
-          "expr": "jvm_threads_peak_threads{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}",
+          "expr": "jvm_threads_peak_threads{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\"}",
           "legendFormat": "{{instance}} 최고",
           "range": true,
           "instant": false,
@@ -1235,7 +1235,7 @@
         },
         {
           "refId": "C",
-          "expr": "jvm_threads_daemon_threads{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}",
+          "expr": "jvm_threads_daemon_threads{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\"}",
           "legendFormat": "{{instance}} 데몬",
           "range": true,
           "instant": false,
@@ -1291,7 +1291,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "jvm_threads_states_threads{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}",
+          "expr": "jvm_threads_states_threads{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\"}",
           "legendFormat": "{{instance}} {{state}}",
           "range": true,
           "instant": false,
@@ -1347,7 +1347,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "rate(jvm_threads_started_threads_total{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}[$__rate_interval])",
+          "expr": "rate(jvm_threads_started_threads_total{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\"}[$__rate_interval])",
           "legendFormat": "{{instance}}",
           "range": true,
           "instant": false,
@@ -1400,7 +1400,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "jvm_classes_loaded_classes{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}",
+          "expr": "jvm_classes_loaded_classes{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\"}",
           "legendFormat": "{{instance}}",
           "range": true,
           "instant": false,
@@ -1456,7 +1456,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "jvm_info{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}",
+          "expr": "jvm_info{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\",instance=~\"${instance}\"}",
           "legendFormat": "{{instance}}",
           "range": false,
           "instant": true,
@@ -1493,23 +1493,13 @@
       {
         "name": "environment",
         "label": "환경",
-        "type": "query",
-        "datasource": {
-          "type": "prometheus",
-          "uid": "prometheus"
-        },
-        "query": "label_values(up{job=\"weasel-api\"}, environment)",
-        "definition": "label_values(up{job=\"weasel-api\"}, environment)",
-        "refresh": 1,
-        "includeAll": true,
-        "allValue": ".*",
-        "multi": true,
-        "sort": 1,
+        "type": "constant",
+        "query": "__ENVIRONMENT__",
         "current": {
-          "text": "All",
-          "value": "$__all"
+          "text": "__ENVIRONMENT__",
+          "value": "__ENVIRONMENT__"
         },
-        "options": []
+        "hide": 0
       },
       {
         "name": "service",
@@ -1519,8 +1509,8 @@
           "type": "prometheus",
           "uid": "prometheus"
         },
-        "query": "label_values(up{job=\"weasel-api\",environment=~\"${environment}\"}, service)",
-        "definition": "label_values(up{job=\"weasel-api\",environment=~\"${environment}\"}, service)",
+        "query": "label_values(up{job=\"weasel-api\",environment=\"__ENVIRONMENT__\"}, service)",
+        "definition": "label_values(up{job=\"weasel-api\",environment=\"__ENVIRONMENT__\"}, service)",
         "refresh": 1,
         "includeAll": true,
         "allValue": ".*",
@@ -1540,8 +1530,8 @@
           "type": "prometheus",
           "uid": "prometheus"
         },
-        "query": "label_values(up{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\"}, instance)",
-        "definition": "label_values(up{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\"}, instance)",
+        "query": "label_values(up{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\"}, instance)",
+        "definition": "label_values(up{job=\"weasel-api\",environment=\"__ENVIRONMENT__\",service=~\"${service}\"}, instance)",
         "refresh": 1,
         "includeAll": true,
         "allValue": ".*",
@@ -1558,7 +1548,7 @@
   "links": [
     {
       "title": "캐넥트 현황",
-      "url": "/d/weasel-local",
+      "url": "/d/__DASHBOARD_PREFIX__",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -1566,7 +1556,7 @@
     },
     {
       "title": "Spring Boot · API",
-      "url": "/d/weasel-local-api",
+      "url": "/d/__DASHBOARD_PREFIX__-api",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -1574,7 +1564,7 @@
     },
     {
       "title": "JVM",
-      "url": "/d/weasel-local-jvm",
+      "url": "/d/__DASHBOARD_PREFIX__-jvm",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -1582,7 +1572,7 @@
     },
     {
       "title": "PostgreSQL",
-      "url": "/d/weasel-local-postgres",
+      "url": "/d/__DASHBOARD_PREFIX__-postgres",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -1590,7 +1580,7 @@
     },
     {
       "title": "Redis",
-      "url": "/d/weasel-local-redis",
+      "url": "/d/__DASHBOARD_PREFIX__-redis",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -1598,7 +1588,7 @@
     },
     {
       "title": "로그 · 슬로쿼리",
-      "url": "/d/weasel-local-logs",
+      "url": "/d/__DASHBOARD_PREFIX__-logs",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -1606,7 +1596,7 @@
     },
     {
       "title": "알림 · 수집 상태",
-      "url": "/d/weasel-local-alerts",
+      "url": "/d/__DASHBOARD_PREFIX__-alerts",
       "type": "link",
       "includeVars": false,
       "keepTime": true,
@@ -1614,7 +1604,7 @@
     },
     {
       "title": "PMM DB · 쿼리 분석 ↗",
-      "url": "http://localhost:8081/pmm-ui/graph/d/catchnext-pmm-postgres",
+      "url": "__PMM_URL__/pmm-ui/graph/d/catchnext-pmm-postgres",
       "type": "link",
       "targetBlank": true
     }

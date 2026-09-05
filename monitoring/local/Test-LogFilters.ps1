@@ -1,7 +1,7 @@
 #requires -Version 7.0
 . "$PSScriptRoot/Common.ps1"
 $values = Read-EnvFile $RuntimeEnvFile
-$dashboard = Get-Content -Raw (Join-Path $MonitoringRoot 'grafana/dashboards/logs.json') | ConvertFrom-Json
+$dashboard = Get-Content -Raw (Join-Path $RuntimeRoot 'rendered/grafana/dashboards/logs.json') | ConvertFrom-Json
 $marker = 'weasel_log_filter_smoke_' + [Guid]::NewGuid().ToString('N')
 $database = Get-LocalDatabase
 if ($database.User -eq 'weasel_monitor') { throw 'Application and monitoring DB accounts must be distinct.' }
