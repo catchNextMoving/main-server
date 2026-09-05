@@ -36,7 +36,7 @@ API·배치의 `prod` 로그는 표준 출력의 Logstash JSON 한 줄 형식이
 
 | 원본 | 생성 결과 |
 |---|---|
-| `monitoring/grafana/dashboards/*.json` | `grafana/dashboards/*.json` — 기존 7개 대시보드 |
+| `monitoring/grafana/dashboards/*.json` | `grafana/dashboards/*.json` — 8개 대시보드 |
 | `monitoring/prometheus/alerts.yml` | `prometheus/alerts.yml` |
 | `monitoring/pmm/dashboards/postgresql.json` | `pmm/dashboards/postgresql.json` |
 
@@ -75,6 +75,7 @@ PMM의 기본 대시보드를 수정하지 않는다. 서로 다른 환경은 �
 
 | job | 추가 식별자 |
 |---|---|
+| `search-engine` | `service=search-engine`, 독립 프로세스별 `instance`, 필요 시 `deployment_slot` |
 | `weasel-api` | `service=weasel-api`, 서로 다른 `instance`, `deployment_slot=blue/green` |
 | `postgres` | 대상 DB 인스턴스를 구별하는 `instance` |
 | `redis` | `service=redis-session` 또는 `redis-search`, 서로 다른 `instance` |
@@ -116,7 +117,7 @@ PMM 버전·커스텀 쿼리 경로·API는 함께 검증해야 한다. 현재 �
 ## 검증과 다음 작업
 
 서버 저장소 검증: 운영/로컬 인증과 health 접근, 운영 JSON 로그, 환경별 파일 생성,
-블루·그린 오류율 규칙, 로컬 Grafana 119개 쿼리와 PMM 실제 쿼리.
+블루·그린 오류율 규칙, 로컬 Grafana 145개 쿼리와 PMM 실제 쿼리.
 생성기 테스트는 `python -m unittest discover -s monitoring/tests`로 실행한다.
 알림 테스트는 로컬과 운영 예시를 생성한 뒤 아래처럼 실행한다. 경로는 저장소 루트 기준이다.
 
@@ -132,5 +133,5 @@ Python 내부 계측과 메트릭 엔드포인트·로그 출력은 Python 저�
 Python 수집 연결의 로컬 설정, 공용 대시보드와 알림 원본은 이 서버 저장소에서 관리하고,
 운영의 실제 대상·네트워크·비밀 값·알림 전달은 중앙 배포에서 연결한다.
 현재 Spring 화면의 검색엔진 HTTP 호출은 호출자 관점의 지표이며 Python 내부 계측을 대신하지 않는다.
-Python의 메트릭 주소·인증 방식·지표 이름/단위/라벨·로그 형식과 출력 위치가 확정되면
-Python 전용 대시보드, 전체 현황·로그 필터·알림 연결과 실제 수집 검증을 진행한다.
+Python 계약에 따른 로컬 수집과 전용 대시보드·현황·로그 필터·알림은 연결되어 있다.
+설정·검증·원본 로그 보관 차이는 [검색서버 모니터링 연결](SEARCH_MONITORING_ko.md)을 따른다.

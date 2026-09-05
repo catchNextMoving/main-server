@@ -8,9 +8,10 @@ Windows에서 IDE로 실행하는 API·배치, 호스트 PostgreSQL, `compose.lo
 
 | 대상 | 수집·저장 | 확인 화면 |
 |---|---|---|
-| API HTTP 요청, Tomcat, 검색 대기열, HikariCP | Actuator → Prometheus | Grafana Spring Boot · API |
+| Python 검색 HTTP·실행·단계·워커·진단 로그 | 검색 /metrics → Prometheus, JSON → Alloy/Loki | Grafana Python · 검색엔진 |
+| API HTTP 요청, Tomcat, 검색 대기열, HikariCP | Actuator → Prometheus | Grafana Spring Boot |
 | JVM 메모리, GC, CPU, 스레드 | Actuator → Prometheus | Grafana JVM |
-| SSE 연결, 검색 결과별 종료 시간, 검색엔진 HTTP 호출 | 애플리케이션 계측 → Prometheus | Grafana Spring Boot · API |
+| SSE 연결, 검색 결과별 종료 시간, 검색엔진 HTTP 호출 | 애플리케이션 계측 → Prometheus | Grafana Spring Boot |
 | API·배치 JSON 파일 로그 | Alloy → Loki | Grafana 로그 · 슬로쿼리 |
 | PostgreSQL 연결, 트랜잭션, 데드락, 임시 파일 | postgres_exporter → Prometheus | Grafana PostgreSQL |
 | PostgreSQL DB 용량 | postgres_exporter 12시간 캐시 → Prometheus | Grafana PostgreSQL·PMM (같은 저장 데이터) |
@@ -22,8 +23,8 @@ Windows에서 IDE로 실행하는 API·배치, 호스트 PostgreSQL, `compose.lo
 API 수집 불가, PostgreSQL·Redis 연결 불가, API 5xx 비율 5% 초과, Redis maxmemory 85% 초과,
 DB 커넥션 풀 대기를 감시한다. 로컬 API·Redis를 의도적으로 끄면 관련 알림이 발생하는 것이 정상이다.
 
-배치 마지막 성공 시각·수집 지연, 검색 단계 내부의 지연,
-Python 내부 계측, 분산 추적, 호스트·컨테이너 자원 계측은 후속 구현 대상이다.
+배치 마지막 성공 시각·수집 지연, 분산 추적, 호스트·컨테이너 자원 계측은 후속 구현 대상이다. Python 계측 연결은
+[검색서버 모니터링 연결](SEARCH_MONITORING_ko.md)을 따른다.
 배치는 one-shot이므로 상시 scrape 대상으로 두지 않았다. 후속 메트릭은 저장된 실행 결과를 기준으로
 노출해야 한다.
 
@@ -76,8 +77,9 @@ PMM용 계정은 애플리케이션 테이블에 별도 읽기 권한을 부여�
 | 화면 | 주소 |
 |---|---|
 | 캐넥트 현황: 서비스 상태·요청·주요 자원·최근 오류 | http://localhost:3001/d/weasel-local |
-| Spring Boot · API: HTTP·검색·SSE·외부 호출·Tomcat·DB 연결 풀 | http://localhost:3001/d/weasel-local-api |
+| Spring Boot: HTTP·검색·SSE·외부 호출·Tomcat·DB 연결 풀 | http://localhost:3001/d/weasel-local-api |
 | JVM: 메모리 사용·한도·GC·CPU·스레드·가동 시간 | http://localhost:3001/d/weasel-local-jvm |
+| Python 검색엔진: HTTP·실제 검색·단계·워커·진단 로그 | http://localhost:3001/d/weasel-local-search-engine |
 | PostgreSQL: DB별 연결·트랜잭션·캐시·잠금·임시 파일 | http://localhost:3001/d/weasel-local-postgres |
 | Redis: 세션·검색 인스턴스별 메모리·처리량·연결·키 | http://localhost:3001/d/weasel-local-redis |
 | 로그 · 슬로쿼리: 서비스·등급·검색어 필터와 DB 느린 실행 로그 | http://localhost:3001/d/weasel-local-logs |
@@ -86,7 +88,7 @@ PMM용 계정은 애플리케이션 테이블에 별도 읽기 권한을 부여�
 | Prometheus 수집 상태 | http://localhost:9090/targets |
 | Prometheus 알림 | http://localhost:9090/alerts |
 
-시작 스크립트가 일곱 대시보드를 `Weasel Local` 폴더에 등록하고 `admin`의 즐겨찾기에 추가한다.
+시작 스크립트가 여덟 대시보드를 `Weasel Local` 폴더에 등록하고 `admin`의 즐겨찾기에 추가한다.
 로그인 홈은 **캐넥트 현황**이며 각 대시보드 상단 링크로 상세 화면을 이동한다. 기본 조회 범위는 최근 1시간,
 자동 갱신은 15초다. PostgreSQL은 DB, Redis는 인스턴스를 선택할 수 있고 로그는 서비스·등급·검색어로 좁힌다.
 슬로쿼리 패널은 PostgreSQL의 영어 `duration:`과 한국어 `실행시간:` 로그를 모두 조회한다.
@@ -233,7 +235,7 @@ API를 시작한 다음 실행한다.
 ./monitoring/local/Test-PostgresLogRetention.ps1
 ```
 
-이 명령은 구성 문법, 메트릭 익명 접근 거부와 인증 접근, JVM·Tomcat·검색 메트릭, Grafana 데이터 소스·일곱 대시보드·홈 설정,
+이 명령은 구성 문법, 메트릭 익명 접근 거부와 인증 접근, JVM·Tomcat·검색 메트릭, Grafana 데이터 소스·여덟 대시보드·홈 설정,
 전체 scrape 대상, DB·Redis 연결, 보관 기간 내 API 로그를 검사한다. `-GenerateTraffic`은 공개 ping API를 5번 호출하고
 읽기 전용 `pg_sleep(0.6)`·`current_setting` 조합의 전용 SQL을 실행해 통계와 Loki 슬로쿼리 로그까지 확인한다.
 다른 DB·계정의 일반 대기 쿼리와 정규화 ID가 겹치지 않도록 SQL 구조를 구분하며 업무 데이터는 변경하지 않는다.
@@ -346,4 +348,5 @@ API 응답 시간 등 카운터·타이머는
 [운영 모니터링 연동 계약](PRODUCTION_MONITORING_ko.md)을 따른다. 로컬 Compose·수집 설정은 운영에 그대로 복사하지 않는다.
 블루·그린 인스턴스별 수집 대상·라벨, 배포 전후 알림 처리, 운영 인증과 외부 알림 수신처는 중앙 배포에서 구성한다.
 Windows 호스트를 Docker VM의 Linux node_exporter로 측정하는 구성은 사용하지 않는다.
-운영 Linux의 node_exporter/cAdvisor, Python·검색·배치 업무 지표와 외부 가용성 검사를 그 환경에 맞춰 추가한다.
+운영 Linux의 node_exporter/cAdvisor, 배치 업무 지표와 외부 가용성 검사를 그 환경에 맞춰 추가한다.
+Python 검색 지표·대시보드·알림은 공용 원본을 재사용하고 운영 수집 대상을 연결한다.
