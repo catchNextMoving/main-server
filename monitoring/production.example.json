@@ -1,0 +1,14 @@
+{
+  "ENVIRONMENT": "prod",
+  "DASHBOARD_PREFIX": "weasel-prod",
+  "MONITOR_USERNAME": "weasel_monitor",
+  "PMM_URL": "https://pmm.example.com",
+  "GRAFANA_URL": "https://grafana.example.com",
+  "ALERT_PREFIX": "Production",
+  "METRICS_UID": "replace-with-pmm-metrics-uid",
+  "APP_METRICS_UID": "catchnext-prometheus",
+  "CLICKHOUSE_UID": "replace-with-pmm-clickhouse-uid",
+  "SERVICE_NAME": "weasel-prod-postgresql",
+  "DATABASE": "replace-with-application-database",
+  "USERNAME": "replace-with-application-db-user"
+}

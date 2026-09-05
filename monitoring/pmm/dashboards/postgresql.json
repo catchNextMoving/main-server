@@ -1,0 +1,1145 @@
+{
+  "uid": "catchnext-pmm-postgres",
+  "title": "캐넥트 · PostgreSQL 분석",
+  "description": "캐넥트 PostgreSQL의 SQL 실행 통계, 연결, VACUUM, WAL과 체크포인트. PMM 자체 DB와 수집 컨테이너의 OS 자원은 집계하지 않습니다.",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "refresh": "1m",
+  "timezone": "browser",
+  "time": {
+    "from": "now-3h",
+    "to": "now"
+  },
+  "tags": [
+    "catchnext",
+    "postgresql"
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "title": "캐넥트 PostgreSQL · 분석 범위",
+      "type": "text",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 3
+      },
+      "description": "",
+      "targets": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "**${service_name} / ${database}** · SQL 계정 **${username}**  \nSQL은 해당 계정 기준, 연결·테이블은 DB 전체 기준입니다. WAL·체크포인트는 인스턴스 전체 기준이며, 개별 500ms 이상 실행은 **슬로쿼리 로그**에서 확인하세요."
+      }
+    },
+    {
+      "id": 2,
+      "title": "PostgreSQL 연결",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 3,
+        "w": 6,
+        "h": 4
+      },
+      "description": "PMM exporter가 PostgreSQL에 연결 가능한지 확인합니다. 데이터 없음은 정상으로 처리하지 않습니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__METRICS_UID__"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__METRICS_UID__"
+          },
+          "expr": "min(pg_up{service_name=\"${service_name}\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "연결 불가",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "정상",
+                  "color": "green"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 3,
+      "title": "메트릭 수집 오류",
+      "type": "stat",
+      "gridPos": {
+        "x": 6,
+        "y": 3,
+        "w": 6,
+        "h": 4
+      },
+      "description": "모든 수집 주기의 오류 중 최댓값입니다. 0은 정상, 1은 하나 이상의 수집 오류입니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__METRICS_UID__"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__METRICS_UID__"
+          },
+          "expr": "max(pg_exporter_last_scrape_error{service_name=\"${service_name}\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "정상",
+                  "color": "green"
+                },
+                "1": {
+                  "text": "오류",
+                  "color": "red"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 4,
+      "title": "DB 크기",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 3,
+        "w": 6,
+        "h": 4
+      },
+      "description": "선택 DB가 차지하는 공간입니다. 최초 조회 후 12시간 캐시한 마지막 계산값이며, 수집기 재시작 시에는 다시 조회합니다. 호스트 디스크 용량이나 여유 공간이 아닙니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__APP_METRICS_UID__"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__APP_METRICS_UID__"
+          },
+          "expr": "max(pg_custom_database_size_custom_bytes{job=\"postgres\",environment=\"__ENVIRONMENT__\",datname=\"${database}\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "noValue": "데이터 없음",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 5,
+      "title": "가동 시간 · 인스턴스",
+      "type": "stat",
+      "gridPos": {
+        "x": 18,
+        "y": 3,
+        "w": 6,
+        "h": 4
+      },
+      "description": "PostgreSQL 인스턴스 시작 이후 경과 시간입니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__METRICS_UID__"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__METRICS_UID__"
+          },
+          "expr": "max(pg_postmaster_uptime_seconds{service_name=\"${service_name}\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "데이터 없음",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 6,
+      "title": "SQL별 실행 통계 · 선택 기간 · 총 실행 시간 상위 20개",
+      "type": "table",
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 24,
+        "h": 10
+      },
+      "description": "정규화된 SQL별 집계입니다. 평균은 총 실행 시간 ÷ 실행 횟수로 가중 계산합니다. 총 실행 시간은 여러 세션에서 누적한 DB 실행 시간이며 실제 경과 시간과 다릅니다. 500ms 초과 실행 건수를 의미하지 않습니다. SQL 상세와 다른 정렬은 Query Analytics에서 확인하세요.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "__CLICKHOUSE_UID__"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "__CLICKHOUSE_UID__"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT\n    fingerprint AS \"SQL\",\n    sum(num_queries) AS \"실행 횟수\",\n    sum(m_query_time_sum) / nullIf(sum(m_query_time_cnt), 0) AS \"평균 실행 시간\",\n    sum(m_query_time_sum) AS \"총 실행 시간\"\nFROM pmm.metrics\nWHERE period_start >= $__fromTime AND period_start <= $__toTime\n  AND service_name = ${service_name:sqlstring}\n  AND database = ${database:sqlstring}\n  AND username = ${username:sqlstring}\n  AND service_type = 'postgresql'\nGROUP BY fingerprint\nHAVING sum(m_query_time_cnt) > 0\nORDER BY \"총 실행 시간\" DESC\nLIMIT 20"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "SQL"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 750
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": false
+                }
+              },
+              {
+                "id": "custom.inspect",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "평균 실행 시간"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 180
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "총 실행 시간"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 180
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "enablePagination": true
+        },
+        "sortBy": [
+          {
+            "displayName": "총 실행 시간",
+            "desc": true
+          }
+        ]
+      },
+      "links": [
+        {
+          "title": "Query Analytics · 같은 DB·계정",
+          "url": "/d/pmm-qan/pmm-query-analytics?var-service_name=${service_name:percentencode}&var-database=${database:percentencode}&var-username=${username:percentencode}&from=${__from}&to=${__to}",
+          "targetBlank": false
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "연결 상태 · DB 전체",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 12,
+        "h": 7
+      },
+      "description": "애플리케이션 계정 외 세션도 포함한 선택 DB 전체 연결입니다. idle은 연결 풀의 대기 연결일 수 있습니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__METRICS_UID__"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__METRICS_UID__"
+          },
+          "expr": "sum by (state) (pg_stat_activity_count{service_name=\"${service_name}\",datname=\"${database}\"})",
+          "legendFormat": "{{state}}",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "title": "가장 오래 열린 트랜잭션 · DB 전체",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 17,
+        "w": 12,
+        "h": 7
+      },
+      "description": "상태별로 가장 오래 열린 트랜잭션입니다. idle in transaction이 오래 지속되면 잠금·정리 지연을 조사하세요.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__METRICS_UID__"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__METRICS_UID__"
+          },
+          "expr": "max by (state) (pg_stat_activity_max_tx_duration{service_name=\"${service_name}\",datname=\"${database}\"})",
+          "legendFormat": "{{state}}",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "데이터 없음",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "title": "트랜잭션 처리 / 초 · DB 전체",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 7
+      },
+      "description": "SQL 호출 수와 트랜잭션 수는 다릅니다. rollback에는 애플리케이션이 의도한 취소도 포함됩니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__METRICS_UID__"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__METRICS_UID__"
+          },
+          "expr": "sum(rate(pg_stat_database_xact_commit{service_name=\"${service_name}\",datname=\"${database}\"}[$__rate_interval]))",
+          "legendFormat": "commit",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__METRICS_UID__"
+          },
+          "expr": "sum(rate(pg_stat_database_xact_rollback{service_name=\"${service_name}\",datname=\"${database}\"}[$__rate_interval]))",
+          "legendFormat": "rollback",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "noValue": "데이터 없음",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "title": "데드락 발생 / 분 · DB 전체",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 7
+      },
+      "description": "실제 데드락 감지 건수의 분당 발생률입니다. 현재 잠금 개수와 다릅니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__METRICS_UID__"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__METRICS_UID__"
+          },
+          "expr": "sum(rate(pg_stat_database_deadlocks{service_name=\"${service_name}\",datname=\"${database}\"}[$__rate_interval])) * 60",
+          "legendFormat": "데드락",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "title": "테이블 정리 상태 · DB 전체",
+      "type": "table",
+      "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 24,
+        "h": 10
+      },
+      "description": "행 수는 PostgreSQL 통계의 추정치입니다. 작은 테이블도 포함합니다. 자동·수동 VACUUM 기록 없음은 통계상 기록이 없다는 뜻이며 장애 판정이 아닙니다. 정렬하거나 페이지를 넘겨 모든 테이블을 확인하세요.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__METRICS_UID__"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__METRICS_UID__"
+          },
+          "expr": "label_replace((max by (table) (label_join(pg_stat_user_tables_n_live_tup{service_name=\"${service_name}\",datname=\"${database}\"}, \"table\", \".\", \"schemaname\", \"relname\"))), \"measure\", \"유효 행 추정\", \"\", \"\") or label_replace((max by (table) (label_join(pg_stat_user_tables_n_dead_tup{service_name=\"${service_name}\",datname=\"${database}\"}, \"table\", \".\", \"schemaname\", \"relname\"))), \"measure\", \"Dead tuple 추정\", \"\", \"\") or label_replace((max by (table) (label_join(pg_stat_user_tables_last_autovacuum{service_name=\"${service_name}\",datname=\"${database}\"}, \"table\", \".\", \"schemaname\", \"relname\")) * 1000), \"measure\", \"최근 자동 VACUUM\", \"\", \"\") or label_replace((max by (table) (label_join(pg_stat_user_tables_last_vacuum{service_name=\"${service_name}\",datname=\"${database}\"}, \"table\", \".\", \"schemaname\", \"relname\")) * 1000), \"measure\", \"최근 수동 VACUUM\", \"\", \"\")",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "최근 자동 VACUUM"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsIso"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "기록 없음",
+                        "color": "text"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "최근 수동 VACUUM"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsIso"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "기록 없음",
+                        "color": "text"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "테이블"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 570
+              }
+            ]
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "groupingToMatrix",
+          "options": {
+            "columnField": "measure",
+            "rowField": "table",
+            "valueField": "Value"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "renameByName": {
+              "table\\measure": "테이블",
+              "table": "테이블"
+            },
+            "indexByName": {
+              "table\\measure": 0,
+              "유효 행 추정": 1,
+              "Dead tuple 추정": 2,
+              "최근 자동 VACUUM": 3,
+              "최근 수동 VACUUM": 4
+            }
+          }
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "enablePagination": true
+        },
+        "sortBy": [
+          {
+            "displayName": "Dead tuple 추정",
+            "desc": true
+          }
+        ]
+      }
+    },
+    {
+      "id": 12,
+      "title": "WAL 생성량 / 초 · 인스턴스 전체",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 41,
+        "w": 12,
+        "h": 7
+      },
+      "description": "pg_stat_wal의 생성 바이트 증가량입니다. 디스크 쓰기 처리량·사용량이 아니며 선택 DB 외 쓰기도 포함합니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__METRICS_UID__"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__METRICS_UID__"
+          },
+          "expr": "max(rate(weasel_pg_wal_wal_bytes{service_name=\"${service_name}\"}[$__rate_interval]))",
+          "legendFormat": "WAL 생성",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "noValue": "데이터 없음",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 13,
+      "title": "WAL 버퍼 포화에 따른 쓰기 / 분 · 인스턴스 전체",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 41,
+        "w": 12,
+        "h": 7
+      },
+      "description": "WAL 버퍼가 가득 차서 디스크 쓰기가 발생한 횟수입니다. 지속적인 증가를 WAL 생성량과 함께 확인하세요.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__METRICS_UID__"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__METRICS_UID__"
+          },
+          "expr": "max(rate(weasel_pg_wal_wal_buffers_full{service_name=\"${service_name}\"}[$__rate_interval])) * 60",
+          "legendFormat": "버퍼 포화 쓰기",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 14,
+      "title": "체크포인트 발생 / 분 · 인스턴스 전체",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 48,
+        "w": 12,
+        "h": 7
+      },
+      "description": "PMM의 PostgreSQL 버전 대응 exporter가 제공하는 체크포인트 카운터입니다. WAL과 함께 인스턴스 전체를 측정합니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__METRICS_UID__"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__METRICS_UID__"
+          },
+          "expr": "max(rate(pg_stat_bgwriter_checkpoints_timed{service_name=\"${service_name}\"}[$__rate_interval])) * 60",
+          "legendFormat": "주기 실행",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__METRICS_UID__"
+          },
+          "expr": "max(rate(pg_stat_bgwriter_checkpoints_req{service_name=\"${service_name}\"}[$__rate_interval])) * 60",
+          "legendFormat": "요청 실행",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 15,
+      "title": "체크포인트 쓰기·동기화 소요 시간 / 초 · 인스턴스 전체",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 48,
+        "w": 12,
+        "h": 7
+      },
+      "description": "누적 밀리초의 증가율을 초로 환산한 값입니다. 요청 응답 시간이나 개별 I/O 지연이 아닙니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__METRICS_UID__"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__METRICS_UID__"
+          },
+          "expr": "max(rate(pg_stat_bgwriter_checkpoint_write_time{service_name=\"${service_name}\"}[$__rate_interval])) / 1000",
+          "legendFormat": "쓰기",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__METRICS_UID__"
+          },
+          "expr": "max(rate(pg_stat_bgwriter_checkpoint_sync_time{service_name=\"${service_name}\"}[$__rate_interval])) / 1000",
+          "legendFormat": "동기화",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "데이터 없음",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "service_name",
+        "label": "서비스",
+        "type": "constant",
+        "query": "__SERVICE_NAME__",
+        "current": {
+          "text": "__SERVICE_NAME__",
+          "value": "__SERVICE_NAME__"
+        },
+        "hide": 2
+      },
+      {
+        "name": "database",
+        "label": "DB",
+        "type": "constant",
+        "query": "__DATABASE__",
+        "current": {
+          "text": "__DATABASE__",
+          "value": "__DATABASE__"
+        },
+        "hide": 2
+      },
+      {
+        "name": "username",
+        "label": "SQL 계정",
+        "type": "constant",
+        "query": "__USERNAME__",
+        "current": {
+          "text": "__USERNAME__",
+          "value": "__USERNAME__"
+        },
+        "hide": 2
+      }
+    ]
+  },
+  "links": [
+    {
+      "title": "Query Analytics · 캐넥트 SQL",
+      "type": "link",
+      "url": "/d/pmm-qan/pmm-query-analytics?var-service_name=${service_name:percentencode}&var-database=${database:percentencode}&var-username=${username:percentencode}",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "슬로쿼리 로그 · 500ms 이상",
+      "type": "link",
+      "url": "__GRAFANA_URL__/d/__DASHBOARD_PREFIX__-logs?var-service=postgresql",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": true
+    },
+    {
+      "title": "캐넥트 현황",
+      "type": "link",
+      "url": "__GRAFANA_URL__/d/__DASHBOARD_PREFIX__",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": true
+    }
+  ]
+}

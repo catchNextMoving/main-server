@@ -12,6 +12,9 @@ Spring Batch metadata 테이블과 sequence는 Flyway가 관리한다. API 서�
 
 ## 공통 실행 API
 
+월별 누락분의 어드민 실행 요청은 `POST /historical-recovery/manual-requests`를 사용한다.
+요청/상태/프론트 연결은 [월별 복구 연동 계약](monthly-recovery-frontend-integration_ko.md)을 참고한다.
+
 - `GET /job-executions?executedOn=&jobName=&status=&page=1&size=20`
 - `GET /job-executions/current`
 - `GET /job-executions/{executionId}`
@@ -63,9 +66,12 @@ Job 이름·분류, 공개 parameter와 metric, 경고 metric은 `weasel-core`�
 `BinanceBatchObservationContract`를 batch 기록과 API 해석이 함께 사용한다. 새 Job이나 metric을 추가할 때
 양쪽 문자열 계약이 어긋나지 않도록 이 공통 계약을 먼저 갱신한다.
 
-Spring Batch metadata의 시각 컬럼은 timezone 없는 timestamp다. API와 batch JVM은 모두
-`-Duser.timezone=Asia/Seoul`로 실행해야 한다. systemd 예시는 이 옵션을 포함한다. 캔들 대상일과 캔들 시각은
-이 관측 시각 정책과 별개로 기존처럼 UTC를 사용한다.
+Spring Batch metadata의 시각 컬럼은 timezone 없는 timestamp이며 UTC로 기록하고 해석한다.
+배치 JVM은 UTC 기준으로 metadata를 기록해야 하며, API는 JVM 기본 시간대와 무관하게 UTC `Instant`로
+변환해 반환한다. 한국 시간 표시는 프론트에서 처리한다. 서버나 컨테이너 전체를 KST로 변경할 필요는 없다.
+`executedOn`의 한국 날짜 시작과 다음 날 시작을 UTC로 변환해 시작 이상·끝 미만으로 조회한다.
+예를 들어 `2026-09-05`는 `2026-09-04 15:00 UTC` 이상, `2026-09-05 15:00 UTC` 미만이다.
+캔들 대상일과 캔들 시각도 기존처럼 UTC를 사용한다.
 
 ## 도메인 상세 연결
 

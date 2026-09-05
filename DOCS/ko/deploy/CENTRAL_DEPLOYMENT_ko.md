@@ -88,3 +88,9 @@ proxy_set_header X-Forwarded-Host $host;
 
 특히 `X-Forwarded-Proto`가 누락되면 Google OAuth callback이 `http`로 생성될 수 있다. API 운영 설정의
 `server.forward-headers-strategy=framework`와 함께 적용한다.
+
+## 모니터링 연결
+
+애플리케이션 메트릭 인증·JSON 로그와 공용 대시보드/알림 원본의 환경 주입 계약은
+[운영 모니터링 연동 계약](PRODUCTION_MONITORING_ko.md)을 따른다. 중앙 배포는 원본의 서버 저장소 SHA를 고정해
+가져오며 운영 수집 대상·비밀 값·보관 정책·알림 전달과 블루/그린 대상 갱신을 담당한다.

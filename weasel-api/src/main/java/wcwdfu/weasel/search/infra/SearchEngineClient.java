@@ -4,6 +4,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.time.Duration;
+import io.micrometer.observation.ObservationRegistry;
 import java.util.function.Supplier;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpEntity;
@@ -29,9 +30,14 @@ public class SearchEngineClient {
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
 
-    public SearchEngineClient(SearchEngineProperties properties, ObjectMapper objectMapper) {
+    public SearchEngineClient(
+        SearchEngineProperties properties,
+        ObjectMapper objectMapper,
+        ObservationRegistry observationRegistry
+    ) {
         this.objectMapper = objectMapper;
         this.restClient = RestClient.builder()
+            .observationRegistry(observationRegistry)
             .baseUrl(properties.baseUrl())
             .requestFactory(requestFactory(properties))
             .build();

@@ -1,0 +1,61 @@
+logging {
+  level = "info"
+}
+
+local.file_match "spring" {
+  path_targets = [
+    {"__path__" = "/var/log/weasel/*/weasel-api.json", "service" = "weasel-api", "environment" = "local"},
+    {"__path__" = "/var/log/weasel/*/weasel-batch.json", "service" = "weasel-batch", "environment" = "local"},
+  ]
+  sync_period = "5s"
+}
+
+loki.source.file "spring" {
+  targets    = local.file_match.spring.targets
+  forward_to = [loki.process.spring.receiver]
+}
+
+loki.process "spring" {
+  stage.json {
+    expressions = {level = "level", timestamp = "\"@timestamp\""}
+  }
+  stage.labels {
+    values = {level = ""}
+  }
+  stage.timestamp {
+    source = "timestamp"
+    format = "RFC3339Nano"
+  }
+  forward_to = [loki.write.local.receiver]
+}
+
+local.file_match "postgres" {
+  path_targets = [{"__path__" = "/var/log/postgresql/*.json", "service" = "postgresql", "environment" = "local"}]
+  sync_period = "5s"
+}
+
+loki.source.file "postgres" {
+  targets    = local.file_match.postgres.targets
+  forward_to = [loki.process.postgres.receiver]
+}
+
+loki.process "postgres" {
+  stage.json {
+    expressions = {level = "error_severity", timestamp = "timestamp"}
+  }
+  stage.labels {
+    values = {level = ""}
+  }
+  stage.timestamp {
+    source = "timestamp"
+    format = "2006-01-02 15:04:05.000 MST"
+    location = __POSTGRES_LOG_TIMEZONE__
+  }
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

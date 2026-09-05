@@ -17,6 +17,11 @@ This document describes daily-only detail endpoints. Use `common-binance-batch-a
 top-level execution list and current executions across every Job. The daily endpoints and response fields remain
 available for backlog targets and symbol-level details.
 
+`POST /manual-requests` still creates daily requests. Monthly recovery uses
+`POST /historical-recovery/manual-requests`; shared `GET /manual-requests` endpoints return both period types.
+Daily responses include `targetMonth: null`; monthly responses have `targetDay: null` and `targetMonth: "yyyy-MM"`.
+See the [monthly frontend contract (Korean)](../../ko/batch/monthly-recovery-frontend-integration_ko.md).
+
 A manual request moves to `RUNNING` only after its audit execution has been created. Request outcomes include
 `COMPLETED_WITH_WARNINGS`: at least one symbol completed, but waiting, stale, failed, or retry-exhausted work remains.
 The linked daily run keeps its resumable current state. An execution with no completed symbol, or one that fails before

@@ -21,6 +21,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.core.instrument.observation.DefaultMeterObservationHandler;
+import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -49,6 +52,41 @@ import wcwdfu.weasel.search.domain.ChartSearchTimeframeMode;
 import wcwdfu.weasel.user.account.domain.UserAccount;
 
 class SearchEngineClientTest {
+
+    @ParameterizedTest
+    @CsvSource({"200", "400", "503"})
+    void recordsHttpAttemptsWithBoundedUriAndStatus(int status) throws IOException {
+        var meters = new SimpleMeterRegistry();
+        var observations = ObservationRegistry.create();
+        observations.observationConfig().observationHandler(
+            new DefaultMeterObservationHandler(meters));
+        try (TestSearchEngineServer server = TestSearchEngineServer.start(exchange ->
+            respond(exchange, status, "{\"status\":\"ok\"}"))) {
+            SearchEngineClient client = new SearchEngineClient(
+                new SearchEngineProperties(server.baseUrl(), 5, 5), JsonMapper.builder().build(), observations);
+            if (status == 200) client.search(request(), imageContent());
+            else assertThatThrownBy(() -> client.search(request(), imageContent())).isInstanceOf(RuntimeException.class);
+            var timer = meters.get("http.client.requests")
+                .tag("uri", "/api/v1/searches").tag("status", String.valueOf(status)).timer();
+            assertThat(timer.count()).isEqualTo(1);
+            assertThat(timer.getId().getTags()).noneSatisfy(tag ->
+                assertThat(tag.getKey()).isIn("requestId", "userId", "image"));
+        }
+    }
+
+    @Test
+    void recordsConnectionFailureWithoutAnHttpResponse() throws IOException {
+        var meters = new SimpleMeterRegistry();
+        var observations = ObservationRegistry.create();
+        observations.observationConfig().observationHandler(new DefaultMeterObservationHandler(meters));
+        SearchEngineClient client = new SearchEngineClient(
+            new SearchEngineProperties("http://127.0.0.1:" + unusedLoopbackPort(), 1, 1),
+            JsonMapper.builder().build(), observations);
+        assertThatThrownBy(() -> client.search(request(), imageContent())).isInstanceOf(RuntimeException.class);
+        var timer = meters.get("http.client.requests").tag("uri", "/api/v1/searches").timer();
+        assertThat(timer.count()).isEqualTo(1);
+        assertThat(timer.getId().getTag("status")).doesNotMatch("[23]..");
+    }
 
     @Test
     void searchShouldSendRequestAndImageMultipartParts() throws IOException {
@@ -387,7 +425,8 @@ class SearchEngineClientTest {
             new SearchEngineProperties(baseUrl, connectTimeoutSeconds, readTimeoutSeconds),
             JsonMapper.builder()
                 .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
-                .build()
+                .build(),
+            ObservationRegistry.NOOP
         );
     }
 

@@ -6,6 +6,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayOutputStream;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +34,46 @@ class AdminCommonBatchExecutionQueryServiceTest {
             historicalRecoveryQueryService,
             new BatchExecutionContextMetricReader()
         );
+
+    @Test
+    void executionsConvertKoreanDateToUtcRangeAndPreserveUtcTimestamps() {
+        LocalDateTime startedAt = LocalDateTime.of(2026, 9, 5, 11, 0);
+        ExecutionRow execution = new ExecutionRow(
+            58L, "runDailyMarketDataPipelineJob", "COMPLETED",
+            startedAt.minusSeconds(1), startedAt, startedAt.plusSeconds(97), startedAt.plusSeconds(98),
+            "COMPLETED", ""
+        );
+        when(repository.findExecutions(
+            LocalDateTime.of(2026, 9, 4, 15, 0), LocalDateTime.of(2026, 9, 5, 15, 0),
+            null, null, 0, 20
+        )).thenReturn(new ExecutionSlice(List.of(execution), 1));
+
+        JobExecutionPage result = service.executions(LocalDate.of(2026, 9, 5), null, null, 1, 20);
+
+        assertThat(result.items()).singleElement().satisfies(item -> {
+            assertThat(item.createdAt()).isEqualTo(Instant.parse("2026-09-05T10:59:59Z"));
+            assertThat(item.startedAt()).isEqualTo(Instant.parse("2026-09-05T11:00:00Z"));
+            assertThat(item.completedAt()).isEqualTo(Instant.parse("2026-09-05T11:01:37Z"));
+            assertThat(item.lastUpdatedAt()).isEqualTo(Instant.parse("2026-09-05T11:01:38Z"));
+            assertThat(item.durationMs()).isEqualTo(97_000L);
+        });
+    }
+
+    @Test
+    void currentExecutionsPreserveUtcStartAndMissingCompletion() {
+        LocalDateTime startedAt = LocalDateTime.of(2026, 9, 4, 15, 0);
+        when(repository.findActiveExecutions()).thenReturn(List.of(new ExecutionRow(
+            53L, "runDailyMarketDataPipelineJob", "STARTED",
+            startedAt, startedAt, null, null, "UNKNOWN", ""
+        )));
+
+        assertThat(service.currentExecutions().items()).singleElement().satisfies(item -> {
+            assertThat(item.startedAt()).isEqualTo(Instant.parse("2026-09-04T15:00:00Z"));
+            assertThat(item.completedAt()).isNull();
+            assertThat(item.lastUpdatedAt()).isNull();
+            assertThat(item.durationMs()).isNull();
+        });
+    }
 
     @Test
     void executionsExposeEveryJobWithSafeParametersAndWarningStatus() throws Exception {
@@ -92,9 +134,14 @@ class AdminCommonBatchExecutionQueryServiceTest {
 
         JobExecutionDetail result = service.execution(8L);
 
-        assertThat(result.steps()).singleElement().satisfies(item ->
-            assertThat(item.metrics()).containsEntry("completedTaskCount", 12)
-        );
+        assertThat(result.execution().startedAt()).isEqualTo(Instant.parse("2026-08-20T01:00:00Z"));
+        assertThat(result.steps()).singleElement().satisfies(item -> {
+            assertThat(item.metrics()).containsEntry("completedTaskCount", 12);
+            assertThat(item.startedAt()).isEqualTo(Instant.parse("2026-08-20T01:00:00Z"));
+            assertThat(item.completedAt()).isEqualTo(Instant.parse("2026-08-20T01:10:00Z"));
+            assertThat(item.lastUpdatedAt()).isEqualTo(Instant.parse("2026-08-20T01:10:00Z"));
+            assertThat(item.durationMs()).isEqualTo(600_000L);
+        });
         assertThat(result.historicalRecovery().scope()).isEqualTo("CURRENT_TARGET_MONTH_STATE");
         assertThat(result.historicalRecovery().statusCounts()).containsEntry("COMPLETED", 12L);
         assertThat(result.historicalRecovery().sourceCandleRowCount()).isEqualTo(1000);

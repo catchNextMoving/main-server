@@ -1,0 +1,25 @@
+rule_files:
+  - ../local/runtime/production-rendered/prometheus/alerts.yml
+evaluation_interval: 1m
+tests:
+  - name: A failing green instance is not hidden by blue or another environment
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{environment="prod",job="weasel-api",service="weasel-api",instance="green",deployment_slot="green",uri="/api/v1/public/ping",status="500"}'
+        values: '0+60x15'
+      - series: 'http_server_requests_seconds_count{environment="prod",job="weasel-api",service="weasel-api",instance="blue",deployment_slot="blue",uri="/api/v1/public/ping",status="200"}'
+        values: '0+6000x15'
+      - series: 'http_server_requests_seconds_count{environment="local",job="weasel-api",service="weasel-api",instance="green",deployment_slot="green",uri="/api/v1/public/ping",status="500"}'
+        values: '0+6000x15'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ProductionApiHighErrorRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              environment: prod
+              service: weasel-api
+              instance: green
+              deployment_slot: green
+            exp_annotations:
+              summary: API 5xx error ratio exceeds 5 percent

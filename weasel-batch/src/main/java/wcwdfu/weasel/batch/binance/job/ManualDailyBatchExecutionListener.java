@@ -2,7 +2,6 @@ package wcwdfu.weasel.batch.binance.job;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.batch.core.job.JobExecution;
 import org.springframework.batch.core.listener.JobExecutionListener;
@@ -38,10 +37,7 @@ public class ManualDailyBatchExecutionListener implements JobExecutionListener {
     @Override
     public void afterJob(JobExecution jobExecution) {
         if (!supports(jobExecution)) return;
-        String errorMessage = jobExecution.getFailureExceptions().stream()
-            .map(Throwable::getMessage)
-            .filter(message -> message != null && !message.isBlank())
-            .collect(Collectors.joining(" | "));
+        String errorMessage = ManualBatchExecutionOutcome.errorMessage(jobExecution);
         Long requestId = requestId(jobExecution);
         try {
             auditService.complete(
@@ -53,23 +49,10 @@ public class ManualDailyBatchExecutionListener implements JobExecutionListener {
             requestService.complete(
                 requestId,
                 jobExecution.getStatus(),
-                completedWithWarnings(jobExecution),
+                ManualBatchExecutionOutcome.completedWithWarnings(jobExecution),
                 errorMessage
             );
         }
-    }
-
-    private boolean completedWithWarnings(JobExecution jobExecution) {
-        if (jobExecution.getStatus() != org.springframework.batch.core.BatchStatus.COMPLETED) return false;
-        return jobExecution.getStepExecutions().stream()
-            .map(step -> step.getExecutionContext())
-            .anyMatch(context -> BinanceBatchObservationContract.warningMetrics().stream()
-                .map(context::get)
-                .anyMatch(this::positive));
-    }
-
-    private boolean positive(Object value) {
-        return value instanceof Number number && number.longValue() > 0;
     }
 
     private Long requestId(JobExecution jobExecution) {

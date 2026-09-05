@@ -3,7 +3,11 @@ package wcwdfu.weasel.admin.batch.api;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -12,6 +16,14 @@ import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import wcwdfu.weasel.admin.batch.api.request.AdminManualMonthlyRecoveryRequest;
+import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.ManualBatchRequestSummary;
+import wcwdfu.weasel.admin.batch.service.AdminBatchApiException;
+import wcwdfu.weasel.user.account.domain.UserAccount;
 import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -73,6 +85,64 @@ class AdminBatchControllerContractTest {
         mockMvc.perform(get("/api/v1/admin/batch/binance/executions/current"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.execution").isEmpty());
+    }
+
+    @Test
+    void monthlyRecoveryEndpointReturnsAcceptedRequestAndSharedReadEndpointsExposeMonth() throws Exception {
+        var actor = mock(UserAccount.class);
+        when(actorResolver.requireAdmin(null)).thenReturn(actor);
+        var response = new ManualBatchRequestSummary(
+            41L, "MONTHLY", null, "2023-07", List.of("SPOT"), "ALL", List.of(),
+            List.of("5m", "1h", "1d"), List.of("5m", "15m", "30m"), List.of("USDT"),
+            "LAUNCH_REQUESTED", "admin@example.com", "repair", null, "SYSTEMD_SOCKET", "START_REQUESTED",
+            Instant.parse("2026-08-20T00:00:00Z"), Instant.parse("2026-08-20T00:00:00Z"), null, null
+        );
+        when(manualBatchService.createMonthly(any(), eq(actor))).thenReturn(response);
+        when(manualBatchService.get(41L)).thenReturn(response);
+
+        mockMvc.perform(post("/api/v1/admin/batch/binance/historical-recovery/manual-requests")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"targetMonth":"2023-07","marketTypes":["SPOT"],"symbolSelectionMode":"ALL","reason":"repair"}
+                    """))
+            .andExpect(status().isAccepted())
+            .andExpect(jsonPath("$.requestId").value(41))
+            .andExpect(jsonPath("$.periodType").value("MONTHLY"))
+            .andExpect(jsonPath("$.targetMonth").value("2023-07"))
+            .andExpect(jsonPath("$.targetDay").isEmpty())
+            .andExpect(jsonPath("$.status").value("LAUNCH_REQUESTED"));
+        verify(manualBatchService).createMonthly(new AdminManualMonthlyRecoveryRequest(
+            "2023-07", List.of(wcwdfu.weasel.market.symbol.domain.MarketType.SPOT),
+            wcwdfu.weasel.market.collection.domain.DailyMarketDataManualSymbolSelectionMode.ALL, null, "repair"
+        ), actor);
+
+        mockMvc.perform(get("/api/v1/admin/batch/binance/manual-requests/41"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.targetMonth").value("2023-07"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {401, 403})
+    void monthlyRecoveryRequiresAdministratorBeforeCreatingRequest(int statusCode) throws Exception {
+        when(actorResolver.requireAdmin(null)).thenThrow(new AdminBatchApiException(
+            HttpStatus.valueOf(statusCode), "ADMIN_PERMISSION_REQUIRED", "admin required"
+        ));
+
+        mockMvc.perform(post("/api/v1/admin/batch/binance/historical-recovery/manual-requests")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"targetMonth\":\"2023-07\",\"symbolSelectionMode\":\"ALL\"}"))
+            .andExpect(status().is(statusCode));
+
+        verifyNoInteractions(manualBatchService);
+    }
+
+    @Test
+    void monthlyRecoveryRejectsUnknownMarketJson() throws Exception {
+        mockMvc.perform(post("/api/v1/admin/batch/binance/historical-recovery/manual-requests")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"targetMonth\":\"2023-07\",\"marketTypes\":[\"OTHER\"]}"))
+            .andExpect(status().isBadRequest());
+        verifyNoInteractions(manualBatchService);
     }
 
     @Test

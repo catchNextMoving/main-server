@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import wcwdfu.weasel.batch.binance.dto.DailyMarketDataCoordinatorRequest;
 import wcwdfu.weasel.batch.binance.dto.DailyMarketDataPipelineRequest;
+import wcwdfu.weasel.batch.binance.recovery.HistoricalMonthRecoveryRequest;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataManualRequest;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataManualRequestPeriodType;
 import wcwdfu.weasel.market.collection.infra.DailyMarketDataManualRequestRepository;
@@ -25,19 +26,25 @@ public class ManualDailyBatchRequestService {
     @Transactional(readOnly = true)
     public DailyMarketDataManualRequest require(Long requestId) {
         DailyMarketDataManualRequest request = requestRepository.findById(requestId)
-            .orElseThrow(() -> new IllegalArgumentException("Manual daily batch request not found: " + requestId));
-        if (request.getPeriodType() != DailyMarketDataManualRequestPeriodType.DAILY) {
-            throw new IllegalArgumentException("Only DAILY manual batch requests are supported.");
-        }
+            .orElseThrow(() -> new IllegalArgumentException("Manual batch request not found: " + requestId));
         return request;
     }
 
     @Transactional(readOnly = true)
     public DailyMarketDataCoordinatorRequest coordinatorRequest(Long requestId) {
+        DailyMarketDataManualRequest request = require(requestId);
+        if (request.getPeriodType() != DailyMarketDataManualRequestPeriodType.DAILY) {
+            throw new IllegalArgumentException("Only DAILY requests can run the daily pipeline.");
+        }
         return new DailyMarketDataCoordinatorRequest(
-            DailyMarketDataPipelineRequest.manual(require(requestId), environment, clock),
+            DailyMarketDataPipelineRequest.manual(request, environment, clock),
             1
         );
+    }
+
+    @Transactional(readOnly = true)
+    public HistoricalMonthRecoveryRequest monthlyRequest(Long requestId) {
+        return HistoricalMonthRecoveryRequest.manual(require(requestId), environment, clock);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)

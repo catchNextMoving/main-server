@@ -5,6 +5,9 @@
 
 ## 과거 누락분 복구와 일반 월 적재 구분
 
+어드민 백오피스에서는 `POST /api/v1/admin/batch/binance/historical-recovery/manual-requests`로 같은 복구
+Job을 실행할 수 있다. [프론트 연동 계약](monthly-recovery-frontend-integration_ko.md)에 요청과 상태 조회를 정리한다.
+
 이 문서 아래의 6단계 명령은 신규 월을 단계별로 적재하거나 개별 단계를 운영자가 직접 제어할 때 사용한다.
 과거 월의 누락 심볼을 Data Vision 원장과 비교해 원본 적재부터 파생봉·Feature까지 한 번에 복구할 때는
 다음 one-shot Job을 우선 사용한다.

@@ -1,0 +1,163 @@
+name: weasel-monitoring
+
+# Local development only. Run monitoring/local/Start-Monitoring.ps1 first.
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  prometheus:
+    <<: *service
+    image: prom/prometheus:v3.14.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=3d
+      - --storage.tsdb.retention.size=2GB
+    ports: ["127.0.0.1:9090:9090"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - ./monitoring/local/runtime/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/local/runtime/rendered/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ./monitoring/local/runtime/search-engine-password:/etc/prometheus/secrets/search-engine-password:ro
+      - prometheus-data:/prometheus
+    mem_limit: 1g
+
+  grafana:
+    <<: *service
+    image: grafana/grafana:13.2.1
+    ports: ["127.0.0.1:3001:3000"]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Run Start-Monitoring.ps1}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/overview.json
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./monitoring/local/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/local/runtime/rendered/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    mem_limit: 512m
+
+  loki:
+    <<: *service
+    image: grafana/loki:3.7.7
+    command: ["-config.file=/etc/loki/config.yml"]
+    ports: ["127.0.0.1:3100:3100"]
+    volumes:
+      - ./monitoring/local/loki/config.yml:/etc/loki/config.yml:ro
+      - loki-data:/loki
+    mem_limit: 768m
+
+  alloy:
+    <<: *service
+    image: grafana/alloy:v1.19.2
+    command: ["run", "--server.http.listen-addr=0.0.0.0:12345", "--storage.path=/var/lib/alloy", "/etc/alloy/config.alloy"]
+    ports: ["127.0.0.1:12345:12345"]
+    volumes:
+      - ./monitoring/local/runtime/config.alloy:/etc/alloy/config.alloy:ro
+      - ./logs:/var/log/weasel/root:ro
+      - ./weasel-api/logs:/var/log/weasel/api:ro
+      - ./weasel-batch/logs:/var/log/weasel/batch:ro
+      - type: bind
+        source: ${SEARCH_LOG_DIR:?Run Initialize-Monitoring.ps1}
+        target: /var/log/search-engine
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${POSTGRES_LOG_DIR:?Run Start-Monitoring.ps1}
+        target: /var/log/postgresql
+        read_only: true
+        bind:
+          create_host_path: false
+      - alloy-data:/var/lib/alloy
+    depends_on: [loki]
+    mem_limit: 384m
+
+  postgres-exporter:
+    <<: *service
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.20.1
+    # Cache DB size for 12 hours; other PostgreSQL metrics retain their normal cadence.
+    command: ["--no-collector.database", "--extend.query-path=/etc/postgres-exporter/queries.yml"]
+    volumes:
+      - ./monitoring/local/postgres/queries.yml:/etc/postgres-exporter/queries.yml:ro
+    environment:
+      DATA_SOURCE_URI: ${MONITORING_DB_HOST:-host.docker.internal}:${MONITORING_DB_PORT:-5432}/postgres?sslmode=disable
+      DATA_SOURCE_USER: weasel_monitor
+      DATA_SOURCE_PASS: ${POSTGRES_MONITOR_PASSWORD:?Run Start-Monitoring.ps1}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    mem_limit: 192m
+
+  pmm-server:
+    <<: *service
+    image: percona/pmm-server:3.7.1
+    # PMM supervises several databases and gives them up to 300s to stop.
+    stop_grace_period: 5m
+    # HTTP is available only on loopback for local browser access.
+    # Agents continue using the internal HTTPS port.
+    ports: ["127.0.0.1:8081:8080", "127.0.0.1:8443:8443"]
+    environment:
+      PMM_ENABLE_TELEMETRY: "0"
+      PMM_ENABLE_UPDATES: "0"
+      PMM_DATA_RETENTION: 72h
+      GF_SECURITY_ADMIN_PASSWORD: ${PMM_PASSWORD:?Run Start-Monitoring.ps1}
+      GF_SERVER_ROOT_URL: http://localhost:8081/graph/
+    volumes: ["pmm-server-data:/srv"]
+    mem_limit: 4g
+
+  redis-session-exporter:
+    <<: *service
+    image: oliver006/redis_exporter:v1.89.0
+    environment:
+      REDIS_ADDR: redis://host.docker.internal:${MONITORING_REDIS_PORT:-6379}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    mem_limit: 128m
+
+  redis-search-exporter:
+    <<: *service
+    image: oliver006/redis_exporter:v1.89.0
+    environment:
+      REDIS_ADDR: redis://host.docker.internal:${MONITORING_SEARCH_REDIS_PORT:-6380}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    mem_limit: 128m
+
+  pmm-client:
+    <<: *service
+    image: percona/pmm-client:3.7.1
+    entrypoint: ["/bin/sh", "/opt/pmm/start-agent.sh"]
+    environment:
+      PMM_AGENT_SERVER_ADDRESS: pmm-server:8443
+      PMM_AGENT_SERVER_USERNAME: service_token
+      PMM_AGENT_SERVER_PASSWORD: ${PMM_SERVICE_TOKEN:-}
+      PMM_AGENT_SERVER_INSECURE_TLS: "1"
+      PMM_AGENT_SETUP_NODE_NAME: weasel-local-postgres
+      PMM_AGENT_SETUP_NODE_TYPE: container
+      PMM_AGENT_CONFIG_FILE: /usr/local/percona/pmm/config/pmm-agent.yaml
+      PMM_AGENT_PRERUN_SCRIPT: sh /opt/pmm/register-postgres.sh
+      MONITORING_DB_HOST: ${MONITORING_DB_HOST:-host.docker.internal}
+      MONITORING_DB_PORT: ${MONITORING_DB_PORT:-5432}
+      POSTGRES_MONITOR_PASSWORD: ${POSTGRES_MONITOR_PASSWORD:?Run Start-Monitoring.ps1}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - pmm-client-data:/usr/local/percona/pmm/config
+      - ./monitoring/local/pmm/start-agent.sh:/opt/pmm/start-agent.sh:ro
+      - ./monitoring/local/pmm/register-postgres.sh:/opt/pmm/register-postgres.sh:ro
+      - ./monitoring/local/pmm/queries-wal.yml:/usr/local/percona/pmm/collectors/custom-queries/postgresql/medium-resolution/weasel-wal.yml:ro
+      - ./monitoring/local/pmm/queries-medium.yml:/usr/local/percona/pmm/collectors/custom-queries/postgresql/medium-resolution/queries-mr.yaml:ro
+      - ./monitoring/local/pmm/queries-low.yml:/usr/local/percona/pmm/collectors/custom-queries/postgresql/low-resolution/queries-lr.yaml:ro
+    depends_on: [pmm-server]
+    mem_limit: 512m
+
+volumes:
+  prometheus-data:
+  grafana-data:
+  loki-data:
+  alloy-data:
+  pmm-server-data:
+  pmm-client-data:

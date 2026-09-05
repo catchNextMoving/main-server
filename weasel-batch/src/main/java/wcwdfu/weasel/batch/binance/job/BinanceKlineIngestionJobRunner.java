@@ -4,6 +4,7 @@ import org.springframework.batch.core.BatchStatus;
 import org.springframework.batch.core.job.Job;
 import org.springframework.batch.core.job.JobExecution;
 import org.springframework.batch.core.job.parameters.JobParameters;
+import org.springframework.batch.core.job.parameters.JobParametersBuilder;
 import org.springframework.batch.core.launch.JobOperator;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.ApplicationArguments;
@@ -16,6 +17,8 @@ import org.slf4j.LoggerFactory;
 import wcwdfu.weasel.batch.binance.pipeline.BinanceBatchAdvisoryLocks;
 import wcwdfu.weasel.batch.binance.pipeline.PostgresSessionAdvisoryLockManager;
 import wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract;
+import wcwdfu.weasel.market.collection.observability.BinanceBatchOption;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataManualRequestPeriodType;
 
 @Component
 public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCodeGenerator {
@@ -84,7 +87,28 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
         }
 
         String requestedJob = requestedJob();
+        // Existing host launchers pass only an ID using the original daily command.
+        if (isManualDailyPipelineJob(requestedJob)
+            && manualRequestService.require(manualRequestId()).getPeriodType()
+                == DailyMarketDataManualRequestPeriodType.MONTHLY) {
+            requestedJob = "run-historical-month-recovery";
+        }
         JobParameters parameters = parameterFactory.build(requestedJob);
+        if (isHistoricalMonthRecoveryJob(requestedJob)
+            && BinanceJobProperties.get(environment, "manual-request-id") != null) {
+            var request = manualRequestService.monthlyRequest(manualRequestId());
+            parameters = new JobParametersBuilder(parameters)
+                .addString(BinanceBatchObservationContract.MANUAL_REQUEST_ID, manualRequestId().toString())
+                .addString(BinanceBatchObservationContract.TRIGGER_TYPE_PARAMETER,
+                    BinanceBatchObservationContract.MANUAL_TRIGGER_TYPE)
+                .addString(BinanceBatchObservationContract.TARGET_MONTH_PARAMETER, request.targetMonth().toString())
+                .addString(BinanceBatchOption.MARKET_TYPES.parameterName(),
+                    String.join(",", request.marketTypes().stream().map(Enum::name).toList()))
+                .addString(BinanceBatchOption.SYMBOLS.parameterName(),
+                    request.symbols().isEmpty() ? "ALL" : String.join(",", request.symbols()))
+                .addString(BinanceBatchOption.QUOTE_ASSETS.parameterName(), String.join(",", request.quoteAssets()))
+                .toJobParameters();
+        }
         if (isHistoricalMonthRecoveryJob(requestedJob)) {
             runHistoricalMonthRecoveryWithLock(requestedJob, parameters);
             return;
@@ -133,6 +157,9 @@ public class BinanceKlineIngestionJobRunner implements ApplicationRunner, ExitCo
         var lockHandle = advisoryLockManager.tryAcquire(BinanceBatchAdvisoryLocks.HISTORICAL_MONTH_RECOVERY);
         if (lockHandle.isEmpty()) {
             log.warn("Historical Binance month recovery skipped: ALREADY_RUNNING");
+            if (BinanceJobProperties.get(environment, "manual-request-id") != null) {
+                manualRequestService.markWaitingForLock(manualRequestId());
+            }
             exitCode = TEMPORARY_LOCK_CONTENTION_EXIT_CODE;
             return;
         }

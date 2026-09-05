@@ -1,0 +1,12 @@
+apiVersion: 1
+providers:
+  - name: Weasel local
+    orgId: 1
+    folder: Weasel Local
+    type: file
+    # Poll: Docker Desktop bind mounts do not reliably forward filesystem events.
+    updateIntervalSeconds: 30
+    disableDeletion: false
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards
