@@ -12,7 +12,7 @@ class RenderTest(unittest.TestCase):
     def test_production_has_no_local_targets_and_preserves_grafana_variables(self):
         config = json.loads((ROOT / "production.example.json").read_text())
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(render(config, tmp, ["grafana", "alerts", "pmm"]), 9)
+            self.assertEqual(render(config, tmp, ["grafana", "alerts", "pmm"]), 10)
             for path in Path(tmp).rglob("*.json"):
                 data = path.read_text(encoding="utf-8")
                 json.loads(data)

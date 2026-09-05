@@ -35,7 +35,7 @@ foreach ($uid in 'prometheus', 'loki') {
     $health = Invoke-RestMethod "http://127.0.0.1:3001/api/datasources/uid/$uid/health" -Headers $grafanaHeaders -TimeoutSec 15
     if ($health.status -ne 'OK') { throw "Grafana datasource $uid is unhealthy." }
 }
-foreach ($uid in 'weasel-local', 'weasel-local-api', 'weasel-local-jvm', 'weasel-local-postgres', 'weasel-local-redis', 'weasel-local-logs', 'weasel-local-alerts') {
+foreach ($uid in 'weasel-local', 'weasel-local-api', 'weasel-local-jvm', 'weasel-local-postgres', 'weasel-local-redis', 'weasel-local-logs', 'weasel-local-alerts', 'weasel-local-search-engine') {
     $dashboard = Invoke-RestMethod "http://127.0.0.1:3001/api/dashboards/uid/$uid" -Headers $grafanaHeaders -TimeoutSec 10
     if ($dashboard.dashboard.panels.Count -eq 0) { throw "Dashboard $uid has no panels." }
 }
@@ -43,7 +43,7 @@ $preferences = Invoke-RestMethod 'http://127.0.0.1:3001/api/user/preferences' -H
 if ($preferences.homeDashboardUID -ne 'weasel-local') { throw 'Run Initialize-Grafana.ps1 to configure the home dashboard.' }
 $starred = Invoke-RestMethod 'http://127.0.0.1:3001/api/search?type=dash-db&starred=true' -Headers $grafanaHeaders -TimeoutSec 10
 $starredUids = @($starred | ForEach-Object { $_.uid })
-foreach ($uid in 'weasel-local', 'weasel-local-api', 'weasel-local-jvm', 'weasel-local-postgres', 'weasel-local-redis', 'weasel-local-logs', 'weasel-local-alerts') {
+foreach ($uid in 'weasel-local', 'weasel-local-api', 'weasel-local-jvm', 'weasel-local-postgres', 'weasel-local-redis', 'weasel-local-logs', 'weasel-local-alerts', 'weasel-local-search-engine') {
     if ($uid -notin $starredUids) { throw "Dashboard $uid is missing from admin favorites. Run Initialize-Grafana.ps1." }
 }
 Write-Host 'PASS: provisioned dashboards and Grafana datasource connections.'
@@ -70,7 +70,9 @@ do {
     $targets = (Invoke-RestMethod 'http://127.0.0.1:9090/api/v1/targets' -TimeoutSec 10).data.activeTargets
     $unhealthy = @($targets | Where-Object health -ne 'up')
     $jobs = @($targets | ForEach-Object { $_.labels.job })
-    $missing = @('weasel-api','postgres','prometheus','loki','alloy','redis' | Where-Object { $_ -notin $jobs })
+    $expectedJobs = @('weasel-api','postgres','prometheus','loki','alloy','redis')
+    if ($values.SEARCH_MONITORING_ENABLED -eq 'true') { $expectedJobs += 'search-engine' }
+    $missing = @($expectedJobs | Where-Object { $_ -notin $jobs })
     if ($unhealthy.Count -eq 0 -and $missing.Count -eq 0) { break }
     Start-Sleep -Seconds 3
 } while ([DateTime]::UtcNow -lt $deadline)

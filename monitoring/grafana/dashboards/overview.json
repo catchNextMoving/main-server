@@ -38,7 +38,7 @@
       "targets": [],
       "options": {
         "mode": "markdown",
-        "content": "**상단 메뉴**에서 Spring Boot · API / JVM / PostgreSQL / Redis / 로그 / 알림으로 이동하세요. SQL별 실행 횟수와 비용은 **PMM DB · 쿼리 분석**에서 볼 수 있습니다.\n\n15초마다 갱신합니다. API 화면에는 검색 대기열·SSE·검색 종료 시간과 Python 호출 지표가 있습니다. Python 내부 계측과 배치 완료 지표는 후속 대상입니다."
+        "content": "**상단 메뉴**에서 Spring Boot / JVM / Python 검색엔진 / PostgreSQL / Redis / 로그 / 알림으로 이동하세요. SQL별 실행 횟수와 비용은 **PMM DB · 쿼리 분석**에서 볼 수 있습니다.\n\n15초마다 갱신합니다. API 화면에는 검색 대기열·SSE·검색 종료 시간과 Python 호출 지표가 있습니다. Python 내부 실행·단계·워커·로그는 Python 검색엔진 화면에서 확인합니다. 배치 완료 지표는 후속 대상입니다."
       }
     },
     {
@@ -52,7 +52,7 @@
       "gridPos": {
         "x": 0,
         "y": 4,
-        "w": 6,
+        "w": 5,
         "h": 4
       },
       "description": "",
@@ -119,6 +119,89 @@
       }
     },
     {
+      "id": 16,
+      "title": "Python 검색서버 수집",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 5,
+        "y": 4,
+        "w": 5,
+        "h": 4
+      },
+      "description": "메트릭 수집 성공 여부입니다. DB·Redis 준비 상태를 보장하지 않습니다.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "연결 끊김",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "정상",
+                  "color": "green"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "displayName": "${__field.labels.instance}",
+          "links": [
+            {
+              "title": "Python 검색엔진 상세",
+              "url": "/d/__DASHBOARD_PREFIX__-search-engine"
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up{job=\"search-engine\",service=\"search-engine\",environment=\"__ENVIRONMENT__\"}",
+          "legendFormat": "{{instance}}",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
       "id": 3,
       "title": "PostgreSQL",
       "type": "stat",
@@ -127,7 +210,7 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 6,
+        "x": 10,
         "y": 4,
         "w": 6,
         "h": 4
@@ -204,9 +287,9 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 12,
+        "x": 16,
         "y": 4,
-        "w": 6,
+        "w": 4,
         "h": 4
       },
       "description": "",
@@ -281,9 +364,9 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 18,
+        "x": 20,
         "y": 4,
-        "w": 6,
+        "w": 4,
         "h": 4
       },
       "description": "",
@@ -909,7 +992,7 @@
       "targetBlank": false
     },
     {
-      "title": "Spring Boot · API",
+      "title": "Spring Boot",
       "url": "/d/__DASHBOARD_PREFIX__-api",
       "type": "link",
       "includeVars": false,
@@ -923,6 +1006,14 @@
       "includeVars": false,
       "keepTime": true,
       "targetBlank": false
+    },
+    {
+      "title": "Python 검색엔진",
+      "type": "link",
+      "url": "/d/__DASHBOARD_PREFIX__-search-engine",
+      "targetBlank": false,
+      "includeVars": false,
+      "keepTime": true
     },
     {
       "title": "PostgreSQL",

@@ -229,7 +229,7 @@
         "name": "service",
         "label": "서비스",
         "type": "custom",
-        "query": "weasel-api,weasel-batch,postgresql",
+        "query": "weasel-api,weasel-batch,postgresql,search-engine",
         "includeAll": true,
         "allValue": ".*",
         "multi": true,
@@ -251,6 +251,11 @@
           {
             "text": "postgresql",
             "value": "postgresql",
+            "selected": false
+          },
+          {
+            "text": "search-engine",
+            "value": "search-engine",
             "selected": false
           }
         ]
@@ -333,7 +338,7 @@
       "targetBlank": false
     },
     {
-      "title": "Spring Boot · API",
+      "title": "Spring Boot",
       "url": "/d/__DASHBOARD_PREFIX__-api",
       "type": "link",
       "includeVars": false,
@@ -347,6 +352,14 @@
       "includeVars": false,
       "keepTime": true,
       "targetBlank": false
+    },
+    {
+      "title": "Python 검색엔진",
+      "type": "link",
+      "url": "/d/__DASHBOARD_PREFIX__-search-engine",
+      "targetBlank": false,
+      "includeVars": false,
+      "keepTime": true
     },
     {
       "title": "PostgreSQL",

@@ -1555,7 +1555,7 @@
       "targetBlank": false
     },
     {
-      "title": "Spring Boot · API",
+      "title": "Spring Boot",
       "url": "/d/__DASHBOARD_PREFIX__-api",
       "type": "link",
       "includeVars": false,
@@ -1569,6 +1569,14 @@
       "includeVars": false,
       "keepTime": true,
       "targetBlank": false
+    },
+    {
+      "title": "Python 검색엔진",
+      "type": "link",
+      "url": "/d/__DASHBOARD_PREFIX__-search-engine",
+      "targetBlank": false,
+      "includeVars": false,
+      "keepTime": true
     },
     {
       "title": "PostgreSQL",

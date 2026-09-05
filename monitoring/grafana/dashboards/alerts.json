@@ -38,7 +38,7 @@
       "targets": [],
       "options": {
         "mode": "markdown",
-        "content": "현재 규칙은 **Prometheus에서 평가**합니다. 외부 알림 전달 여부는 환경별 알림 설정을 따릅니다. Grafana 기본 Alerting 홈의 “알림 없음”과는 별개입니다.\n\nAPI·PostgreSQL·Redis 수집 불가 / API 5xx 5% 초과 / Redis 메모리 85% 초과 / DB 커넥션 대기를 감시합니다. 수집 대상으로 등록된 서비스를 끄면 연결 알림이 발생합니다."
+        "content": "현재 규칙은 **Prometheus에서 평가**합니다. 외부 알림 전달 여부는 환경별 알림 설정을 따릅니다. Grafana 기본 Alerting 홈의 “알림 없음”과는 별개입니다.\n\nAPI·PostgreSQL·Redis 수집 불가 / API 5xx 5% 초과 / Redis 메모리 85% 초과 / DB 커넥션 대기를 감시합니다. 수집 대상으로 등록된 서비스를 끄면 연결 알림이 발생합니다.\n\nPython 검색서버 수집 실패와 HTTP·실제 검색 실패율도 감시합니다. 실패율은 5분 동안 최소 20건·5% 초과 조건을 사용합니다."
       }
     },
     {
@@ -412,7 +412,7 @@
       "targetBlank": false
     },
     {
-      "title": "Spring Boot · API",
+      "title": "Spring Boot",
       "url": "/d/__DASHBOARD_PREFIX__-api",
       "type": "link",
       "includeVars": false,
@@ -426,6 +426,14 @@
       "includeVars": false,
       "keepTime": true,
       "targetBlank": false
+    },
+    {
+      "title": "Python 검색엔진",
+      "type": "link",
+      "url": "/d/__DASHBOARD_PREFIX__-search-engine",
+      "targetBlank": false,
+      "includeVars": false,
+      "keepTime": true
     },
     {
       "title": "PostgreSQL",

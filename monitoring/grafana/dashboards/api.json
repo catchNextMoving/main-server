@@ -1,6 +1,6 @@
 {
   "uid": "__DASHBOARD_PREFIX__-api",
-  "title": "02 · Spring Boot · API",
+  "title": "02 · Spring Boot",
   "description": "HTTP 처리, 검색 대기열·SSE·완료 시간, 검색엔진 호출, Tomcat과 DB 연결 풀",
   "schemaVersion": 39,
   "version": 7,
@@ -2198,7 +2198,7 @@
       "targetBlank": false
     },
     {
-      "title": "Spring Boot · API",
+      "title": "Spring Boot",
       "url": "/d/__DASHBOARD_PREFIX__-api",
       "type": "link",
       "includeVars": false,
@@ -2212,6 +2212,14 @@
       "includeVars": false,
       "keepTime": true,
       "targetBlank": false
+    },
+    {
+      "title": "Python 검색엔진",
+      "type": "link",
+      "url": "/d/__DASHBOARD_PREFIX__-search-engine",
+      "targetBlank": false,
+      "includeVars": false,
+      "keepTime": true
     },
     {
       "title": "PostgreSQL",

@@ -8,7 +8,7 @@ foreach ($file in Get-ChildItem (Join-Path $RuntimeRoot 'rendered/grafana/dashbo
         if ($panel.type -in 'row', 'text') { continue }
         foreach ($target in $panel.targets) {
             $query = $target.expr.Replace('$__rate_interval', '1m').Replace('$__range', '1h')
-            $query = [regex]::Replace($query, '\$\{\w+(?::regex)?\}', '.*')
+            $query = [regex]::Replace($query, '\$\{\w+(?::regex|:raw)?\}', '.*')
             $query = $query.Replace('${search:doublequote}', '""')
             $encoded = [Uri]::EscapeDataString($query)
             $url = if ($panel.datasource.uid -eq 'loki') {
