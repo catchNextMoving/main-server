@@ -29,7 +29,7 @@ Python 내부 계측, 분산 추적, 호스트·컨테이너 자원 계측은 �
 
 ## 준비
 
-- PowerShell 7 이상, Docker Desktop의 Linux 컨테이너 모드, JDK 21, 로컬 PostgreSQL 15 이상.
+- PowerShell 7 이상, Python 3.10 이상, Docker Desktop의 Linux 컨테이너 모드, JDK 21, 로컬 PostgreSQL 15 이상.
 - PostgreSQL `psql`이 PATH 또는 `C:/Program Files/PostgreSQL/*/bin/psql.exe`에 있어야 한다.
 - 저장소 루트 `.env`의 `DB_LOCAL_URL`, `DB_LOCAL_USERNAME`, `DB_LOCAL_PASSWORD`가 유효해야 한다.
   프로세스 환경변수가 있으면 우선한다. 이 설정 스크립트는 localhost DB만 허용한다.
@@ -200,7 +200,7 @@ DB 트랜잭션 커밋 이후에만 반영한다. 롤백·진행 이벤트·Redi
 타임아웃·재시도·요청 형식은 기존 계약을 유지한다. `http.client.requests`는 재시도 각각을 별도 호출로 기록하고,
 HTTP 2xx 안에 담긴 업무 실패는 검색 결과 지표에서 확인한다. 요청 ID·사용자 ID·이미지 내용은 지표 라벨로 쓰지 않는다.
 호출 전에는 외부 호출 시간 지표가 없으며, 요청이 없는 구간의 평균·백분위 그래프가 비어 있는 것은 정상이다.
-Tomcat 상세 지표와 검색·외부 호출 히스토그램 설정은 현재 local 프로필에서 활성화한다.
+Tomcat 상세 지표와 검색·외부 호출 히스토그램은 `app.monitoring.enabled=true`일 때 환경 공통으로 활성화한다.
 
 Grafana·PMM의 사용자 이름은 `admin`이다. 각각의 임의 생성 비밀번호는
 `monitoring/local/runtime/monitoring.env`의 `GRAFANA_PASSWORD`, `PMM_PASSWORD`에 있다.
@@ -254,10 +254,11 @@ Gradle API 테스트의 파일 로그는 `weasel-api/build/test-logs`에 기록�
 알림 규칙의 별도 회귀 검증:
 
 ```powershell
-docker run --rm --mount "type=bind,src=$PWD/monitoring/local/prometheus,dst=/rules,readonly" --entrypoint /bin/promtool prom/prometheus:v3.14.0 test rules /rules/alerts.test.yml
+docker run --rm --mount "type=bind,src=$PWD/monitoring,dst=/monitoring,readonly" --entrypoint /bin/promtool prom/prometheus:v3.14.0 test rules /monitoring/local/prometheus/alerts.test.yml
 ```
 
-Grafana 대시보드 원본은 `monitoring/local/grafana/dashboards/*.json`이며 시작 시 자동 등록된다.
+Grafana 대시보드 원본은 `monitoring/grafana/dashboards/*.json`이며 시작 시 로컬 설정으로 생성해 자동 등록한다.
+생성 결과는 `monitoring/local/runtime/rendered`에 위치한다.
 Docker Desktop 파일 이벤트 누락을 피하기 위해 30초 주기로 파일 변경을 확인한다.
 화면에서 변경한 내용은 원본 파일로 반영해야 유지된다. 데이터가 없을 때는 `/targets`부터 확인한다.
 API `401` 오류는 초기화 이후 재시작 여부·working directory·API 포트를 확인한다.
@@ -328,7 +329,7 @@ API 응답 시간 등 카운터·타이머는
 
 - 모든 공개 포트는 `127.0.0.1`에 바인딩한다. exporter는 호스트에 포트를 공개하지 않는다.
 - Grafana·PMM 로그인과 로컬 임의 비밀번호를 유지한다. 비밀번호·토큰과 생성 설정은 Git에서 제외한다.
-- API 메트릭은 `local` 프로필과 `app.monitoring.enabled=true`가 모두 있어야 전용 인증 체인이 활성화된다.
+- API 메트릭은 `app.monitoring.enabled=true`일 때 전용 계정으로 조회할 수 있다. 비활성화 상태는 403으로 차단한다.
   `prometheus` 계정은 메트릭 GET에만 사용하며 애플리케이션 로그인 권한을 제공하지 않는다.
 - 로컬에서는 알림 상태만 표시하고 외부 알림 수신처를 연결하지 않는다.
 - SQL 바인드 파라미터 로그는 끄지만 SQL에 직접 작성한 리터럴과 애플리케이션이 기록한 메시지는 로그에 남을 수 있다.
@@ -341,7 +342,8 @@ API 응답 시간 등 카운터·타이머는
 
 운영 인증·네트워크·볼륨·보관 기간·알림 전달은 중앙 배포에서 구성한다. 검증한 도구 버전과
 메트릭·로그 계약은 일치시키고, 대시보드·알림 파일은 단일 원본의 특정 버전을 가져오도록 연결한다.
-현재 파일에는 로컬 주소·환경 라벨이 있으므로 운영에 그대로 복사하지 않는다.
+공용 대시보드·알림 원본은 `monitoring/render.py`로 환경 값을 주입한다. 상세 계약은
+[운영 모니터링 연동 계약](PRODUCTION_MONITORING_ko.md)을 따른다. 로컬 Compose·수집 설정은 운영에 그대로 복사하지 않는다.
 블루·그린 인스턴스별 수집 대상·라벨, 배포 전후 알림 처리, 운영 인증과 외부 알림 수신처는 중앙 배포에서 구성한다.
 Windows 호스트를 Docker VM의 Linux node_exporter로 측정하는 구성은 사용하지 않는다.
 운영 Linux의 node_exporter/cAdvisor, Python·검색·배치 업무 지표와 외부 가용성 검사를 그 환경에 맞춰 추가한다.
