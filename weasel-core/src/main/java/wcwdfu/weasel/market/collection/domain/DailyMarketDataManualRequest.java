@@ -10,6 +10,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.Arrays;
 import java.util.List;
 
@@ -124,6 +125,25 @@ public class DailyMarketDataManualRequest {
         this.requestedByEmail = requestedByEmail;
         this.requestReason = requestReason;
         this.createdAt = createdAt;
+    }
+
+    public static DailyMarketDataManualRequest monthly(
+        YearMonth targetMonth,
+        List<String> marketTypes,
+        DailyMarketDataManualSymbolSelectionMode symbolSelectionMode,
+        List<String> symbols,
+        Long requestedByUserId,
+        String requestedByEmail,
+        String requestReason,
+        Instant createdAt
+    ) {
+        DailyMarketDataManualRequest request = new DailyMarketDataManualRequest(
+            null, marketTypes, symbolSelectionMode, symbols, List.of("5m", "1h", "1d"), List.of("USDT"),
+            requestedByUserId, requestedByEmail, requestReason, createdAt
+        );
+        request.periodType = DailyMarketDataManualRequestPeriodType.MONTHLY;
+        request.targetMonth = targetMonth.atDay(1);
+        return request;
     }
 
     public Long getId() { return id; }

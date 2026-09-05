@@ -12,6 +12,7 @@ import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservat
 import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.SOURCE_CANDLE_ROW_COUNT;
 import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.SOURCE_INCOMPLETE_TASK_COUNT;
 import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.TASK_COUNT;
+import static wcwdfu.weasel.market.collection.observability.BinanceBatchObservationContract.MANUAL_REQUEST_ID;
 
 import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.step.Step;
@@ -33,12 +34,16 @@ public class HistoricalMonthRecoveryStepConfig {
         JobRepository jobRepository,
         PlatformTransactionManager transactionManager,
         Environment environment,
-        HistoricalMonthRecoveryPipelineService pipelineService
+        HistoricalMonthRecoveryPipelineService pipelineService,
+        ManualDailyBatchRequestService requestService
     ) {
         return new StepBuilder("runHistoricalMonthRecoveryStep", jobRepository)
             .tasklet((contribution, chunkContext) -> {
+                String requestId = contribution.getStepExecution().getJobExecution()
+                    .getJobParameters().getString(MANUAL_REQUEST_ID);
                 HistoricalMonthRecoveryResult result = pipelineService.run(
-                    HistoricalMonthRecoveryRequest.from(environment)
+                    requestId == null ? HistoricalMonthRecoveryRequest.from(environment)
+                        : requestService.monthlyRequest(Long.valueOf(requestId))
                 );
                 var context = contribution.getStepExecution().getExecutionContext();
                 context.putInt(CATALOG_SYMBOL_COUNT, result.catalogSymbolCount());

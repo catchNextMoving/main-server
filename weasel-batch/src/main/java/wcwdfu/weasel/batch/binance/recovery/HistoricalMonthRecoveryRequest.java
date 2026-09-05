@@ -8,6 +8,8 @@ import java.util.List;
 import org.springframework.core.env.Environment;
 import wcwdfu.weasel.batch.binance.job.BinanceJobProperties;
 import wcwdfu.weasel.batch.search.feature.ChartWindowFeaturePolicy;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataManualRequest;
+import wcwdfu.weasel.market.collection.domain.DailyMarketDataManualRequestPeriodType;
 import wcwdfu.weasel.market.symbol.domain.MarketType;
 
 public record HistoricalMonthRecoveryRequest(
@@ -32,22 +34,40 @@ public record HistoricalMonthRecoveryRequest(
     }
 
     static HistoricalMonthRecoveryRequest from(Environment environment, Clock clock) {
-        List<MarketType> marketTypes = BinanceJobProperties.getOptionalMarketTypes(environment);
+        return from(environment, clock, null);
+    }
+
+    public static HistoricalMonthRecoveryRequest manual(
+        DailyMarketDataManualRequest request, Environment environment, Clock clock
+    ) {
+        if (request.getPeriodType() != DailyMarketDataManualRequestPeriodType.MONTHLY) {
+            throw new IllegalArgumentException("Only MONTHLY requests can run historical month recovery.");
+        }
+        return from(environment, clock, request);
+    }
+
+    private static HistoricalMonthRecoveryRequest from(
+        Environment environment, Clock clock, DailyMarketDataManualRequest manual
+    ) {
+        List<MarketType> marketTypes = manual == null ? BinanceJobProperties.getOptionalMarketTypes(environment)
+            : manual.getMarketTypes().stream().map(MarketType::valueOf).toList();
         if (marketTypes.isEmpty()) marketTypes = List.of(MarketType.SPOT, MarketType.USD_M_FUTURES);
-        List<String> quoteAssets = BinanceJobProperties.getOptionalCsv(
+        List<String> quoteAssets = manual == null ? BinanceJobProperties.getOptionalCsv(
             environment,
             "quote-assets",
             "quote-asset",
             true
-        );
+        ) : manual.getQuoteAssets();
         if (quoteAssets.isEmpty()) quoteAssets = List.of("USDT");
 
         HistoricalMonthRecoveryRequest request = new HistoricalMonthRecoveryRequest(
-            YearMonth.parse(BinanceJobProperties.getRequired(environment, "target-month")),
+            manual == null ? YearMonth.parse(BinanceJobProperties.getRequired(environment, "target-month"))
+                : YearMonth.from(manual.getTargetMonth()),
             marketTypes.stream().distinct().toList(),
-            BinanceJobProperties.getOptionalSymbolFilter(environment).stream().distinct().toList(),
+            manual == null ? BinanceJobProperties.getOptionalSymbolFilter(environment).stream().distinct().toList()
+                : manual.getSymbols(),
             quoteAssets.stream().distinct().toList(),
-            BinanceJobProperties.getInteger(environment, "max-symbols"),
+            manual == null ? BinanceJobProperties.getInteger(environment, "max-symbols") : null,
             BinanceJobProperties.getInt(environment, "source-check-worker-count", 16),
             BinanceJobProperties.getInt(environment, "worker-count", 2),
             BinanceJobProperties.getInt(environment, "daily-ingestion-attempts-per-run", 2),
