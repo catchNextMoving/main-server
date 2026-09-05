@@ -38,6 +38,9 @@ out/
 
 # Local environment variables
 .env
+/logs/
+**/logs/
+/monitoring/local/runtime/
 
 # Local uploaded chat attachments
 /storage/

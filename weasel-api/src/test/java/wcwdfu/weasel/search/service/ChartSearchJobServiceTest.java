@@ -66,6 +66,8 @@ class ChartSearchJobServiceTest {
     private final SearchEngineClient searchEngineClient = org.mockito.Mockito.mock(SearchEngineClient.class);
     private final ChartSearchExecutionIdentity executionIdentity = new ChartSearchExecutionIdentity();
     private final ChartSearchExecutionProperties executionProperties = new ChartSearchExecutionProperties(120, 100);
+    private final io.micrometer.core.instrument.simple.SimpleMeterRegistry meters =
+        new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
 
     private final ChartSearchJobService service = new ChartSearchJobService(
         searchRequestRepository,
@@ -76,8 +78,19 @@ class ChartSearchJobServiceTest {
         searchEngineClient,
         executionIdentity,
         executionProperties,
+        new ChartSearchMetrics(meters),
         new TestTransactionManager()
     );
+
+    @Test
+    void repeatedFailureAttemptsRecordOnlyOneCommittedOutcome() {
+        ChartSearchRequest request = pendingRequestWithAnalysisImage();
+        ReflectionTestUtils.setField(request, "createdAt", Instant.now().minusSeconds(3));
+        when(searchRequestRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(request));
+        assertThat(service.failIfActive(100L, ChartSearchErrorCode.SEARCH_ENGINE_TIMEOUT, "Timed out")).isTrue();
+        assertThat(service.failIfActive(100L, ChartSearchErrorCode.SEARCH_ENGINE_TIMEOUT, "Timed out")).isFalse();
+        assertThat(meters.get("weasel.search.completion").tag("outcome", "FAILED").timer().count()).isEqualTo(1);
+    }
 
     @Test
     void startTransitionsAPendingRequestToRunning() {

@@ -4,9 +4,12 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oauth2Login;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
+import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.unauthenticated;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import jakarta.servlet.http.Cookie;
@@ -19,8 +22,11 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
 import wcwdfu.weasel.admin.batch.api.AdminAuthenticationEntryPoint;
 import wcwdfu.weasel.auth.service.CustomOAuth2UserService;
 import wcwdfu.weasel.auth.service.CustomOidcUserService;
@@ -31,9 +37,14 @@ import wcwdfu.weasel.payment.api.response.PortOneWebhookResponse;
 import wcwdfu.weasel.payment.service.PortOneWebhookService;
 
 @Tag("medium")
-@WebMvcTest({PublicController.class, PortOneWebhookController.class})
+@ActiveProfiles("local")
+@WebMvcTest(controllers = {PublicController.class, PortOneWebhookController.class}, properties = {
+    "app.monitoring.enabled=true", "app.monitoring.password=test-monitoring-password"
+})
 @ContextConfiguration(classes = {
     SecurityConfig.class,
+    LocalMonitoringSecurityConfig.class,
+    SecurityConfigTest.MetricsController.class,
     FrontendProperties.class,
     PublicController.class,
     PortOneWebhookController.class
@@ -60,6 +71,44 @@ class SecurityConfigTest {
 
     @MockitoBean
     private PortOneWebhookService portOneWebhookService;
+
+    @RestController
+    static class MetricsController {
+        @GetMapping("/actuator/prometheus")
+        String metrics() {
+            return "test_metric 1";
+        }
+    }
+
+    @Test
+    void monitoringRequiresDedicatedCredentials() throws Exception {
+        mockMvc.perform(get("/actuator/prometheus")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/actuator/prometheus").with(httpBasic("prometheus", "wrong")))
+            .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/actuator/prometheus").with(httpBasic("prometheus", "test-monitoring-password")))
+            .andExpect(status().isOk())
+            .andExpect(content().string("test_metric 1"))
+            .andExpect(cookie().doesNotExist("JSESSIONID"));
+    }
+
+    @Test
+    void monitoringCredentialsDoNotAuthenticateApplicationRequests() throws Exception {
+        mockMvc.perform(get("/api/v1/private/test").with(httpBasic("prometheus", "test-monitoring-password")))
+            .andExpect(unauthenticated());
+    }
+
+    @Test
+    void applicationLoginDoesNotGrantMonitoringAccess() throws Exception {
+        mockMvc.perform(get("/actuator/prometheus").with(oauth2Login()))
+            .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void monitoringCredentialsCannotWriteToActuator() throws Exception {
+        mockMvc.perform(post("/actuator/prometheus")
+                .with(httpBasic("prometheus", "test-monitoring-password")))
+            .andExpect(status().isForbidden());
+    }
 
     @Test
     void safeRequestIssuesSpaCsrfCookie() throws Exception {
