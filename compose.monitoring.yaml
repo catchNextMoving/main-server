@@ -22,6 +22,7 @@ services:
     volumes:
       - ./monitoring/local/runtime/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/local/runtime/rendered/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ./monitoring/local/runtime/search-engine-password:/etc/prometheus/secrets/search-engine-password:ro
       - prometheus-data:/prometheus
     mem_limit: 1g
 
@@ -63,6 +64,12 @@ services:
       - ./logs:/var/log/weasel/root:ro
       - ./weasel-api/logs:/var/log/weasel/api:ro
       - ./weasel-batch/logs:/var/log/weasel/batch:ro
+      - type: bind
+        source: ${SEARCH_LOG_DIR:?Run Initialize-Monitoring.ps1}
+        target: /var/log/search-engine
+        read_only: true
+        bind:
+          create_host_path: false
       - type: bind
         source: ${POSTGRES_LOG_DIR:?Run Start-Monitoring.ps1}
         target: /var/log/postgresql

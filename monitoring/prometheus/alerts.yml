@@ -44,3 +44,37 @@ groups:
           severity: warning
         annotations:
           summary: API requests are waiting for database connections
+  - name: __ENVIRONMENT__-search-engine
+    rules:
+      - alert: __ALERT_PREFIX__SearchEngineMetricsUnavailable
+        expr: up{environment="__ENVIRONMENT__",job="search-engine",service="search-engine"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Search engine metrics cannot be collected
+          description: Check the process, internal target, credentials and scrape logs. Scrape success is not dependency readiness.
+      - alert: __ALERT_PREFIX__SearchEngineHttpErrors
+        expr: |
+          (sum by (instance, environment, service, deployment_slot) (increase(search_http_requests_total{environment="__ENVIRONMENT__",job="search-engine",service="search-engine",status=~"5.."}[5m]))
+          / sum by (instance, environment, service, deployment_slot) (increase(search_http_requests_total{environment="__ENVIRONMENT__",job="search-engine",service="search-engine"}[5m])) > 0.05)
+          and on (instance, environment, service, deployment_slot)
+          (sum by (instance, environment, service, deployment_slot) (increase(search_http_requests_total{environment="__ENVIRONMENT__",job="search-engine",service="search-engine"}[5m])) >= 20)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Search engine HTTP 5xx ratio exceeds 5 percent
+          description: At least 20 attempts in 5 minutes are required. Check search diagnostic logs and dependency exporters.
+      - alert: __ALERT_PREFIX__SearchEngineOperationFailures
+        expr: |
+          (sum by (instance, environment, service, deployment_slot, flow) (increase(search_operations_total{environment="__ENVIRONMENT__",job="search-engine",service="search-engine",status=~"failed|error"}[5m]))
+          / sum by (instance, environment, service, deployment_slot, flow) (increase(search_operations_total{environment="__ENVIRONMENT__",job="search-engine",service="search-engine"}[5m])) > 0.05)
+          and on (instance, environment, service, deployment_slot, flow)
+          (sum by (instance, environment, service, deployment_slot, flow) (increase(search_operations_total{environment="__ENVIRONMENT__",job="search-engine",service="search-engine"}[5m])) >= 20)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Actual search failure ratio exceeds 5 percent
+          description: Failed or exceptional executions only; clarification, invalid input and not_found are not failures. Inspect stage errors and warning codes.
