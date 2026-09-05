@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -34,7 +35,7 @@ import wcwdfu.weasel.market.collection.observability.BinanceBatchObservationCont
 @Service
 public class AdminCommonBatchExecutionQueryService {
 
-    private static final ZoneId BATCH_ZONE = ZoneId.of("Asia/Seoul");
+    private static final ZoneId EXECUTION_ZONE = ZoneId.of("Asia/Seoul");
     private static final int EXIT_MESSAGE_MAX_LENGTH = 300;
     private static final Set<String> VALID_STATUSES = Set.of(
         "COMPLETED", "STARTING", "STARTED", "STOPPING", "STOPPED", "FAILED", "ABANDONED", "UNKNOWN"
@@ -67,8 +68,8 @@ public class AdminCommonBatchExecutionQueryService {
         var pageable = pageRequest(page, size);
         String normalizedJobName = normalized(jobName);
         String normalizedStatus = normalizeStatus(status);
-        LocalDateTime startedAt = executedOn == null ? null : executedOn.atStartOfDay();
-        LocalDateTime endedAt = executedOn == null ? null : executedOn.plusDays(1).atStartOfDay();
+        LocalDateTime startedAt = executedOn == null ? null : utcStartOfDay(executedOn);
+        LocalDateTime endedAt = executedOn == null ? null : utcStartOfDay(executedOn.plusDays(1));
         ExecutionSlice slice = repository.findExecutions(
             startedAt,
             endedAt,
@@ -285,8 +286,12 @@ public class AdminCommonBatchExecutionQueryService {
         return type.substring(packageSeparator + 1) + (separator < 0 ? "" : message.substring(separator));
     }
 
+    private LocalDateTime utcStartOfDay(LocalDate executedOn) {
+        return executedOn.atStartOfDay(EXECUTION_ZONE).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
+    }
+
     private Instant instant(LocalDateTime value) {
-        return value == null ? null : value.atZone(BATCH_ZONE).toInstant();
+        return value == null ? null : value.toInstant(ZoneOffset.UTC);
     }
 
     private Long duration(LocalDateTime startedAt, LocalDateTime completedAt) {
