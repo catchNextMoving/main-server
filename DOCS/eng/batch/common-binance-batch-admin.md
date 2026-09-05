@@ -47,9 +47,12 @@ execution, while `dailyExecution` is the current snapshot of the linked daily ex
 The batch writer and API reader share job names, descriptors, public parameters and metrics, and warning metrics through
 `BinanceBatchObservationContract` in `weasel-core`.
 
-Spring Batch metadata timestamps do not carry a timezone. Both API and batch JVMs must run with
-`-Duser.timezone=Asia/Seoul`; the systemd examples include this option. Candle ranges and timestamps remain UTC and are
-independent from this observation-time policy.
+Spring Batch metadata timestamps do not carry a timezone and are stored and interpreted as UTC. The batch JVM must
+write metadata in UTC. The API explicitly converts these values to UTC `Instant`s regardless of its JVM default
+timezone, and the frontend handles Korean time display. Hosts and containers do not need to switch to KST.
+The start of `executedOn` and the following day in `Asia/Seoul` are converted to UTC for an inclusive-start,
+exclusive-end query. For example, `2026-09-05` covers `2026-09-04 15:00 UTC` through, but excluding,
+`2026-09-05 15:00 UTC`. Candle ranges and timestamps remain UTC.
 
 ## Domain Details
 
