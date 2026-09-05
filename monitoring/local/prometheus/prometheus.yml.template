@@ -1,0 +1,43 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    environment: local
+
+rule_files: [/etc/prometheus/alerts.yml]
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: [prometheus:9090]
+  - job_name: weasel-api
+    metrics_path: /actuator/prometheus
+    basic_auth:
+      username: prometheus
+      password: '__METRICS_PASSWORD__'
+    static_configs:
+      - targets: ['host.docker.internal:__API_PORT__']
+        labels:
+          service: weasel-api
+          environment: local
+  - job_name: postgres
+    static_configs:
+      - targets: [postgres-exporter:9187]
+        labels:
+          environment: local
+  - job_name: loki
+    static_configs:
+      - targets: [loki:3100]
+  - job_name: redis
+    static_configs:
+      - targets: [redis-session-exporter:9121]
+        labels:
+          service: redis-session
+          environment: local
+      - targets: [redis-search-exporter:9121]
+        labels:
+          service: redis-search
+          environment: local
+  - job_name: alloy
+    static_configs:
+      - targets: [alloy:12345]

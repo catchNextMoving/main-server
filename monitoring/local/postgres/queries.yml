@@ -1,0 +1,12 @@
+# The persistent postgres_exporter collector caches this query across scrapes.
+pg_custom_database_size_custom:
+  master: true
+  query: "SELECT datname, pg_database_size(datname) AS bytes FROM pg_database"
+  cache_seconds: 43200
+  metrics:
+    - datname:
+        usage: "LABEL"
+        description: "Name of the database"
+    - bytes:
+        usage: "GAUGE"
+        description: "Database disk space; cached for 12 hours, refreshed after exporter restart"

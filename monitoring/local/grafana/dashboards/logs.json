@@ -1,0 +1,399 @@
+{
+  "uid": "weasel-local-logs",
+  "title": "06 · 로그 · 슬로쿼리",
+  "description": "서비스·로그 수준·문자열로 로그를 찾고 PostgreSQL의 느린 실행을 조사합니다.",
+  "schemaVersion": 39,
+  "version": 5,
+  "editable": true,
+  "refresh": "15s",
+  "timezone": "browser",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "tags": [
+    "weasel",
+    "local",
+    "catchnext"
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "title": "로그 검색",
+      "type": "text",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 3
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음"
+        },
+        "overrides": []
+      },
+      "targets": [],
+      "options": {
+        "mode": "markdown",
+        "content": "**로그 구분** 기본값은 애플리케이션입니다. 모니터링 SQL과 DB 시스템 기록은 해당 항목 또는 전체를 선택해 확인하세요. 서비스 로그는 서비스·수준·문자열 필터를 적용하고, 슬로쿼리는 로그 구분·문자열 필터를 적용합니다. DB 경고·오류는 로그 구분과 관계없이 표시합니다."
+      }
+    },
+    {
+      "id": 2,
+      "title": "서비스 로그",
+      "type": "logs",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 3,
+        "w": 24,
+        "h": 13
+      },
+      "description": "로그 구분: 애플리케이션은 API·배치 로그와 일반 DB 계정, 모니터링은 weasel_monitor 계정, DB 시스템은 계정 없는 PostgreSQL 기록입니다. 원본은 유지되며 전체로 전환하면 모두 조회합니다. 행을 클릭하면 상세 내용을 펼칩니다.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{environment=\"local\",service=~\"${service:regex}\",level=~\"${level:regex}\"} |= ${search:doublequote} | json | label_format sql_origin=\"{{ if ne .service \\\"postgresql\\\" }}application{{ else if eq .user \\\"weasel_monitor\\\" }}monitoring{{ else if .user }}application{{ else }}system{{ end }}\" | sql_origin=~\"${sql_origin:regex}\"",
+          "legendFormat": "",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "wrapLogMessage": false,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "detailsMode": "inline",
+        "displayedFields": [
+          "service",
+          "message"
+        ],
+        "showLevel": true,
+        "dedupStrategy": "none"
+      }
+    },
+    {
+      "id": 3,
+      "title": "PostgreSQL 슬로쿼리 · 500ms 이상",
+      "type": "logs",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 12
+      },
+      "description": "로그 구분: 애플리케이션은 API·배치 로그와 일반 DB 계정, 모니터링은 weasel_monitor 계정, DB 시스템은 계정 없는 PostgreSQL 기록입니다. 원본은 유지되며 전체로 전환하면 모두 조회합니다. 행을 클릭하면 상세 내용을 펼칩니다. 500ms 기준은 PostgreSQL 로그 설정을 따릅니다.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{environment=\"local\",service=\"postgresql\"} |= ${search:doublequote} | json | message =~ \"(?s)^(duration|실행시간):.*\" | label_format sql_origin=\"{{ if ne .service \\\"postgresql\\\" }}application{{ else if eq .user \\\"weasel_monitor\\\" }}monitoring{{ else if .user }}application{{ else }}system{{ end }}\" | sql_origin=~\"${sql_origin:regex}\"",
+          "legendFormat": "",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "wrapLogMessage": false,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "detailsMode": "inline",
+        "displayedFields": [
+          "service",
+          "message"
+        ],
+        "showLevel": true,
+        "dedupStrategy": "none"
+      }
+    },
+    {
+      "id": 4,
+      "title": "PostgreSQL 경고·오류",
+      "type": "logs",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 24,
+        "h": 9
+      },
+      "description": "서비스와 메시지를 한 줄로 표시합니다. 로그 행을 클릭하면 메시지 전문·스택 트레이스·상세 필드를 펼칩니다. 기록이 없으면 시간 범위를 늘려 보세요.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{environment=\"local\",service=\"postgresql\",level=~\"WARNING|ERROR|FATAL|PANIC\"} |= ${search:doublequote} | json",
+          "legendFormat": "",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "wrapLogMessage": false,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "detailsMode": "inline",
+        "displayedFields": [
+          "service",
+          "message"
+        ],
+        "showLevel": true,
+        "dedupStrategy": "none"
+      }
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "sql_origin",
+        "label": "로그 구분",
+        "type": "custom",
+        "query": "애플리케이션 : application, 모니터링 SQL : monitoring, DB 시스템 : system, 전체 : .*",
+        "multi": false,
+        "includeAll": false,
+        "current": {
+          "text": "애플리케이션",
+          "value": "application"
+        },
+        "options": [
+          {
+            "text": "애플리케이션",
+            "value": "application",
+            "selected": true
+          },
+          {
+            "text": "모니터링 SQL",
+            "value": "monitoring",
+            "selected": false
+          },
+          {
+            "text": "DB 시스템",
+            "value": "system",
+            "selected": false
+          },
+          {
+            "text": "전체",
+            "value": ".*",
+            "selected": false
+          }
+        ]
+      },
+      {
+        "name": "service",
+        "label": "서비스",
+        "type": "custom",
+        "query": "weasel-api,weasel-batch,postgresql",
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": [
+          {
+            "text": "weasel-api",
+            "value": "weasel-api",
+            "selected": false
+          },
+          {
+            "text": "weasel-batch",
+            "value": "weasel-batch",
+            "selected": false
+          },
+          {
+            "text": "postgresql",
+            "value": "postgresql",
+            "selected": false
+          }
+        ]
+      },
+      {
+        "name": "level",
+        "label": "로그 수준",
+        "type": "custom",
+        "query": "INFO,WARN,WARNING,ERROR,FATAL,PANIC,LOG,DEBUG",
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": [
+          {
+            "text": "INFO",
+            "value": "INFO",
+            "selected": false
+          },
+          {
+            "text": "WARN",
+            "value": "WARN",
+            "selected": false
+          },
+          {
+            "text": "WARNING",
+            "value": "WARNING",
+            "selected": false
+          },
+          {
+            "text": "ERROR",
+            "value": "ERROR",
+            "selected": false
+          },
+          {
+            "text": "FATAL",
+            "value": "FATAL",
+            "selected": false
+          },
+          {
+            "text": "PANIC",
+            "value": "PANIC",
+            "selected": false
+          },
+          {
+            "text": "LOG",
+            "value": "LOG",
+            "selected": false
+          },
+          {
+            "text": "DEBUG",
+            "value": "DEBUG",
+            "selected": false
+          }
+        ]
+      },
+      {
+        "name": "search",
+        "label": "포함할 문자열",
+        "type": "textbox",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        },
+        "options": []
+      }
+    ]
+  },
+  "links": [
+    {
+      "title": "캐넥트 현황",
+      "url": "/d/weasel-local",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "Spring Boot · API",
+      "url": "/d/weasel-local-api",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "JVM",
+      "url": "/d/weasel-local-jvm",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "PostgreSQL",
+      "url": "/d/weasel-local-postgres",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "Redis",
+      "url": "/d/weasel-local-redis",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "로그 · 슬로쿼리",
+      "url": "/d/weasel-local-logs",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "알림 · 수집 상태",
+      "url": "/d/weasel-local-alerts",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "PMM DB · 쿼리 분석 ↗",
+      "url": "http://localhost:8081/pmm-ui/graph/d/catchnext-pmm-postgres",
+      "type": "link",
+      "targetBlank": true
+    }
+  ],
+  "timepicker": {
+    "refresh_intervals": [
+      "5s",
+      "15s",
+      "30s",
+      "1m",
+      "5m"
+    ]
+  }
+}

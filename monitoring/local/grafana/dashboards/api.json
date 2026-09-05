@@ -1,0 +1,2274 @@
+{
+  "uid": "weasel-local-api",
+  "title": "02 · Spring Boot · API",
+  "description": "HTTP 처리, 검색 대기열·SSE·완료 시간, 검색엔진 호출, Tomcat과 DB 연결 풀",
+  "schemaVersion": 39,
+  "version": 7,
+  "editable": true,
+  "refresh": "15s",
+  "timezone": "browser",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "tags": [
+    "weasel",
+    "local",
+    "catchnext"
+  ],
+  "panels": [
+    {
+      "id": 2,
+      "title": "HTTP 요청 · 오류 · 지연",
+      "type": "row",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "description": "",
+      "targets": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 33,
+      "title": "전체 API 요청 수 · 선택 기간",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "선택 기간에 처리한 일반 API 요청의 추정 건수입니다. 선택한 인스턴스·경로·메서드를 합산하며 Actuator와 SSE는 제외합니다. 가운데 엔드포인트별 호출 수의 합계와 같습니다.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(http_server_requests_seconds_count{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",uri!~\"/actuator.*|/api/v1/chart-search/stream\",uri=~\"${route}\",method=~\"${method}\"}[$__range]))",
+          "legendFormat": "선택한 API 전체",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto",
+        "orientation": "auto"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      }
+    },
+    {
+      "id": 43,
+      "title": "엔드포인트별 호출 수 · 선택 기간",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "선택 기간의 경로·메서드별 요청 증가량입니다. 초당 요청량과 다릅니다. 선택한 인스턴스를 합산하고 많이 호출된 순서로 표시합니다. 기록된 경로는 호출이 없으면 0건으로 표시합니다.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sort_desc(sum by(uri,method)(increase(http_server_requests_seconds_count{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",uri!~\"/actuator.*|/api/v1/chart-search/stream\",uri=~\"${route}\",method=~\"${method}\"}[$__range])))",
+          "legendFormat": "{{method}} {{uri}}",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "orientation": "horizontal",
+        "wideLayout": true,
+        "text": {
+          "titleSize": 12,
+          "valueSize": 23
+        }
+      },
+      "gridPos": {
+        "x": 4,
+        "y": 1,
+        "w": 8,
+        "h": 7
+      }
+    },
+    {
+      "id": 39,
+      "title": "엔드포인트별 평균 응답 시간 · 선택 기간",
+      "type": "bargauge",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "선택한 인스턴스의 총 응답 시간 ÷ 요청 수입니다. 경로·메서드별로 느린 순서로 표시하고 호출이 없는 경로는 제외합니다. 막대 색상은 상대적인 비교용이며 장애 기준이 아닙니다. 특정 서버를 비교하려면 인스턴스 필터를 선택하세요.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "데이터 없음",
+          "color": {
+            "mode": "continuous-GrYlRd"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sort_desc((sum by(uri,method)(increase(http_server_requests_seconds_sum{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",uri!~\"/actuator.*|/api/v1/chart-search/stream\",uri=~\"${route}\",method=~\"${method}\"}[$__range])) / (sum by(uri,method)(increase(http_server_requests_seconds_count{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",uri!~\"/actuator.*|/api/v1/chart-search/stream\",uri=~\"${route}\",method=~\"${method}\"}[$__range])))) and (sum by(uri,method)(increase(http_server_requests_seconds_count{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",uri!~\"/actuator.*|/api/v1/chart-search/stream\",uri=~\"${route}\",method=~\"${method}\"}[$__range])) > 0))",
+          "legendFormat": "{{method}} {{uri}}",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "lcd",
+        "valueMode": "color",
+        "namePlacement": "left",
+        "showUnfilled": true,
+        "sizing": "manual",
+        "minVizHeight": 22,
+        "maxVizHeight": 28,
+        "minVizWidth": 0,
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "text": {
+          "titleSize": 12,
+          "valueSize": 18
+        }
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "id": 34,
+      "title": "5xx 응답 수 · 선택 기간",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "선택 기간·환경·서비스·인스턴스·경로·메서드에 해당하는 5xx 응답 추정 건수입니다. Actuator와 SSE를 제외합니다. ERROR 로그 건수와 다릅니다.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "요청 데이터 없음",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(sum(increase(http_server_requests_seconds_count{job=\"weasel-api\",uri!~\"/actuator.*|/api/v1/chart-search/stream\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",uri=~\"${route}\",method=~\"${method}\",status=~\"5..\"}[$__range])) or (sum(increase(http_server_requests_seconds_count{job=\"weasel-api\",uri!~\"/actuator.*|/api/v1/chart-search/stream\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",uri=~\"${route}\",method=~\"${method}\"}[$__range]))) * 0)",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 4,
+        "h": 3
+      }
+    },
+    {
+      "id": 1,
+      "title": "범위와 시간의 의미",
+      "type": "text",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 24,
+        "h": 2
+      },
+      "description": "환경·서비스·인스턴스는 모든 지표에 적용합니다. 경로·메서드는 일반 HTTP 패널에만 적용하며 Actuator와 SSE를 제외합니다. **HTTP 응답 / SSE 연결 유지 / 검색 요청 생성부터 결과 확정**은 서로 다른 시간입니다. 검색·외부 호출 이력이 없으면 시간 그래프는 비어 있습니다. CPU·메모리·GC는 상단 JVM 화면에서 확인하세요.",
+      "targets": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음"
+        },
+        "overrides": []
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "일반 API는 **Actuator·SSE 제외** · 상단 건수/막대는 **선택 기간**, 추이 그래프는 **각 시점의 최근 구간** 기준입니다. 검색·외부 호출·로그에는 경로/메서드 필터가 적용되지 않습니다."
+      }
+    },
+    {
+      "id": 3,
+      "title": "일반 API 요청 / 초",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 12,
+        "h": 7
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(instance)(rate(http_server_requests_seconds_count{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",uri!~\"/actuator.*|/api/v1/chart-search/stream\",uri=~\"${route}\",method=~\"${method}\"}[$__rate_interval]))",
+          "legendFormat": "{{instance}}",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "axisSoftMax": 1
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 4,
+      "title": "일반 API 5xx 오류율",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 10,
+        "w": 12,
+        "h": 7
+      },
+      "description": "분모는 동일한 경로·메서드의 일반 HTTP 요청입니다. 요청이 없으면 비어 있습니다. 세로축은 낮은 오류율을 읽기 쉽게 자동 확장합니다. 빨간 선은 현재 알림 기준인 5%입니다.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "((sum by(instance)(rate(http_server_requests_seconds_count{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",uri!~\"/actuator.*|/api/v1/chart-search/stream\",uri=~\"${route}\",method=~\"${method}\",status=~\"5..\"}[$__rate_interval]))) or (sum by(instance)(rate(http_server_requests_seconds_count{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",uri!~\"/actuator.*|/api/v1/chart-search/stream\",uri=~\"${route}\",method=~\"${method}\"}[$__rate_interval]))) * 0) / (sum by(instance)(rate(http_server_requests_seconds_count{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",uri!~\"/actuator.*|/api/v1/chart-search/stream\",uri=~\"${route}\",method=~\"${method}\"}[$__rate_interval])))",
+          "legendFormat": "{{instance}}",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false,
+            "axisSoftMax": 0.05,
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.05
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 5,
+      "title": "경로·메서드별 요청 / 초",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 12,
+        "h": 7
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(instance,uri,method)(rate(http_server_requests_seconds_count{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",uri!~\"/actuator.*|/api/v1/chart-search/stream\",uri=~\"${route}\",method=~\"${method}\"}[$__rate_interval]))",
+          "legendFormat": "{{instance}} {{method}} {{uri}}",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "axisSoftMax": 1
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 6,
+      "title": "상태 코드별 요청 / 초",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 17,
+        "w": 12,
+        "h": 7
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(instance,status)(rate(http_server_requests_seconds_count{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",uri!~\"/actuator.*|/api/v1/chart-search/stream\",uri=~\"${route}\",method=~\"${method}\"}[$__rate_interval]))",
+          "legendFormat": "{{instance}} HTTP {{status}}",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "axisSoftMax": 1
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 7,
+      "title": "p95 응답 시간",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 7
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95,sum by(instance,le,uri,method)(rate(http_server_requests_seconds_bucket{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",uri!~\"/actuator.*|/api/v1/chart-search/stream\",uri=~\"${route}\",method=~\"${method}\"}[$__rate_interval])))",
+          "legendFormat": "{{instance}} {{method}} {{uri}}",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 8,
+      "title": "p99 응답 시간",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 7
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.99,sum by(instance,le,uri,method)(rate(http_server_requests_seconds_bucket{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",uri!~\"/actuator.*|/api/v1/chart-search/stream\",uri=~\"${route}\",method=~\"${method}\"}[$__rate_interval])))",
+          "legendFormat": "{{instance}} {{method}} {{uri}}",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 9,
+      "title": "평균 응답 시간",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 12,
+        "h": 7
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(instance,uri,method)(rate(http_server_requests_seconds_sum{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",uri!~\"/actuator.*|/api/v1/chart-search/stream\",uri=~\"${route}\",method=~\"${method}\"}[$__rate_interval])) / sum by(instance,uri,method)(rate(http_server_requests_seconds_count{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",uri!~\"/actuator.*|/api/v1/chart-search/stream\",uri=~\"${route}\",method=~\"${method}\"}[$__rate_interval]))",
+          "legendFormat": "{{instance}} {{method}} {{uri}}",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 10,
+      "title": "진행 중 HTTP 요청 · SSE 포함",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 31,
+        "w": 12,
+        "h": 7
+      },
+      "description": "일반 요청과 장시간 SSE 연결을 함께 포함합니다. 활성 요청에는 완료 시 결정되는 경로·상태 라벨이 없으므로 경로 필터를 적용하지 않습니다.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(instance)(http_server_requests_active_seconds_gcount{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"})",
+          "legendFormat": "{{instance}}",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "axisSoftMax": 1
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 11,
+      "title": "검색 작업 · SSE",
+      "type": "row",
+      "gridPos": {
+        "x": 0,
+        "y": 38,
+        "w": 24,
+        "h": 1
+      },
+      "description": "",
+      "targets": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 12,
+      "title": "검색 실행 스레드",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 39,
+        "w": 12,
+        "h": 7
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "executor_active_threads{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",name=\"chartSearchTaskExecutor\"}",
+          "legendFormat": "{{instance}} 사용 중",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "expr": "executor_pool_size_threads{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",name=\"chartSearchTaskExecutor\"}",
+          "legendFormat": "{{instance}} 현재 풀",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "C",
+          "expr": "executor_pool_max_threads{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",name=\"chartSearchTaskExecutor\"}",
+          "legendFormat": "{{instance}} 최대",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "axisSoftMax": 1
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 13,
+      "title": "검색 작업 대기열",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 39,
+        "w": 12,
+        "h": 7
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "executor_queued_tasks{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",name=\"chartSearchTaskExecutor\"}",
+          "legendFormat": "{{instance}} 대기 작업",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "expr": "executor_queue_remaining_tasks{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",name=\"chartSearchTaskExecutor\"}",
+          "legendFormat": "{{instance}} 남은 자리",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "axisSoftMax": 1
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 14,
+      "title": "SSE 연결 수",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 46,
+        "w": 12,
+        "h": 7
+      },
+      "description": "이 API 인스턴스에 등록된 연결 수입니다. 사용자 수가 아니며 탭 여러 개도 각각 셉니다.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "weasel_search_sse_connections{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}",
+          "legendFormat": "{{instance}}",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "axisSoftMax": 1
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 15,
+      "title": "종료된 SSE 평균 연결 유지 시간",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 46,
+        "w": 12,
+        "h": 7
+      },
+      "description": "끊어진 연결만 기록합니다. 긴 연결이 곧 느린 검색을 의미하지 않습니다.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(weasel_search_sse_duration_seconds_sum{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}[$__rate_interval]) / rate(weasel_search_sse_duration_seconds_count{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}[$__rate_interval])",
+          "legendFormat": "{{instance}}",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 16,
+      "title": "검색 결과별 종료 건수 (5분)",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 53,
+        "w": 12,
+        "h": 7
+      },
+      "description": "SUCCEEDED 성공, FAILED 실패, NEEDS_INPUT 추가 입력 필요. DB 상태 전이가 커밋된 경우만 기록하며 과거 DB 이력을 소급 집계하지 않습니다.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(instance,outcome)(increase(weasel_search_completion_seconds_count{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}[5m]))",
+          "legendFormat": "{{instance}} {{outcome}}",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "axisSoftMax": 1
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 17,
+      "title": "검색 결과별 p95 종료 시간",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 53,
+        "w": 12,
+        "h": 7
+      },
+      "description": "요청 생성부터 결과 상태 전이까지입니다. 대기열·재시도·복구 대기를 포함하고, SSE 전송·이미지 후처리 시간은 포함하지 않습니다.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95,sum by(instance,outcome,le)(rate(weasel_search_completion_seconds_bucket{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}[$__rate_interval])))",
+          "legendFormat": "{{instance}} {{outcome}}",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 18,
+      "title": "Python 검색엔진 HTTP 호출",
+      "type": "row",
+      "gridPos": {
+        "x": 0,
+        "y": 60,
+        "w": 24,
+        "h": 1
+      },
+      "description": "",
+      "targets": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 19,
+      "title": "검색엔진 호출 / 초",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 61,
+        "w": 12,
+        "h": 7
+      },
+      "description": "재시도 각각이 한 번의 호출입니다. 2xx가 검색 업무 성공을 보장하지는 않습니다.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(instance,uri,status)(rate(http_client_requests_seconds_count{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",uri=~\"/api/v1/searches.*\"}[$__rate_interval]))",
+          "legendFormat": "{{instance}} {{uri}} HTTP {{status}}",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "axisSoftMax": 1
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 20,
+      "title": "검색엔진 평균 호출 시간",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 61,
+        "w": 12,
+        "h": 7
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(instance,uri)(rate(http_client_requests_seconds_sum{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",uri=~\"/api/v1/searches.*\"}[$__rate_interval])) / sum by(instance,uri)(rate(http_client_requests_seconds_count{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",uri=~\"/api/v1/searches.*\"}[$__rate_interval]))",
+          "legendFormat": "{{instance}} {{uri}}",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 21,
+      "title": "검색엔진 p95 호출 시간",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 68,
+        "w": 12,
+        "h": 7
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95,sum by(instance,uri,le)(rate(http_client_requests_seconds_bucket{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",uri=~\"/api/v1/searches.*\"}[$__rate_interval])))",
+          "legendFormat": "{{instance}} {{uri}}",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 22,
+      "title": "검색엔진 실패 호출 / 초",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 68,
+        "w": 12,
+        "h": 7
+      },
+      "description": "HTTP 4xx/5xx와 연결·읽기 실패를 포함합니다. 호출이 없으면 데이터가 없습니다. Python 내부의 단계별 실행 시간은 별도 계측 대상입니다.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(instance,uri,status,error)(rate(http_client_requests_seconds_count{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",uri=~\"/api/v1/searches.*\",status!~\"2..|3..\"}[$__rate_interval]))",
+          "legendFormat": "{{instance}} {{uri}} {{status}} {{error}}",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "axisSoftMax": 1
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 23,
+      "title": "Tomcat 요청 처리 여유",
+      "type": "row",
+      "gridPos": {
+        "x": 0,
+        "y": 75,
+        "w": 24,
+        "h": 1
+      },
+      "description": "",
+      "targets": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 24,
+      "title": "Tomcat 처리 스레드",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 76,
+        "w": 12,
+        "h": 7
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "tomcat_threads_busy_threads{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}",
+          "legendFormat": "{{instance}} {{name}} 사용 중",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "expr": "tomcat_threads_current_threads{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}",
+          "legendFormat": "{{instance}} {{name}} 현재",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "C",
+          "expr": "tomcat_threads_config_max_threads{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}",
+          "legendFormat": "{{instance}} {{name}} 최대",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "axisSoftMax": 1
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 25,
+      "title": "Tomcat 스레드 사용률",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 76,
+        "w": 12,
+        "h": 7
+      },
+      "description": "요청 처리 스레드 사용률입니다. SSE 연결 수와 동일하지 않습니다.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "tomcat_threads_busy_threads{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"} / tomcat_threads_config_max_threads{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}",
+          "legendFormat": "{{instance}} {{name}}",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false
+          },
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 26,
+      "title": "애플리케이션 DB 연결 풀",
+      "type": "row",
+      "gridPos": {
+        "x": 0,
+        "y": 83,
+        "w": 24,
+        "h": 1
+      },
+      "description": "",
+      "targets": [],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 27,
+      "title": "DB 커넥션 풀",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 84,
+        "w": 12,
+        "h": 7
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "hikaricp_connections_active{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}",
+          "legendFormat": "{{instance}} {{pool}} 사용 중",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "expr": "hikaricp_connections_idle{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}",
+          "legendFormat": "{{instance}} {{pool}} 유휴",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "C",
+          "expr": "hikaricp_connections_max{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}",
+          "legendFormat": "{{instance}} {{pool}} 최대",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "axisSoftMax": 1
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 28,
+      "title": "DB 풀 사용률",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 84,
+        "w": 12,
+        "h": 7
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "hikaricp_connections_active{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"} / hikaricp_connections_max{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}",
+          "legendFormat": "{{instance}} {{pool}}",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false
+          },
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 29,
+      "title": "DB 커넥션 대기 요청",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 91,
+        "w": 12,
+        "h": 7
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "hikaricp_connections_pending{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}",
+          "legendFormat": "{{instance}} {{pool}}",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "axisSoftMax": 1
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 30,
+      "title": "평균 커넥션 획득 시간",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 91,
+        "w": 12,
+        "h": 7
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(hikaricp_connections_acquire_seconds_sum{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}[$__rate_interval]) / rate(hikaricp_connections_acquire_seconds_count{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}[$__rate_interval])",
+          "legendFormat": "{{instance}} {{pool}}",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 31,
+      "title": "평균 커넥션 사용 시간",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 98,
+        "w": 12,
+        "h": 7
+      },
+      "description": "빌린 연결을 반환할 때까지의 시간입니다. 개별 SQL 실행 시간과는 다릅니다.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(hikaricp_connections_usage_seconds_sum{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}[$__rate_interval]) / rate(hikaricp_connections_usage_seconds_count{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}[$__rate_interval])",
+          "legendFormat": "{{instance}} {{pool}}",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 32,
+      "title": "커넥션 타임아웃 (5분)",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 98,
+        "w": 12,
+        "h": 7
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "increase(hikaricp_connections_timeout_total{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}[5m])",
+          "legendFormat": "{{instance}} {{pool}}",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "axisSoftMax": 1
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 40,
+      "title": "애플리케이션 로그",
+      "type": "row",
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [],
+      "options": {},
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 105,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 41,
+      "title": "로그 수준별 발생 / 분",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 106,
+        "w": 12,
+        "h": 8
+      },
+      "description": "최근 수집 구간의 초당 로그 이벤트 발생률을 분당으로 환산합니다. INFO·WARN·ERROR 등을 구분하며 HTTP 실패 건수와 다릅니다. 경로·메서드 필터는 적용하지 않습니다.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(instance,level)(rate(logback_events_total{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\"}[$__rate_interval])) * 60",
+          "legendFormat": "{{level}} · {{instance}}",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "opm",
+          "noValue": "데이터 없음",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "axisSoftMax": 1
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^error ·"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^warn ·"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^info ·"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^debug ·"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^trace ·"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "purple"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
+    },
+    {
+      "id": 42,
+      "title": "최근 API 경고·오류 로그",
+      "type": "logs",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 106,
+        "w": 12,
+        "h": 8
+      },
+      "description": "서비스와 메시지를 한 줄로 표시합니다. 로그 행을 클릭하면 메시지 전문·스택 트레이스·상세 필드를 펼칩니다. 기록이 없으면 시간 범위를 늘려 보세요.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{environment=~\"${environment}\",service=~\"${service}\",service=\"weasel-api\",level=~\"WARN|ERROR\"} | json",
+          "legendFormat": "",
+          "range": true,
+          "instant": false,
+          "format": "time_series",
+          "maxLines": 100
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "wrapLogMessage": false,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "detailsMode": "inline",
+        "displayedFields": [
+          "service",
+          "message"
+        ],
+        "showLevel": true,
+        "dedupStrategy": "none"
+      }
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "environment",
+        "label": "환경",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": "label_values(up{job=\"weasel-api\"}, environment)",
+        "definition": "label_values(up{job=\"weasel-api\"}, environment)",
+        "refresh": 1,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "sort": 1,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": []
+      },
+      {
+        "name": "service",
+        "label": "서비스",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": "label_values(up{job=\"weasel-api\",environment=~\"${environment}\"}, service)",
+        "definition": "label_values(up{job=\"weasel-api\",environment=~\"${environment}\"}, service)",
+        "refresh": 1,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "sort": 1,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": []
+      },
+      {
+        "name": "instance",
+        "label": "인스턴스",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": "label_values(up{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\"}, instance)",
+        "definition": "label_values(up{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\"}, instance)",
+        "refresh": 1,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "sort": 1,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": []
+      },
+      {
+        "name": "route",
+        "label": "API 경로",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": "label_values(http_server_requests_seconds_count{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",uri!~\"/actuator.*|/api/v1/chart-search/stream\"}, uri)",
+        "definition": "label_values(http_server_requests_seconds_count{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",uri!~\"/actuator.*|/api/v1/chart-search/stream\"}, uri)",
+        "refresh": 1,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "sort": 1,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": []
+      },
+      {
+        "name": "method",
+        "label": "HTTP 메서드",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": "label_values(http_server_requests_seconds_count{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",uri=~\"${route}\"}, method)",
+        "definition": "label_values(http_server_requests_seconds_count{job=\"weasel-api\",environment=~\"${environment}\",service=~\"${service}\",instance=~\"${instance}\",uri=~\"${route}\"}, method)",
+        "refresh": 1,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "sort": 1,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": []
+      }
+    ]
+  },
+  "links": [
+    {
+      "title": "캐넥트 현황",
+      "url": "/d/weasel-local",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "Spring Boot · API",
+      "url": "/d/weasel-local-api",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "JVM",
+      "url": "/d/weasel-local-jvm",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "PostgreSQL",
+      "url": "/d/weasel-local-postgres",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "Redis",
+      "url": "/d/weasel-local-redis",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "로그 · 슬로쿼리",
+      "url": "/d/weasel-local-logs",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "알림 · 수집 상태",
+      "url": "/d/weasel-local-alerts",
+      "type": "link",
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "title": "PMM DB · 쿼리 분석 ↗",
+      "url": "http://localhost:8081/pmm-ui/graph/d/catchnext-pmm-postgres",
+      "type": "link",
+      "targetBlank": true
+    }
+  ],
+  "timepicker": {
+    "refresh_intervals": [
+      "5s",
+      "15s",
+      "30s",
+      "1m",
+      "5m"
+    ]
+  }
+}

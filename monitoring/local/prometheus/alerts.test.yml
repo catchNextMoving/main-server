@@ -1,0 +1,43 @@
+rule_files:
+  - alerts.yml
+evaluation_interval: 1m
+tests:
+  - name: Ignore failures of monitoring endpoints
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{job="weasel-api",uri="/actuator/prometheus",status="500"}'
+        values: '0+60x15'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: LocalApiHighErrorRate
+        exp_alerts: []
+  - name: Monitoring and SSE traffic must not dilute application errors
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{job="weasel-api",uri="/api/v1/public/ping",status="200"}'
+        values: '0+540x15'
+      - series: 'http_server_requests_seconds_count{job="weasel-api",uri="/api/v1/public/ping",status="500"}'
+        values: '0+60x15'
+      - series: 'http_server_requests_seconds_count{job="weasel-api",uri="/actuator/prometheus",status="200"}'
+        values: '0+6000x15'
+      - series: 'http_server_requests_seconds_count{job="weasel-api",uri="/api/v1/chart-search/stream",status="200"}'
+        values: '0+6000x15'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: LocalApiHighErrorRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Local API 5xx error ratio exceeds 5 percent
+  - name: Unlimited Redis memory is not a maxmemory pressure alert
+    interval: 1m
+    input_series:
+      - series: 'redis_memory_used_bytes{job="redis",service="redis-session"}'
+        values: '1024+0x15'
+      - series: 'redis_memory_max_bytes{job="redis",service="redis-session"}'
+        values: '0+0x15'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: LocalRedisMemoryPressure
+        exp_alerts: []

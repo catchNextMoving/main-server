@@ -1,0 +1,46 @@
+groups:
+  - name: local-monitoring
+    rules:
+      - alert: LocalApiUnavailable
+        expr: up{job="weasel-api"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Local API metrics cannot be collected
+          description: Start the API with the local profile after initializing monitoring.
+      - alert: LocalPostgresUnavailable
+        expr: pg_up{job="postgres"} == 0 or up{job="postgres"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Local PostgreSQL monitoring is unavailable
+      - alert: LocalApiHighErrorRate
+        expr: sum(rate(http_server_requests_seconds_count{job="weasel-api",uri!~"/actuator.*|/api/v1/chart-search/stream",status=~"5.."}[5m])) / clamp_min(sum(rate(http_server_requests_seconds_count{job="weasel-api",uri!~"/actuator.*|/api/v1/chart-search/stream"}[5m])), 0.001) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Local API 5xx error ratio exceeds 5 percent
+      - alert: LocalRedisUnavailable
+        expr: redis_up{job="redis"} == 0 or up{job="redis"} == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Local Redis monitoring is unavailable
+      - alert: LocalRedisMemoryPressure
+        expr: (redis_memory_used_bytes{job="redis"} / redis_memory_max_bytes{job="redis"} > 0.85) and (redis_memory_max_bytes{job="redis"} > 0)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Local Redis memory usage exceeds 85 percent of maxmemory
+      - alert: LocalDbPoolWaiting
+        expr: hikaricp_connections_pending{job="weasel-api"} > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: API requests are waiting for database connections
