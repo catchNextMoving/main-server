@@ -45,10 +45,7 @@ final class KlineCandleAggregationSql {
                     (array_agg(close_price order by open_time desc))[1] as close_price,
                     sum(volume) as volume,
                     sum(quote_asset_volume) as quote_asset_volume,
-                    case
-                        when count(coalesce(trade_count, legacy_trade_count)) = 0 then null
-                        else sum(coalesce(trade_count, legacy_trade_count))::bigint
-                    end as trade_count,
+                    sum(trade_count)::bigint as trade_count,
                     sum(taker_buy_base_volume) as taker_buy_base_volume,
                     sum(taker_buy_quote_volume) as taker_buy_quote_volume
                 from bucketed_candles
@@ -114,7 +111,6 @@ final class KlineCandleAggregationSql {
                 volume = excluded.volume,
                 quote_asset_volume = excluded.quote_asset_volume,
                 trade_count = excluded.trade_count,
-                legacy_trade_count = null,
                 taker_buy_base_volume = excluded.taker_buy_base_volume,
                 taker_buy_quote_volume = excluded.taker_buy_quote_volume,
                 source_file_id = null,

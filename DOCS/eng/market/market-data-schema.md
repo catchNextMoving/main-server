@@ -136,7 +136,7 @@ market_symbol_id + interval_code + open_time
 
 `kline_candle` does not use a separate bigint surrogate id. The natural candle identity is enough for upsert and lookup.
 
-When `trade_count` is null, reads use `legacy_trade_count`. New ingestion and aggregation write bigint counts. Weekly/monthly/yearly candles have `is_complete=true` only when every daily candle is present; forming or incomplete periods are still stored for display. See [aggregation and backfill policy](../batch/calendar-candle-backfill.md).
+Reads, ingestion, and aggregation use a single bigint `trade_count`. Null means an unknown count; zero means no trades. Weekly/monthly/yearly candles have `is_complete=true` only when every daily candle is present; forming or incomplete periods are still stored for display. See [aggregation and backfill policy](../batch/calendar-candle-backfill.md).
 
 Main columns:
 
@@ -155,7 +155,6 @@ close_price numeric(38, 18)
 volume numeric(38, 18)
 quote_asset_volume numeric(38, 18)
 trade_count bigint nullable
-legacy_trade_count integer nullable
 is_complete boolean not null default true
 taker_buy_base_volume numeric(38, 18)
 taker_buy_quote_volume numeric(38, 18)

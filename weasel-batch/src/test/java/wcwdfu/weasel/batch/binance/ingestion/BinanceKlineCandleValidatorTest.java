@@ -107,7 +107,7 @@ class BinanceKlineCandleValidatorTest {
             BigDecimal.TWO,
             BigDecimal.ONE,
             BigDecimal.ONE,
-            1,
+            1L,
             BigDecimal.ONE,
             BigDecimal.ONE
         );
@@ -142,7 +142,7 @@ class BinanceKlineCandleValidatorTest {
             BigDecimal.ONE,
             BigDecimal.ONE,
             BigDecimal.ONE,
-            1,
+            1L,
             BigDecimal.ONE,
             BigDecimal.ONE
         );

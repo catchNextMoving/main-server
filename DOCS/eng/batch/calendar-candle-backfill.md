@@ -14,9 +14,19 @@ Daily automatic/manual pipelines and historical monthly recovery run `1d -> 3d,1
 
 ## Migration and rollout
 
-V35 adds the intervals and completion flag. New trade counts use bigint. The existing integer column is renamed to `legacy_trade_count` and retained without rewriting historical partitions. Reads and aggregation fall back to this legacy value; new writes use `trade_count` and clear the legacy value on updated rows.
+Trade counts use a single bigint `trade_count`; source-file parsing and Java models use `Long` to preserve values beyond the 32-bit range. Null remains unknown. Aggregation sums known values and returns null when every source count is null.
 
-Switch the API and batch binaries together with V35. Older binaries interpret `trade_count` as integer and must not be mixed with the new schema. Check DDL lock availability and initial backfill duration for the deployment environment.
+Keep the already-applied V35 unchanged. V36 fills only null `trade_count` values from `legacy_trade_count`, then drops the legacy column. Existing bigint values and zero are preserved. The transfer and column removal run in one Flyway transaction.
+
+Deploy V36 during a maintenance window:
+
+1. Verify the DB backup, recovery path, and disk headroom for the transfer.
+2. Stop old API and batch processes, automatic restarts, and scheduled launches.
+3. Apply the migrations including V36. If Flyway runs on new API startup, keep external traffic and batch execution disabled until it completes.
+4. Confirm successful migration and legacy-column removal, then run only the new API and batch binaries and resume scheduling.
+5. Check candle reads, ingestion, aggregation, and trade counts beyond the 32-bit range.
+
+The transfer updates affected rows across historical partitions; duration, WAL, and disk usage depend on data size. Dropping the column does not immediately reclaim disk space. Keep the new services stopped if migration fails. After success, old binaries referencing the legacy column cannot be rolled back alone; use a forward fix or restore a consistent DB backup and matching binaries.
 
 ## Backfill
 
