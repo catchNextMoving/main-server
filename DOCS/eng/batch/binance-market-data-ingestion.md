@@ -156,6 +156,11 @@ Single-file flow:
 6. Mark as IMPORTED on success or FAILED on error and preserve source/imported/deduplicated row counts
 ```
 
+Forward gaps aligned to the source interval are accepted and recorded in `ingestion_warning_message`,
+including when no rows were deduplicated. Deduplication requires a warning; empty or whitespace-only warnings
+are rejected. Out-of-order or misaligned open times still fail ingestion. Derived candles require complete
+source buckets, and feature windows spanning a gap are skipped.
+
 Example:
 
 ```text
@@ -341,7 +346,7 @@ wcwdfu.weasel.batch.search.feature
 - Required monthly partitions are prepared by `ensureCandlePartitionsJob` before ingestion workers run.
 - Derived intervals are generated from base intervals by `aggregateKlineCandlesJob`; derived intervals should not be used as the source for another derived interval when base data is available.
 - Downloaded ZIP bytes are not stored in the database and the local file is deleted after the candle import commits. The database stores source URL, checksum, file size, status,
-  source/imported/deduplicated row counts, and an ingestion warning when identical rows were collapsed.
+  source/imported/deduplicated row counts, and an ingestion warning for collapsed identical rows or accepted source gaps.
 
 ## Current Limits
 - `ingestPendingKlineJob` can select file statuses through `statuses`. The default is `DISCOVERED,FAILED`, with retry time

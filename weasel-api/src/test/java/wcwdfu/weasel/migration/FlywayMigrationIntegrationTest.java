@@ -1,10 +1,12 @@
 package wcwdfu.weasel.migration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
@@ -17,13 +19,7 @@ class FlywayMigrationIntegrationTest {
     @Test
     void appliesAllMigrationsToFreshSchema() throws Exception {
         String schema = "flyway_it_" + UUID.randomUUID().toString().replace("-", "");
-        Flyway flyway = Flyway.configure()
-            .dataSource(required("TEST_DB_URL"), required("TEST_DB_USERNAME"), required("TEST_DB_PASSWORD"))
-            .schemas(schema)
-            .defaultSchema(schema)
-            .locations("classpath:db/migration")
-            .cleanDisabled(false)
-            .load();
+        Flyway flyway = flyway(schema);
 
         try {
             flyway.migrate();
@@ -35,6 +31,107 @@ class FlywayMigrationIntegrationTest {
             assertThat(schema).startsWith("flyway_it_");
             flyway.clean();
         }
+    }
+
+    @Test
+    void sourceGapWarningUpgradeAllowsPersistenceAndPreservesDeduplicationConstraints() throws Exception {
+        String schema = "flyway_it_" + UUID.randomUUID().toString().replace("-", "");
+        Flyway flyway = flyway(schema);
+        String gapWarning = "Accepted 1 Binance source gap containing 2 missing intervals.";
+        String duplicateWarning = "Collapsed 1 exact duplicate Binance kline row.";
+
+        try {
+            Flyway.configure().configuration(flyway.getConfiguration()).target("36").load().migrate();
+            try (Connection connection = connection(); Statement statement = connection.createStatement()) {
+                connection.setSchema(schema);
+                statement.executeUpdate("""
+                    insert into market_symbol (
+                        id, exchange, market_type, symbol, quote_asset, status, listing_id, display_name,
+                        asset_class, instrument_type, product_form, created_at, updated_at, first_seen_at, last_seen_at
+                    ) values (
+                        1, 'BINANCE', 'SPOT', 'BCCUSDT', 'USDT', 'TRADING', 'binance-spot-bccusdt', 'BCCUSDT',
+                        'crypto', 'spot_pair', 'cash', now(), now(), now(), now()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    insert into market_data_file (
+                        id, market_symbol_id, data_type, interval_code, period_type, period_start, source_url,
+                        status, row_count, imported_row_count, discovered_at, created_at, updated_at
+                    ) values (
+                        1, 1, 'KLINES', '1h', 'MONTHLY', '2018-01-01', 'https://example.com/BCCUSDT-2018-01.zip',
+                        'IMPORTED', 10, 10, now(), now(), now()
+                    )
+                    """);
+                assertThatThrownBy(() -> updateWarning(connection, 0, gapWarning))
+                    .isInstanceOf(SQLException.class)
+                    .hasMessageContaining("ck_market_data_file_ingestion_warning");
+                updateWarning(connection, 1, duplicateWarning);
+
+                flyway.migrate();
+
+                assertWarning(statement, 1, duplicateWarning);
+                updateWarning(connection, 0, gapWarning);
+                assertWarning(statement, 0, gapWarning);
+                updateWarning(connection, 1, duplicateWarning + " " + gapWarning);
+                assertWarning(statement, 1, duplicateWarning + " " + gapWarning);
+                updateWarning(connection, 0, null);
+                assertWarning(statement, 0, null);
+                assertThatThrownBy(() -> updateWarning(connection, 1, null))
+                    .isInstanceOf(SQLException.class)
+                    .hasMessageContaining("ck_market_data_file_ingestion_warning");
+                for (int deduplicatedRowCount : new int[] {0, 1}) {
+                    for (String blank : new String[] {"", " ", "\t\n"}) {
+                        assertThatThrownBy(() -> updateWarning(connection, deduplicatedRowCount, blank))
+                            .isInstanceOf(SQLException.class)
+                            .hasMessageContaining("ck_market_data_file_ingestion_warning");
+                    }
+                }
+                for (int invalidCount : new int[] {-1, 11}) {
+                    assertThatThrownBy(() -> updateWarning(connection, invalidCount, duplicateWarning))
+                        .isInstanceOf(SQLException.class)
+                        .hasMessageContaining("ck_market_data_file_deduplicated_row_count");
+                }
+            }
+        } finally {
+            assertThat(schema).startsWith("flyway_it_");
+            flyway.clean();
+        }
+    }
+
+    private void updateWarning(Connection connection, int deduplicatedRowCount, String warning) throws Exception {
+        try (var statement = connection.prepareStatement("""
+            update market_data_file
+            set deduplicated_row_count = ?, imported_row_count = row_count - ?, ingestion_warning_message = ?
+            where id = 1
+            """)) {
+            statement.setInt(1, deduplicatedRowCount);
+            statement.setInt(2, deduplicatedRowCount);
+            statement.setString(3, warning);
+            assertThat(statement.executeUpdate()).isEqualTo(1);
+        }
+    }
+
+    private void assertWarning(Statement statement, int deduplicatedRowCount, String warning) throws Exception {
+        try (ResultSet rows = statement.executeQuery("""
+            select deduplicated_row_count, ingestion_warning_message, row_count, imported_row_count
+            from market_data_file where id = 1
+            """)) {
+            assertThat(rows.next()).isTrue();
+            assertThat(rows.getInt("deduplicated_row_count")).isEqualTo(deduplicatedRowCount);
+            assertThat(rows.getString("ingestion_warning_message")).isEqualTo(warning);
+            assertThat(rows.getInt("row_count"))
+                .isEqualTo(rows.getInt("imported_row_count") + deduplicatedRowCount);
+        }
+    }
+
+    private Flyway flyway(String schema) {
+        return Flyway.configure()
+            .dataSource(required("TEST_DB_URL"), required("TEST_DB_USERNAME"), required("TEST_DB_PASSWORD"))
+            .schemas(schema)
+            .defaultSchema(schema)
+            .locations("classpath:db/migration")
+            .cleanDisabled(false)
+            .load();
     }
 
     private boolean relationExists(Statement statement, String schema, String relation) throws Exception {
