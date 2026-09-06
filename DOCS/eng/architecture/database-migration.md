@@ -40,6 +40,8 @@ V23__harden_daily_market_data_observability.sql
 V24__backfill_daily_source_candle_counts.sql
 V25__create_daily_batch_execution_audit.sql
 V26__create_daily_symbol_lifecycle_observability.sql
+...
+V37__allow_market_data_source_gap_warnings.sql
 ```
 
 `V1` creates the user account, credit, and identity verification tables.
@@ -69,4 +71,6 @@ and application data and the physical schema were not changed. After aligning th
 at V19, the new V20 removes only the candle lookup index duplicated by the primary key. Candle rows and the
 primary key remain unchanged.
 
-The current latest migration is V26. Future schema changes must start at V27 instead of editing an applied migration.
+The current latest migration is V37. It aligns the `market_data_file` warning constraint with source-gap warnings
+that do not involve deduplication. Deduplication still requires a warning, and blank warnings are rejected.
+Future schema changes must start at V38 instead of editing an applied migration.

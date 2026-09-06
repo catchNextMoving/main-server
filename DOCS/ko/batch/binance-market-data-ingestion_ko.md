@@ -245,7 +245,9 @@ INFO 로그와 Step execution context에는 시장별·전체 원장 심볼 수,
 중복 행의 값이 하나라도 다르면 데이터 충돌로 보고 파일을 실패 처리한다. 완전히 동일한 행만
 안전하게 축약하며, 원본 행 수와 축약 후 적재 행 수는 `market_data_file`에 각각 보존한다.
 Binance 공식 원본이 interval 경계에 맞게 앞으로 건너뛴 경우에는 존재하는 캔들을 적재하고
-`ingestion_warning_message`에 공백 구간과 누락 interval 수를 기록한다. 역순이거나 interval 경계에
+`ingestion_warning_message`에 공백 구간과 누락 interval 수를 기록한다. 중복 제거가 0건이어도 원본 누락
+경고를 저장할 수 있다. 중복을 제거했다면 경고는 필수이며, 빈 문자열이나 공백만 있는 경고는 허용하지 않는다.
+역순이거나 interval 경계에
 맞지 않는 open time은 계속 파일 실패로 처리한다. 파생봉은 완전한 source bucket만 생성하고,
 Feature는 공백을 가로지르는 window를 저장하지 않는다.
 

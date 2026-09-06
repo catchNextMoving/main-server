@@ -40,6 +40,8 @@ V23__harden_daily_market_data_observability.sql
 V24__backfill_daily_source_candle_counts.sql
 V25__create_daily_batch_execution_audit.sql
 V26__create_daily_symbol_lifecycle_observability.sql
+...
+V37__allow_market_data_source_gap_warnings.sql
 ```
 
 `V1`은 사용자 계정, 토큰, 본인인증 테이블을 생성한다.
@@ -68,4 +70,6 @@ V17~V19를 `repair`하고 구형 V20~V26 이력 7행을 제거했다. 캔들 및
 물리 스키마는 변경하지 않았다. 당시 로컬 DB와 신규 빈 DB를 V19에 맞춘 뒤, 새 V20으로
 기본키 인덱스와 중복된 캔들 lookup 인덱스만 제거한다. 캔들 row나 기본키는 변경하지 않는다.
 
-현재 최신 migration은 V26이다. 이후 스키마 변경은 기존 적용 migration을 수정하지 않고 V27부터 추가한다.
+현재 최신 migration은 V37이다. V37은 중복 제거 없이도 원본 누락 경고를 저장할 수 있도록
+`market_data_file`의 경고 제약조건을 맞춘다. 중복 제거 시 경고 필수 규칙은 유지하고 빈 경고는 거부한다.
+이후 스키마 변경은 기존 적용 migration을 수정하지 않고 V38부터 추가한다.
