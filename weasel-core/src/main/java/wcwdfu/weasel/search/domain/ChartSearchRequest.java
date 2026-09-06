@@ -434,6 +434,18 @@ public class ChartSearchRequest {
         this.leaseExpiresAt = null;
     }
 
+    public void requireImageReplacement(String message) {
+        this.inputPatternJson = null;
+        this.searchContextJson = null;
+        this.effectiveSearchOptionsJson = null;
+        this.effectiveSearchOptionsHash = null;
+        attachAnalysisData(null, null, null);
+        this.stage = ChartSearchStage.ANALYZING_IMAGE;
+        this.imageAttachment.requireImageReplacement();
+        markNeedsInput("IMAGE_REPLACEMENT_REQUIRED", message);
+        this.completedAt = Instant.now();
+    }
+
     public void markSucceeded(ChatMessage assistantMessage) {
         this.status = ChartSearchRequestStatus.SUCCEEDED;
         this.stage = ChartSearchStage.COMPLETED;

@@ -223,6 +223,14 @@ Succeeded:
 }
 ```
 
+Image replacement required:
+
+HTTP 200 `needs_clarification` with warning code `image_replacement_required` becomes ASSISTANT `contentJson` with `status=NEEDS_INPUT`, `errorCode=IMAGE_REPLACEMENT_REQUIRED`, `missingFields=["image"]`, and `inputPattern=null`, `resultSet=null`. The warning object is preserved in `warnings`; `message` and `errorMessage` carry `차트정보를 인식할 수 없습니다. 다른 이미지를 첨부해 주세요.`. This content is preserved in SSE `assistantContentJson`, polling, reconnect snapshots, and chat history.
+
+`IMAGE_REPLACEMENT_REQUIRED` is outside the `FAILED` code list. The request ends with `completedAt` set; stop loading even though `stage` remains `ANALYZING_IMAGE`. Stop follow-up searches, automatic retries, and polling for this request. Remove the rejected search image and local preview from the associated `userMessageId`. Ask for a new image through the existing message upload API to start a new search; do not reuse the image or checkpoint. Translate the code for `ko`/`en`; suggested English: `We couldn't recognize chart information. Please attach another image.`
+
+The backend deletes display, preview, and temporary analysis images. Attachment reads immediately return 404 and chat history excludes the rejected attachment. Failed file deletion is retried by cleanup without rerunning the search. Ordinary `SEARCH_NEEDS_INPUT` metadata clarification continues to preserve the display image.
+
 Failed:
 
 ```json

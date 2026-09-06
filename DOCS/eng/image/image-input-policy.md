@@ -45,6 +45,13 @@ product_form_scope
 - `SAME_PRODUCT_FORM` requires a query product form.
 - If a selected scope requires metadata and that metadata is missing or uncertain, do not silently widen the search. Return `needs_clarification` or the corresponding missing-field error.
 
+## Unrecognized Chart Images
+- If local validation cannot detect candle structure, the search engine returns HTTP 200 with `status=needs_clarification`, `warnings[].code=image_replacement_required`, and `missing_fields=["image"]`. The message is `차트정보를 인식할 수 없습니다. 다른 이미지를 첨부해 주세요.`
+- The backend maps this to `NEEDS_INPUT` / `IMAGE_REPLACEMENT_REQUIRED` and stops `/results` calls and search retries. No usable checkpoint or result is retained.
+- Images are stored before asynchronous validation. On rejection, delete the search image's display and preview files and its temporary analysis image. Keep request, message, and attachment metadata rows for referential integrity and cleanup retries; do not retain image bytes.
+- Persist rejection in attachment metadata and immediately block attachment reads and history display. On deletion failure, preserve rejection and retry deletion in periodic cleanup without rerunning the search. Mark deletion complete only after storage deletion succeeds.
+- A new image upload starts a new search. Ordinary missing-metadata clarification does not trigger this deletion policy.
+
 ## Missing-Info Fallback Flow
 When required metadata is missing:
 

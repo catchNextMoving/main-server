@@ -579,6 +579,8 @@ UNKNOWN_SEARCH_ERROR
 
 현재 메인서버는 실패 시 공개 코드를 `chart_search_request.error_code`와 ASSISTANT `contentJson.errorCode`에 저장한다. 원본 machine code와 진단 메시지는 내부 장애 분석에만 사용하며 사용자 응답에는 노출하지 않는다. 검색엔진 서버가 `needs_clarification`을 반환하면 `chart_search_request.status = NEEDS_INPUT`과 ASSISTANT `contentJson.status = NEEDS_INPUT`으로 매핑한다.
 
+캔들 구조를 인식하지 못한 이미지의 재첨부 계약은 통합 검색과 `/searches/input-pattern` 모두 HTTP 200 `status=needs_clarification`, `warnings[].code=image_replacement_required`, `missing_fields=["image"]`이다. 경고 문구는 `차트정보를 인식할 수 없습니다. 다른 이미지를 첨부해 주세요.`이며 결과·체크포인트가 없어도 유효한 응답이다. 메인서버는 `/results`를 호출하거나 같은 검색을 재시도하지 않고 `NEEDS_INPUT` / `IMAGE_REPLACEMENT_REQUIRED`로 종료한다. ASSISTANT `contentJson`에 경고 객체와 `missingFields=["image"]`를 전달하고 `inputPattern`, `resultSet`은 null로 둔다. 일반 실패 코드 변환은 적용하지 않는다. 거절된 검색 이미지의 저장 파일은 삭제하고, 삭제 실패는 검색 재시도와 별도로 주기적 정리에서 재처리한다. 상세 보관 정책은 [이미지 입력 정책](../../image/image-input-policy_ko.md)을 따른다.
+
 메인서버에서 검색엔진 HTTP 호출 자체가 실패하면 다음처럼 공개 코드를 구분한다.
 
 ```text

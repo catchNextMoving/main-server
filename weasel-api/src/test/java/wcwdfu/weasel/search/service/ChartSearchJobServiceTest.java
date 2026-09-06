@@ -56,6 +56,9 @@ import wcwdfu.weasel.user.account.domain.UserAccount;
 
 class ChartSearchJobServiceTest {
 
+    private static final String IMAGE_REPLACEMENT_MESSAGE =
+        "차트정보를 인식할 수 없습니다. 다른 이미지를 첨부해 주세요.";
+
     private final ChartSearchRequestRepository searchRequestRepository =
         org.mockito.Mockito.mock(ChartSearchRequestRepository.class);
     private final ChartSearchResultSetRepository resultSetRepository =
@@ -75,6 +78,9 @@ class ChartSearchJobServiceTest {
         threadRepository,
         streamService,
         attachmentStorage,
+        new wcwdfu.weasel.chat.service.ChatAttachmentService(
+            org.mockito.Mockito.mock(wcwdfu.weasel.chat.infra.ChatAttachmentRepository.class), attachmentStorage
+        ),
         searchEngineClient,
         executionIdentity,
         executionProperties,
@@ -151,6 +157,160 @@ class ChartSearchJobServiceTest {
 
         assertThat(request.getStatus()).isEqualTo(ChartSearchRequestStatus.NEEDS_INPUT);
         assertThat(request.getLeaseExpiresAt()).isNull();
+    }
+
+    @Test
+    void rejectedImageStopsBeforeResultsAndDeletesAllImageVariants() {
+        ChartSearchRequest request = prepareImageReplacement(false);
+
+        service.completeWithSearchEngine(100L);
+
+        assertImageReplacement(request);
+        verify(searchEngineClient, never()).results(any());
+        verify(resultSetRepository, never()).save(any());
+        verify(attachmentStorage).delete("LOCAL", "chat-attachments/test/display.jpg");
+        verify(attachmentStorage).delete("LOCAL", "chat-attachments/test/preview.jpg");
+        verify(attachmentStorage).delete("LOCAL", "analysis-images/test/analysis.jpg");
+        assertThat(request.getImageAttachment().isContentDeleted()).isTrue();
+        assertThat(request.getAnalysisImageJson()).containsKey("deletedAt");
+        assertThat(service.failIfActive(100L, ChartSearchErrorCode.SEARCH_ENGINE_TIMEOUT, "late timeout"))
+            .isFalse();
+        assertThat(service.start(100L)).isFalse();
+        assertThat(meters.get("weasel.search.completion").tag("outcome", "NEEDS_INPUT").timer().count())
+            .isEqualTo(1);
+        ArgumentCaptor<ChartSearchStreamEvent> events = ArgumentCaptor.forClass(ChartSearchStreamEvent.class);
+        verify(streamService).publish(eq(1L), eq(10L), events.capture());
+        assertThat(events.getValue().assistantContentJson()).isEqualTo(request.getAssistantMessage().getContentJson());
+    }
+
+    @Test
+    void imageReplacementFromResultsClearsThePreviousCheckpoint() {
+        ChartSearchRequest request = prepareImageReplacement(true);
+
+        service.completeWithSearchEngine(100L);
+
+        assertImageReplacement(request);
+        assertThat(request.getEffectiveSearchOptionsJson()).isNull();
+        assertThat(request.getEffectiveSearchOptionsHash()).isNull();
+        verify(resultSetRepository, never()).save(any());
+    }
+
+    @Test
+    void rejectedImageWithoutAnalysisVariantDeletesTheDisplayFallback() {
+        ChartSearchRequest request = prepareImageReplacement(false);
+        ReflectionTestUtils.setField(request, "analysisImageJson", null);
+
+        service.completeWithSearchEngine(100L);
+
+        assertImageReplacement(request);
+        verify(attachmentStorage).load("LOCAL", "chat-attachments/test/display.jpg", "image/jpeg", 111L);
+        verify(attachmentStorage).delete("LOCAL", "chat-attachments/test/display.jpg");
+        assertThat(request.getImageAttachment().isContentDeleted()).isTrue();
+    }
+
+    @Test
+    void failedImageDeletionIsRetriedWithoutRetryingOrFailingTheSearch() {
+        ChartSearchRequest request = prepareImageReplacement(false);
+        org.mockito.Mockito.doThrow(new IllegalStateException("storage unavailable")).doNothing()
+            .when(attachmentStorage).delete("LOCAL", "chat-attachments/test/preview.jpg");
+
+        service.completeWithSearchEngine(100L);
+
+        assertImageReplacement(request);
+        assertThat(request.getImageAttachment().isContentDeleted()).isFalse();
+        assertThat(request.getAnalysisImageJson()).containsKey("deletedAt");
+
+        service.cleanupRejectedImage(100L);
+
+        assertThat(request.getImageAttachment().isContentDeleted()).isTrue();
+        assertImageReplacement(request);
+        verify(searchEngineClient, never()).results(any());
+        verify(attachmentStorage, org.mockito.Mockito.times(2))
+            .delete("LOCAL", "chat-attachments/test/preview.jpg");
+    }
+
+    @Test
+    void ordinaryClarificationKeepsTheDisplayImage() {
+        ChartSearchRequest request = executeInputPatternFailure(
+            "needs_clarification", new SearchEngineSearchResponse.Warning("missing_symbol", "Symbol is missing.")
+        );
+
+        assertThat(request.getStatus()).isEqualTo(ChartSearchRequestStatus.NEEDS_INPUT);
+        assertThat(request.getErrorCode()).isEqualTo("SEARCH_NEEDS_INPUT");
+        assertThat(request.getImageAttachment().isImageReplacementRequired()).isFalse();
+        verify(attachmentStorage, never()).delete("LOCAL", "chat-attachments/test/display.jpg");
+        verify(searchEngineClient, never()).results(any());
+    }
+
+    @Test
+    void lateImageRejectionStillDeletesFilesAfterTimeoutRecovery() {
+        ChartSearchRequest request = prepareImageReplacement(false);
+        when(searchEngineClient.inputPattern(any(), any(), any())).thenAnswer(invocation -> {
+            request.markFailed("SEARCH_ENGINE_TIMEOUT", "Execution lease expired.");
+            return inputPatternFailureResponse("needs_clarification", List.of(
+                new SearchEngineSearchResponse.Warning("image_replacement_required", IMAGE_REPLACEMENT_MESSAGE)
+            ));
+        });
+
+        service.completeWithSearchEngine(100L);
+
+        assertThat(request.getStatus()).isEqualTo(ChartSearchRequestStatus.FAILED);
+        assertThat(request.getErrorCode()).isEqualTo("SEARCH_ENGINE_TIMEOUT");
+        assertThat(request.getImageAttachment().isImageReplacementRequired()).isTrue();
+        assertThat(request.getImageAttachment().isContentDeleted()).isTrue();
+        verify(attachmentStorage).delete("LOCAL", "chat-attachments/test/display.jpg");
+        verify(attachmentStorage).delete("LOCAL", "chat-attachments/test/preview.jpg");
+        verify(attachmentStorage).delete("LOCAL", "analysis-images/test/analysis.jpg");
+        verify(searchEngineClient, never()).results(any());
+    }
+
+    private ChartSearchRequest prepareImageReplacement(boolean fromResults) {
+        ChartSearchRequest request = runningRequestWithAnalysisImage();
+        ReflectionTestUtils.setField(request, "createdAt", Instant.now().minusSeconds(1));
+        ReflectionTestUtils.setField(request.getImageAttachment(), "metadataJson", Map.of("variants", Map.of(
+            "display", Map.of("storageKey", "chat-attachments/test/display.jpg"),
+            "preview", Map.of("storageKey", "chat-attachments/test/preview.jpg")
+        )));
+        when(searchRequestRepository.findById(100L)).thenReturn(Optional.of(request));
+        when(searchRequestRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(request));
+        SearchEngineSearchResponse response = tools.jackson.databind.json.JsonMapper.builder().build().readValue(
+            """
+            {
+              "status": "needs_clarification",
+              "warnings": [{
+                "code": "image_replacement_required",
+                "message": "차트정보를 인식할 수 없습니다. 다른 이미지를 첨부해 주세요."
+              }],
+              "missing_fields": ["image"]
+            }
+            """, SearchEngineSearchResponse.class
+        );
+        when(searchEngineClient.inputPattern(any(), any(), any()))
+            .thenReturn(fromResults ? inputPatternResponse() : response);
+        if (fromResults) when(searchEngineClient.results(any())).thenReturn(response);
+        return request;
+    }
+
+    private void assertImageReplacement(ChartSearchRequest request) {
+        assertThat(request.getStatus()).isEqualTo(ChartSearchRequestStatus.NEEDS_INPUT);
+        assertThat(request.getStage().name()).isEqualTo("ANALYZING_IMAGE");
+        assertThat(request.getErrorCode()).isEqualTo("IMAGE_REPLACEMENT_REQUIRED");
+        assertThat(request.getErrorMessage()).isEqualTo(IMAGE_REPLACEMENT_MESSAGE);
+        assertThat(request.getCompletedAt()).isNotNull();
+        assertThat(request.getLeaseExpiresAt()).isNull();
+        assertThat(request.getInputPatternJson()).isNull();
+        assertThat(request.getSearchContextJson()).isNull();
+        assertThat(request.getImageAttachment().isImageReplacementRequired()).isTrue();
+        assertThat(request.getAssistantMessage().getContentJson())
+            .containsEntry("status", "NEEDS_INPUT")
+            .containsEntry("errorCode", "IMAGE_REPLACEMENT_REQUIRED")
+            .containsEntry("message", IMAGE_REPLACEMENT_MESSAGE)
+            .containsEntry("missingFields", List.of("image"))
+            .containsEntry("warnings", List.of(Map.of(
+                "code", "image_replacement_required", "message", IMAGE_REPLACEMENT_MESSAGE
+            )))
+            .containsEntry("inputPattern", null)
+            .containsEntry("resultSet", null);
     }
 
     @Test
