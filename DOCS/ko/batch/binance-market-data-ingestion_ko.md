@@ -85,7 +85,7 @@ runHistoricalMonthRecoveryJob
 
 ```text
 monthly 5m·1h·1d 적재
-→ 15m·30m, 2h·4h·6h·8h·12h, 3d·1w 집계
+→ 15m·30m, 2h·4h·6h·8h·12h, 3d·1w·1M·1y 집계
 → 대상 월에 끝나는 fixed-window Feature 생성
 ```
 
@@ -295,7 +295,7 @@ Feature는 공백을 가로지르는 window를 저장하지 않는다.
 이 job이 성공한 뒤에는 ingestion worker들이 import 중 `CREATE TABLE ... PARTITION OF ...`를 실행하지 않고 해당 기간 candle을 insert할 수 있다.
 
 ### aggregateKlineCandlesJob
-이미 저장된 기본 interval candle에서 파생 candle을 생성한다. 기본 실행은 `5m`에서 `15m`, `30m`을 만드는 분봉 집계이며, 명시 옵션으로 `1h -> 2h,4h,6h,8h,12h`와 `1d -> 3d,1w` 집계도 처리할 수 있다.
+이미 저장된 기본 interval candle에서 파생 candle을 생성한다. 기본 실행은 `5m`에서 `15m`, `30m`을 만드는 분봉 집계이며, 명시 옵션으로 `1h -> 2h,4h,6h,8h,12h`와 `1d -> 3d,1w,1M,1y` 집계도 처리할 수 있다.
 
 예시:
 
@@ -303,9 +303,11 @@ Feature는 공백을 가로지르는 window를 저장하지 않는다.
 .\gradlew.bat :weasel-batch:bootRun --args="--job=aggregate-candles --market-types=SPOT --quote-assets=USDT --source-interval=5m --target-intervals=15m,30m --start-month=2017-01 --end-month=2026-05"
 ```
 
-집계 결과는 `kline_candle` primary key 기준으로 멱등 upsert된다. 완성된 묶음만 저장한다. 예를 들어 `15m`은 `5m` candle 3개가 모두 있을 때만 만들고, `30m`은 `5m` candle 6개가 모두 있을 때만 만든다.
+집계 결과는 `kline_candle` primary key 기준으로 멱등 upsert된다. 분·시간·3일봉은 완성된 묶음만 저장한다. 예를 들어 `15m`은 `5m` candle 3개가 모두 있을 때만 만들고, `30m`은 `5m` candle 6개가 모두 있을 때만 만든다.
 
 일봉 집계는 별도 bucket 정책을 사용한다. `3d`는 각 symbol의 최초 `1d` open time을 기준으로 3개씩 묶고, `1w`는 UTC 월요일 00:00 기준으로 묶는다.
+
+`1M`은 UTC 매월 1일, `1y`는 UTC 1월 1일 기준이다. 주·월·년봉은 완료 일봉이 하나라도 있으면 저장하고 매번 해당 기간 전체를 다시 집계한다. `is_complete=true`는 모든 일봉이 있는 경우에만 설정하며 검색 feature 생성은 완성봉만 사용한다. 기존 데이터 보충과 DB 적용 정책은 [주·월·년봉 집계](calendar-candle-backfill_ko.md)를 따른다.
 
 ### generateChartWindowFeaturesJob
 검색엔진 서버가 사용할 `fixed_window` 과거 chart window embedding을 사전 생성한다. 입력 candle은 `kline_candle`이고, 출력은 window size별 `chart_window_feature_fixed_*` 테이블이다.
@@ -441,7 +443,7 @@ wcwdfu.weasel.batch.search.feature
 - `intervals=TARGET`은 지원하며 배치 수집 대상인 `5m,1h,1d`로 해석한다. Binance 전체 interval을 뜻하는 `intervals=ALL`은 사용하지 않는다.
 - ZIP 내부 CSV row를 Spring Batch row chunk로 streaming 처리하지는 않는다. 현재는 파일 단위 처리 안에서 CSV를 파싱하고 JDBC batch upsert한다.
 - 월별 `ingestPendingKlineJob`은 여러 JVM 프로세스와 DB claim으로 병렬화한다. 일별 `runDailyMarketDataPipelineJob`은 한 JVM 안의 고정 4-worker thread pool로 서로 다른 심볼을 병렬 처리한다.
-- `aggregateKlineCandlesJob`은 저장된 기본 interval에서 파생 interval을 만든다. 현재 `5m -> 15m,30m`, `1h -> 2h,4h,6h,8h,12h`, `1d -> 3d,1w` 집계를 지원한다.
+- `aggregateKlineCandlesJob`은 저장된 기본 interval에서 파생 interval을 만든다. 현재 `5m -> 15m,30m`, `1h -> 2h,4h,6h,8h,12h`, `1d -> 3d,1w,1M,1y` 집계를 지원한다.
 
 ## 다음 개선
 1. `COIN_M_FUTURES symbols=ALL` 지원

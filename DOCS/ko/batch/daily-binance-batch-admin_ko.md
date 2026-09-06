@@ -49,7 +49,7 @@ GET 요청 이력은 `DAILY`/`MONTHLY`를 함께 반환하며, 일별 응답은 
   나머지는 해당 날짜 ZIP/CHECKSUM 존재 여부로 처리한다.
 - quote asset은 현재 `USDT`로 고정한다.
 - `5m` 선택은 `5m,15m,30m`, `1h` 선택은 `1h,2h,4h,6h,8h,12h`,
-  `1d` 선택은 `1d,3d,1w` 캔들 생성을 의미한다.
+  `1d` 선택은 `1d,3d,1w,1M,1y` 캔들 생성을 의미한다.
 - fixed-window feature는 선택된 묶음 중 현재 feature 정책이 지원하는 interval만 생성한다.
 - 명시한 심볼은 현재 `TRADING` 상태 여부로 제거하지 않는다. 해당 시장·심볼·날짜의 Binance Data Vision
   ZIP/CHECKSUM 존재 여부가 실제 처리 가능 여부를 결정한다.

@@ -51,7 +51,7 @@ $NEXT_MONTH="2026-07"
 4-2 1h 파생봉 생성
 .\gradlew.bat :weasel-batch:bootRun --args="--job=aggregate-candles --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --source-interval=1h --target-intervals=2h,4h,6h,8h,12h --target-month=2026-06"
 4-3 1d 파생봉 생성
-.\gradlew.bat :weasel-batch:bootRun --args="--job=aggregate-candles --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --source-interval=1d --target-intervals=3d,1w --target-month=2026-06"
+.\gradlew.bat :weasel-batch:bootRun --args="--job=aggregate-candles --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --source-interval=1d --target-intervals=3d,1w,1M,1y --target-month=2026-06"
 5. 차트 윈도우 임베딩 생성(멀티스레딩)
 .\gradlew.bat :weasel-batch:bootRun --args="--job=generate-chart-window-features --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --target-month=2026-06"
 6.
@@ -99,7 +99,7 @@ Binance public data에서 해당 월의 monthly kline ZIP 파일을 찾는다.
 
 ```text
 5m,1h,1d 기본 캔들만 대상으로 한다.
-15m,30m,2h,4h,6h,8h,12h,3d,1w는 이후 파생봉 생성 단계에서 만든다.
+15m,30m,2h,4h,6h,8h,12h,3d,1w,1M,1y는 이후 파생봉 생성 단계에서 만든다.
 ```
 
 ## market_data_file 작업 상태
@@ -190,13 +190,13 @@ FAILED 재시도:
 ### 4-3. 1d 기반 파생봉
 
 ```powershell
-.\gradlew.bat :weasel-batch:bootRun --args="--job=aggregate-candles --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --source-interval=1d --target-intervals=3d,1w --target-month=$TARGET_MONTH"
+.\gradlew.bat :weasel-batch:bootRun --args="--job=aggregate-candles --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --source-interval=1d --target-intervals=3d,1w,1M,1y --target-month=$TARGET_MONTH"
 ```
 
 역할:
 
 ```text
-1d 기본 캔들에서 3d,1w 파생봉을 생성한다.
+1d 기본 캔들에서 3d,1w,1M,1y 파생봉을 생성한다. 주·월·년봉은 해당 기간에 존재하는 완료 일봉까지 반영하며, 검색 feature는 완성된 봉만 사용한다.
 3d는 symbol별 첫 1d open_time 기준 bucket을 사용한다.
 1w는 UTC Monday 00:00 기준 bucket을 사용한다.
 ```
@@ -322,7 +322,7 @@ order by ms.market_type, k.interval_code;
 
 ```text
 기본 캔들: 5m,1h,1d
-파생봉: 15m,30m,2h,4h,6h,8h,12h,3d,1w
+파생봉: 15m,30m,2h,4h,6h,8h,12h,3d,1w,1M,1y
 ```
 
 ### 6-3. 임베딩 row 존재 확인

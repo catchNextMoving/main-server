@@ -64,6 +64,7 @@ public class BinanceKlineCandleWriter {
                 volume = excluded.volume,
                 quote_asset_volume = excluded.quote_asset_volume,
                 trade_count = excluded.trade_count,
+                legacy_trade_count = null,
                 taker_buy_base_volume = excluded.taker_buy_base_volume,
                 taker_buy_quote_volume = excluded.taker_buy_quote_volume,
                 source_file_id = excluded.source_file_id,

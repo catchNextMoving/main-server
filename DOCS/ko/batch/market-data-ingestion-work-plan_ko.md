@@ -17,13 +17,13 @@ Binance 과거 차트 데이터를 대규모로 수집하기 위한 현재 작�
 - 멀티 프로세스 ingestion 전에는 별도 단일 프로세스 partition job으로 `kline_candle` 월별 파티션을 미리 준비한다.
 
 ## 저장 대상 interval
-초기 저장 대상 interval은 아래로 고정한다.
+현재 저장 대상 interval은 아래와 같다.
 
 ```text
 5m, 15m, 30m
 1h, 2h, 4h, 6h, 8h, 12h
 1d, 3d
-1w
+1w, 1M, 1y
 ```
 
 최소 분봉은 `5m`이다. `1m`은 현재 저장 대상이 아니다.
@@ -43,7 +43,7 @@ Binance 과거 차트 데이터를 대규모로 수집하기 위한 현재 작�
 ```text
 5m -> 15m, 30m
 1h -> 2h, 4h, 6h, 8h, 12h
-1d -> 3d, 1w
+1d -> 3d, 1w, 1M, 1y
 ```
 
 파생 interval은 저장된 기본 interval에서 직접 만든다. 예를 들어 `30m`은 `15m`에서 만들지 않고 `5m`에서 만든다.
@@ -74,10 +74,10 @@ market_symbol_id + interval_code + open_time
 
 ```text
 1h -> 2h,4h,6h,8h,12h
-1d -> 3d,1w
+1d -> 3d,1w,1M,1y
 ```
 
-완성된 묶음만 저장하고 `kline_candle`에 upsert하므로 같은 범위를 다시 실행해도 멱등적으로 동작한다.
+분·시간·3일봉은 완성된 묶음만 저장한다. 주·월·년봉은 해당 기간의 완료 일봉이 하나라도 있으면 저장하며, 같은 범위 재실행은 전체 기간 재집계와 upsert로 멱등성을 유지한다. 검색 feature는 완성봉만 사용한다. [주·월·년봉 정책](calendar-candle-backfill_ko.md)을 따른다.
 
 ### 단건 ZIP 수집
 특정 `market_type + symbol + interval + period_type + period_start` ZIP 하나를 다운로드하고 `kline_candle`에 upsert하는 흐름은 구현되어 있다.

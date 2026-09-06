@@ -142,9 +142,12 @@ public class DailyMarketDataPipelineService {
     }
 
     private void ensurePartitions(DailyMarketDataPipelineRequest request) {
-        YearMonth startMonth = YearMonth.from(request.sourceCheckRequest().targetDay());
-        YearMonth endMonth = YearMonth.from(request.sourceCheckRequest().targetDay().plusDays(1));
-        partitionManager.ensureMonthlyPartitions(startMonth, endMonth);
+        var day = request.sourceCheckRequest().targetDay();
+        if (request.sourceCheckRequest().intervals().contains("1d")) {
+            partitionManager.ensureDailyDerivedPartitions(day, day.plusDays(1));
+        } else {
+            partitionManager.ensureMonthlyPartitions(YearMonth.from(day), YearMonth.from(day.plusDays(1)));
+        }
     }
 
     private void ingestFiles(List<Long> dataFileIds, DailyMarketDataPipelineRequest request) {
@@ -204,7 +207,7 @@ public class DailyMarketDataPipelineService {
             ));
         }
         if (request.sourceCheckRequest().intervals().contains("1d")) {
-            requests.add(aggregationRequest(request, target, "1d", List.of("3d", "1w"), periodFilter));
+            requests.add(aggregationRequest(request, target, "1d", List.of("3d", "1w", "1M", "1y"), periodFilter));
         }
         return List.copyOf(requests);
     }

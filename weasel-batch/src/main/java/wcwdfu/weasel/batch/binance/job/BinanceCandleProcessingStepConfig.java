@@ -52,13 +52,16 @@ public class BinanceCandleProcessingStepConfig {
         JobRepository jobRepository,
         PlatformTransactionManager transactionManager,
         Environment environment,
-        KlineCandleAggregationService aggregationService
+        KlineCandleAggregationService aggregationService,
+        KlineCandlePartitionManager partitionManager
     ) {
         return new StepBuilder("aggregateKlineCandlesStep", jobRepository)
             .tasklet((contribution, chunkContext) -> {
-                KlineCandleAggregationResult result = aggregationService.aggregate(
-                    KlineCandleAggregationRequest.from(environment)
-                );
+                KlineCandleAggregationRequest request = KlineCandleAggregationRequest.from(environment);
+                if ("1d".equals(request.sourceInterval())) {
+                    partitionManager.ensureDailyDerivedPartitions(request.rangeStartInclusive(), request.rangeEndExclusive());
+                }
+                KlineCandleAggregationResult result = aggregationService.aggregate(request);
                 contribution.getStepExecution().getExecutionContext()
                     .putInt(AFFECTED_ROW_COUNT, result.affectedRowCount());
                 return RepeatStatus.FINISHED;

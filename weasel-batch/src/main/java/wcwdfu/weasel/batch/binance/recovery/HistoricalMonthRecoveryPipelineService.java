@@ -46,7 +46,8 @@ public class HistoricalMonthRecoveryPipelineService {
     public HistoricalMonthRecoveryResult run(HistoricalMonthRecoveryRequest request) {
         HistoricalMonthRecoveryManifest manifest = manifestService.prepare(request);
         if (!manifest.taskIds().isEmpty()) {
-            partitionManager.ensureMonthlyPartitions(request.targetMonth(), request.targetMonth());
+            partitionManager.ensureDailyDerivedPartitions(request.targetMonth().atDay(1),
+                request.targetMonth().plusMonths(1).atDay(1));
             executeTasks(manifest.taskIds(), request);
         }
 
@@ -186,7 +187,7 @@ public class HistoricalMonthRecoveryPipelineService {
         return List.of(
             aggregationRequest(target, request, "5m", List.of("15m", "30m"), periodFilter),
             aggregationRequest(target, request, "1h", List.of("2h", "4h", "6h", "8h", "12h"), periodFilter),
-            aggregationRequest(target, request, "1d", List.of("3d", "1w"), periodFilter)
+            aggregationRequest(target, request, "1d", List.of("3d", "1w", "1M", "1y"), periodFilter)
         );
     }
 
