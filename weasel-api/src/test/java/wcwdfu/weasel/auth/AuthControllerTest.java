@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
 import org.springframework.security.oauth2.core.user.OAuth2User;
@@ -52,8 +54,11 @@ class AuthControllerTest {
                 true
             ));
 
-        AuthMeResponse result = authController.me(user);
+        ResponseEntity<AuthMeResponse> response = authController.me(user);
+        AuthMeResponse result = response.getBody();
 
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(result).isNotNull();
         assertThat(result.provider()).isEqualTo("google");
         assertThat(result.sub()).isEqualTo("google-sub-123");
         assertThat(result.userId()).isEqualTo(1L);
@@ -62,6 +67,17 @@ class AuthControllerTest {
         assertThat(result.nickname()).isEqualTo("User");
         assertThat(result.tokenBalance()).isEqualTo(7L);
         assertThat(result.identityVerified()).isTrue();
+    }
+
+    @Test
+    void meShouldReturnUnauthorizedWhenPrincipalIsMissing() {
+        AuthMeService authMeService = Mockito.mock(AuthMeService.class);
+        AuthController authController = new AuthController(authMeService);
+
+        ResponseEntity<AuthMeResponse> response = authController.me(null);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(response.getBody()).isNull();
     }
 
     @Test
