@@ -29,6 +29,8 @@ class ChartSearchRecoveryServiceTest {
             .thenReturn(List.of(100L));
         when(searchRequestRepository.findTerminalIdsWithUndeletedAnalysisImages(any(Pageable.class)))
             .thenReturn(List.of(200L));
+        when(searchRequestRepository.findTerminalIdsWithUndeletedRejectedImages(any(Pageable.class)))
+            .thenReturn(List.of(300L));
 
         service.recover();
 
@@ -38,5 +40,6 @@ class ChartSearchRecoveryServiceTest {
             "Search execution was interrupted or exceeded its allowed time."
         );
         verify(jobService).cleanupAnalysisImage(200L);
+        verify(jobService).cleanupRejectedImage(300L);
     }
 }

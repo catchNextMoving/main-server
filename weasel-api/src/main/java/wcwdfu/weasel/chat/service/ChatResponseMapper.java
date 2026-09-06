@@ -42,6 +42,7 @@ public class ChatResponseMapper {
             message.getContent(),
             message.getContentJson(),
             attachments.stream()
+                .filter(attachment -> !attachment.isImageReplacementRequired())
                 .map(this::toAttachmentResponse)
                 .toList(),
             message.getCreatedAt().getEpochSecond()

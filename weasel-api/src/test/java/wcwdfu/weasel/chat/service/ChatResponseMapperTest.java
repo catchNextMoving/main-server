@@ -61,6 +61,9 @@ class ChatResponseMapperTest {
         assertThat(response.attachments()).singleElement()
             .extracting(item -> item.originalFilename())
             .isEqualTo("bitcoin chart 2026.png");
+
+        attachment.requireImageReplacement();
+        assertThat(mapper.toMessageResponse(message, List.of(attachment), 1).attachments()).isEmpty();
     }
 
     private ChatMessage message(ChatMessageRole role) {

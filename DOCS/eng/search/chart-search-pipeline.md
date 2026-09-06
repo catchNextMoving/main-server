@@ -73,9 +73,9 @@ metadata conflict                    -> ask for confirmation
 ```text
 1. Store USER chat_message and chat_attachment
 2. Create a temporary high-quality analysis image artifact for the search engine
-3. Create chart_search_request as RUNNING, including analysis_image_json
+3. Create chart_search_request as PENDING, including analysis_image_json and execution owner/lease
 4. Store ASSISTANT message with status RUNNING, inputPattern null, and resultSet null
-5. Call search engine POST /api/v1/searches/input-pattern with the analysis image and stage Idempotency-Key
+5. Start the job after commit, transition to RUNNING, and call POST /api/v1/searches/input-pattern with the analysis image and stage Idempotency-Key
 6. Store input_pattern, search_context, effective search options, and their hash
 7. Update ASSISTANT contentJson.inputPattern
 8. Notify frontend through SSE with RUNNING + stage=INPUT_PATTERN_READY
@@ -88,6 +88,8 @@ metadata conflict                    -> ask for confirmation
 ```
 
 Search-engine HTTP calls can be long-running. Spring should keep only the persistence steps inside short DB transactions and emit SSE after commit. Before leaving a transaction boundary, Spring builds plain request DTOs for the next search-engine call; long-running HTTP calls must not depend on a detached JPA entity.
+
+If step 5 returns `needs_clarification` / `image_replacement_required`, skip checkpoint persistence and `/results`. Persist `NEEDS_INPUT` / `IMAGE_REPLACEMENT_REQUIRED`, guidance, and attachment rejection in the same transaction, then publish through the existing Redis Pub/Sub → SSE path after commit. Reconnect snapshots and polling read the persisted state. File deletion and cleanup retries follow the [image input policy](../image/image-input-policy.md).
 
 ## Feature Draft
 ```text

@@ -319,6 +319,36 @@ GET /api/v1/chart-search/requests/{requestId}
 }
 ```
 
+이미지 재첨부 필요:
+
+검색엔진이 캔들 구조를 인식하지 못하면 아래 ASSISTANT `contentJson`으로 전달한다. SSE의 `assistantContentJson`, 상태 조회·재접속 스냅샷, 대화 이력에 같은 내용이 저장된다.
+
+```json
+{
+  "requestId": 100,
+  "status": "NEEDS_INPUT",
+  "stage": "ANALYZING_IMAGE",
+  "message": "차트정보를 인식할 수 없습니다. 다른 이미지를 첨부해 주세요.",
+  "requestedResultLimit": 20,
+  "requestedResultOffset": 0,
+  "inputPattern": null,
+  "resultSet": null,
+  "errorCode": "IMAGE_REPLACEMENT_REQUIRED",
+  "errorMessage": "차트정보를 인식할 수 없습니다. 다른 이미지를 첨부해 주세요.",
+  "warnings": [{
+    "code": "image_replacement_required",
+    "message": "차트정보를 인식할 수 없습니다. 다른 이미지를 첨부해 주세요."
+  }],
+  "missingFields": ["image"]
+}
+```
+
+- `NEEDS_INPUT` + `IMAGE_REPLACEMENT_REQUIRED`는 이미지 재첨부 요청이며 `FAILED` 오류 코드 목록에 포함되지 않는다. 현재 요청은 종료되며 `completedAt`이 설정된다. `stage`가 `ANALYZING_IMAGE`여도 로딩을 종료한다.
+- 후속 검색·자동 재시도·현재 요청의 폴링을 멈추고 새 이미지를 기존 메시지 업로드 API로 전송해 새 검색을 시작한다. 기존 이미지나 체크포인트를 재사용하지 않는다.
+- 해당 `userMessageId`의 거절된 검색 이미지와 로컬 미리보기를 제거하고 `ko`/`en` 재첨부 안내를 표시한다. 영어 권장 문구는 `We couldn't recognize chart information. Please attach another image.`이다.
+- 메인서버는 거절된 이미지의 표시본·미리보기·분석 임시본을 삭제한다. 첨부 조회는 즉시 404를 반환하고 대화 이력의 `attachments`에서도 제외한다. 삭제 실패 시 정리 작업에서 파일 삭제만 재시도한다.
+- 일반 메타데이터 보완 요청의 `SEARCH_NEEDS_INPUT` 처리와 표시 이미지 보존 정책은 유지한다.
+
 실패:
 
 ```json

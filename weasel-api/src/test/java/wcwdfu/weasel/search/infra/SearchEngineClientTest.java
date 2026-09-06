@@ -54,6 +54,39 @@ import wcwdfu.weasel.user.account.domain.UserAccount;
 class SearchEngineClientTest {
 
     @ParameterizedTest
+    @CsvSource({"true", "false"})
+    void imageReplacementIsReturnedWithoutRetryForBothSearchEndpoints(boolean progressive) throws IOException {
+        AtomicInteger attempts = new AtomicInteger();
+        try (TestSearchEngineServer server = TestSearchEngineServer.start(exchange -> {
+            attempts.incrementAndGet();
+            respond(exchange, 200, """
+                {
+                  "status": "needs_clarification",
+                  "warnings": [{"code": "image_replacement_required",
+                    "message": "차트정보를 인식할 수 없습니다. 다른 이미지를 첨부해 주세요."}],
+                  "missing_fields": ["image"]
+                }
+                """);
+        })) {
+            SearchEngineClient client = client(server);
+            SearchEngineSearchResponse response = progressive
+                ? client.inputPattern(SearchEngineSearchRequest.from(request()), "chart.png", imageContent())
+                : client.search(request(), imageContent());
+
+            assertThat(attempts.get()).isEqualTo(1);
+            assertThat(response.status()).isEqualTo("needs_clarification");
+            assertThat(response.missingFields()).containsExactly("image");
+            assertThat(response.warnings()).singleElement().satisfies(warning -> {
+                assertThat(warning.code()).isEqualTo("image_replacement_required");
+                assertThat(warning.message()).isEqualTo("차트정보를 인식할 수 없습니다. 다른 이미지를 첨부해 주세요.");
+            });
+            assertThat(response.inputPattern()).isNull();
+            assertThat(response.searchContext()).isNull();
+            assertThat(response.resultSet()).isNull();
+        }
+    }
+
+    @ParameterizedTest
     @CsvSource({"200", "400", "503"})
     void recordsHttpAttemptsWithBoundedUriAndStatus(int status) throws IOException {
         var meters = new SimpleMeterRegistry();
