@@ -61,6 +61,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/v1/public/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/market/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/community/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/auth/me").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/payments/portone/webhook").permitAll()
                 .requestMatchers("/api/v1/admin/**").authenticated()
                 .requestMatchers("/api/v1/community/**").authenticated()

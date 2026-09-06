@@ -3,7 +3,7 @@
   "title": "04 · PostgreSQL",
   "description": "PostgreSQL 연결, 트랜잭션, 캐시·I/O, 잠금과 장기 트랜잭션을 확인합니다.",
   "schemaVersion": 39,
-  "version": 3,
+  "version": 7,
   "editable": true,
   "refresh": "15s",
   "timezone": "browser",
@@ -82,7 +82,8 @@
       "options": {
         "legend": {
           "displayMode": "list",
-          "placement": "bottom"
+          "placement": "bottom",
+          "limit": 6
         },
         "tooltip": {
           "mode": "multi",
@@ -102,7 +103,7 @@
         "x": 12,
         "y": 3,
         "w": 12,
-        "h": 7
+        "h": 8
       },
       "description": "",
       "fieldConfig": {
@@ -131,7 +132,9 @@
       "options": {
         "legend": {
           "displayMode": "list",
-          "placement": "bottom"
+          "placement": "bottom",
+          "limit": 6,
+          "maxHeight": "60%"
         },
         "tooltip": {
           "mode": "multi",
@@ -149,9 +152,9 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 10,
+        "y": 11,
         "w": 12,
-        "h": 7
+        "h": 8
       },
       "description": "",
       "fieldConfig": {
@@ -188,7 +191,9 @@
       "options": {
         "legend": {
           "displayMode": "list",
-          "placement": "bottom"
+          "placement": "bottom",
+          "limit": 6,
+          "maxHeight": "60%"
         },
         "tooltip": {
           "mode": "multi",
@@ -206,7 +211,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 10,
+        "y": 11,
         "w": 12,
         "h": 7
       },
@@ -241,7 +246,8 @@
       "options": {
         "legend": {
           "displayMode": "list",
-          "placement": "bottom"
+          "placement": "bottom",
+          "limit": 6
         },
         "tooltip": {
           "mode": "multi",
@@ -259,7 +265,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 17,
+        "y": 19,
         "w": 12,
         "h": 7
       },
@@ -290,7 +296,8 @@
       "options": {
         "legend": {
           "displayMode": "list",
-          "placement": "bottom"
+          "placement": "bottom",
+          "limit": 6
         },
         "tooltip": {
           "mode": "multi",
@@ -308,7 +315,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 17,
+        "y": 19,
         "w": 12,
         "h": 7
       },
@@ -339,7 +346,8 @@
       "options": {
         "legend": {
           "displayMode": "list",
-          "placement": "bottom"
+          "placement": "bottom",
+          "limit": 6
         },
         "tooltip": {
           "mode": "multi",
@@ -357,7 +365,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 24,
+        "y": 26,
         "w": 12,
         "h": 7
       },
@@ -388,7 +396,8 @@
       "options": {
         "legend": {
           "displayMode": "list",
-          "placement": "bottom"
+          "placement": "bottom",
+          "limit": 6
         },
         "tooltip": {
           "mode": "multi",
@@ -406,7 +415,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 24,
+        "y": 26,
         "w": 12,
         "h": 7
       },
@@ -437,7 +446,8 @@
       "options": {
         "legend": {
           "displayMode": "list",
-          "placement": "bottom"
+          "placement": "bottom",
+          "limit": 6
         },
         "tooltip": {
           "mode": "multi",
@@ -455,9 +465,9 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 31,
+        "y": 33,
         "w": 12,
-        "h": 7
+        "h": 8
       },
       "description": "",
       "fieldConfig": {
@@ -486,7 +496,9 @@
       "options": {
         "legend": {
           "displayMode": "list",
-          "placement": "bottom"
+          "placement": "bottom",
+          "limit": 6,
+          "maxHeight": "60%"
         },
         "tooltip": {
           "mode": "multi",
@@ -504,9 +516,9 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 31,
+        "y": 33,
         "w": 12,
-        "h": 7
+        "h": 8
       },
       "description": "",
       "fieldConfig": {
@@ -551,12 +563,46 @@
       "options": {
         "legend": {
           "displayMode": "list",
-          "placement": "bottom"
+          "placement": "bottom",
+          "limit": 6,
+          "maxHeight": "60%"
         },
         "tooltip": {
           "mode": "multi",
           "sort": "desc"
         }
+      }
+    },
+    {
+      "id": 900300,
+      "title": "",
+      "type": "text",
+      "transparent": true,
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 12,
+        "h": 1
+      },
+      "options": {
+        "mode": "markdown",
+        "content": ""
+      }
+    },
+    {
+      "id": 901012,
+      "title": "",
+      "type": "text",
+      "transparent": true,
+      "gridPos": {
+        "x": 12,
+        "y": 18,
+        "w": 12,
+        "h": 1
+      },
+      "options": {
+        "mode": "markdown",
+        "content": ""
       }
     }
   ],

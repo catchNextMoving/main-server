@@ -2,7 +2,7 @@
   "uid": "__DASHBOARD_PREFIX__-search-engine",
   "title": "08 · Python · 검색엔진",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 5,
   "editable": false,
   "tags": [
     "catchnext",
@@ -384,7 +384,7 @@
         "x": 0,
         "y": 12,
         "w": 12,
-        "h": 7
+        "h": 10
       },
       "targets": [
         {
@@ -414,7 +414,9 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ]
+          ],
+          "limit": 6,
+          "maxHeight": "60%"
         },
         "tooltip": {
           "mode": "multi"
@@ -434,7 +436,7 @@
         "x": 12,
         "y": 12,
         "w": 12,
-        "h": 7
+        "h": 8
       },
       "targets": [
         {
@@ -464,7 +466,9 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ]
+          ],
+          "limit": 6,
+          "maxHeight": "60%"
         },
         "tooltip": {
           "mode": "multi"
@@ -482,9 +486,9 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 19,
+        "y": 22,
         "w": 12,
-        "h": 7
+        "h": 10
       },
       "targets": [
         {
@@ -514,7 +518,9 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ]
+          ],
+          "limit": 6,
+          "maxHeight": "60%"
         },
         "tooltip": {
           "mode": "multi"
@@ -532,9 +538,9 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 19,
+        "y": 22,
         "w": 12,
-        "h": 7
+        "h": 10
       },
       "targets": [
         {
@@ -564,7 +570,9 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ]
+          ],
+          "limit": 6,
+          "maxHeight": "60%"
         },
         "tooltip": {
           "mode": "multi"
@@ -579,7 +587,7 @@
       "panels": [],
       "gridPos": {
         "x": 0,
-        "y": 26,
+        "y": 32,
         "w": 24,
         "h": 1
       }
@@ -595,7 +603,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 27,
+        "y": 33,
         "w": 12,
         "h": 7
       },
@@ -646,9 +654,9 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 27,
+        "y": 33,
         "w": 12,
-        "h": 7
+        "h": 8
       },
       "targets": [
         {
@@ -678,7 +686,9 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ]
+          ],
+          "limit": 6,
+          "maxHeight": "60%"
         }
       }
     },
@@ -693,9 +703,9 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 34,
+        "y": 41,
         "w": 12,
-        "h": 7
+        "h": 10
       },
       "targets": [
         {
@@ -725,7 +735,9 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ]
+          ],
+          "limit": 6,
+          "maxHeight": "60%"
         },
         "tooltip": {
           "mode": "multi"
@@ -743,9 +755,9 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 34,
+        "y": 41,
         "w": 12,
-        "h": 7
+        "h": 10
       },
       "targets": [
         {
@@ -775,7 +787,9 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ]
+          ],
+          "limit": 6,
+          "maxHeight": "60%"
         },
         "tooltip": {
           "mode": "multi"
@@ -793,7 +807,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 41,
+        "y": 51,
         "w": 12,
         "h": 7
       },
@@ -825,7 +839,8 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ]
+          ],
+          "limit": 6
         },
         "tooltip": {
           "mode": "multi"
@@ -843,7 +858,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 41,
+        "y": 51,
         "w": 12,
         "h": 7
       },
@@ -875,7 +890,8 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ]
+          ],
+          "limit": 6
         },
         "tooltip": {
           "mode": "multi"
@@ -893,7 +909,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 48,
+        "y": 58,
         "w": 12,
         "h": 7
       },
@@ -925,7 +941,8 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ]
+          ],
+          "limit": 6
         },
         "tooltip": {
           "mode": "multi"
@@ -943,9 +960,9 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 48,
+        "y": 58,
         "w": 12,
-        "h": 7
+        "h": 8
       },
       "targets": [
         {
@@ -975,7 +992,9 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ]
+          ],
+          "limit": 6,
+          "maxHeight": "60%"
         },
         "tooltip": {
           "mode": "multi"
@@ -990,7 +1009,7 @@
       "panels": [],
       "gridPos": {
         "x": 0,
-        "y": 55,
+        "y": 66,
         "w": 24,
         "h": 1
       }
@@ -1006,7 +1025,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 56,
+        "y": 67,
         "w": 12,
         "h": 7
       },
@@ -1058,7 +1077,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 56,
+        "y": 67,
         "w": 12,
         "h": 7
       },
@@ -1109,7 +1128,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 63,
+        "y": 74,
         "w": 24,
         "h": 7
       },
@@ -1160,7 +1179,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 70,
+        "y": 81,
         "w": 24,
         "h": 8
       },
@@ -1195,7 +1214,7 @@
       "panels": [],
       "gridPos": {
         "x": 0,
-        "y": 78,
+        "y": 89,
         "w": 24,
         "h": 1
       }
@@ -1211,7 +1230,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 79,
+        "y": 90,
         "w": 12,
         "h": 7
       },
@@ -1243,7 +1262,8 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ]
+          ],
+          "limit": 6
         },
         "tooltip": {
           "mode": "multi"
@@ -1261,7 +1281,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 79,
+        "y": 90,
         "w": 12,
         "h": 7
       },
@@ -1293,7 +1313,8 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ]
+          ],
+          "limit": 6
         },
         "tooltip": {
           "mode": "multi"
@@ -1311,9 +1332,9 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 86,
+        "y": 97,
         "w": 12,
-        "h": 7
+        "h": 9
       },
       "targets": [
         {
@@ -1343,11 +1364,61 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ]
+          ],
+          "limit": 6,
+          "maxHeight": "60%"
         },
         "tooltip": {
           "mode": "multi"
         }
+      }
+    },
+    {
+      "id": 901212,
+      "title": "",
+      "type": "text",
+      "transparent": true,
+      "gridPos": {
+        "x": 12,
+        "y": 20,
+        "w": 12,
+        "h": 2
+      },
+      "options": {
+        "mode": "markdown",
+        "content": ""
+      }
+    },
+    {
+      "id": 902700,
+      "title": "",
+      "type": "text",
+      "transparent": true,
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 12,
+        "h": 1
+      },
+      "options": {
+        "mode": "markdown",
+        "content": ""
+      }
+    },
+    {
+      "id": 904800,
+      "title": "",
+      "type": "text",
+      "transparent": true,
+      "gridPos": {
+        "x": 0,
+        "y": 65,
+        "w": 12,
+        "h": 1
+      },
+      "options": {
+        "mode": "markdown",
+        "content": ""
       }
     }
   ],

@@ -3,7 +3,7 @@
   "title": "05 · Redis",
   "description": "세션 Redis와 검색 Redis를 구분하여 가용성·메모리·쓰기 거절을 확인합니다.",
   "schemaVersion": 39,
-  "version": 3,
+  "version": 7,
   "editable": true,
   "refresh": "15s",
   "timezone": "browser",
@@ -82,7 +82,8 @@
       "options": {
         "legend": {
           "displayMode": "list",
-          "placement": "bottom"
+          "placement": "bottom",
+          "limit": 6
         },
         "tooltip": {
           "mode": "multi",
@@ -131,7 +132,8 @@
       "options": {
         "legend": {
           "displayMode": "list",
-          "placement": "bottom"
+          "placement": "bottom",
+          "limit": 6
         },
         "tooltip": {
           "mode": "multi",
@@ -180,7 +182,8 @@
       "options": {
         "legend": {
           "displayMode": "list",
-          "placement": "bottom"
+          "placement": "bottom",
+          "limit": 6
         },
         "tooltip": {
           "mode": "multi",
@@ -229,7 +232,8 @@
       "options": {
         "legend": {
           "displayMode": "list",
-          "placement": "bottom"
+          "placement": "bottom",
+          "limit": 6
         },
         "tooltip": {
           "mode": "multi",
@@ -249,7 +253,7 @@
         "x": 0,
         "y": 17,
         "w": 12,
-        "h": 7
+        "h": 8
       },
       "description": "",
       "fieldConfig": {
@@ -278,7 +282,9 @@
       "options": {
         "legend": {
           "displayMode": "list",
-          "placement": "bottom"
+          "placement": "bottom",
+          "limit": 6,
+          "maxHeight": "60%"
         },
         "tooltip": {
           "mode": "multi",
@@ -327,7 +333,8 @@
       "options": {
         "legend": {
           "displayMode": "list",
-          "placement": "bottom"
+          "placement": "bottom",
+          "limit": 6
         },
         "tooltip": {
           "mode": "multi",
@@ -345,7 +352,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 24,
+        "y": 25,
         "w": 12,
         "h": 7
       },
@@ -376,7 +383,8 @@
       "options": {
         "legend": {
           "displayMode": "list",
-          "placement": "bottom"
+          "placement": "bottom",
+          "limit": 6
         },
         "tooltip": {
           "mode": "multi",
@@ -394,9 +402,9 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 24,
+        "y": 25,
         "w": 12,
-        "h": 7
+        "h": 8
       },
       "description": "",
       "fieldConfig": {
@@ -433,7 +441,9 @@
       "options": {
         "legend": {
           "displayMode": "list",
-          "placement": "bottom"
+          "placement": "bottom",
+          "limit": 6,
+          "maxHeight": "60%"
         },
         "tooltip": {
           "mode": "multi",
@@ -451,9 +461,9 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 31,
+        "y": 33,
         "w": 12,
-        "h": 7
+        "h": 8
       },
       "description": "",
       "fieldConfig": {
@@ -490,7 +500,9 @@
       "options": {
         "legend": {
           "displayMode": "list",
-          "placement": "bottom"
+          "placement": "bottom",
+          "limit": 6,
+          "maxHeight": "60%"
         },
         "tooltip": {
           "mode": "multi",
@@ -508,7 +520,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 31,
+        "y": 33,
         "w": 12,
         "h": 7
       },
@@ -539,12 +551,61 @@
       "options": {
         "legend": {
           "displayMode": "list",
-          "placement": "bottom"
+          "placement": "bottom",
+          "limit": 6
         },
         "tooltip": {
           "mode": "multi",
           "sort": "desc"
         }
+      }
+    },
+    {
+      "id": 901712,
+      "title": "",
+      "type": "text",
+      "transparent": true,
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 1
+      },
+      "options": {
+        "mode": "markdown",
+        "content": ""
+      }
+    },
+    {
+      "id": 902400,
+      "title": "",
+      "type": "text",
+      "transparent": true,
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 12,
+        "h": 1
+      },
+      "options": {
+        "mode": "markdown",
+        "content": ""
+      }
+    },
+    {
+      "id": 903112,
+      "title": "",
+      "type": "text",
+      "transparent": true,
+      "gridPos": {
+        "x": 12,
+        "y": 40,
+        "w": 12,
+        "h": 1
+      },
+      "options": {
+        "mode": "markdown",
+        "content": ""
       }
     }
   ],

@@ -1,5 +1,6 @@
 package wcwdfu.weasel.global.config;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
@@ -27,7 +28,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.HandlerMapping;
 import wcwdfu.weasel.admin.batch.api.AdminAuthenticationEntryPoint;
+import wcwdfu.weasel.auth.api.AuthController;
+import wcwdfu.weasel.auth.service.AuthMeService;
 import wcwdfu.weasel.auth.service.CustomOAuth2UserService;
 import wcwdfu.weasel.auth.service.CustomOidcUserService;
 import wcwdfu.weasel.common.api.PublicController;
@@ -38,7 +42,7 @@ import wcwdfu.weasel.payment.service.PortOneWebhookService;
 
 @Tag("medium")
 @ActiveProfiles("local")
-@WebMvcTest(controllers = {PublicController.class, PortOneWebhookController.class}, properties = {
+@WebMvcTest(controllers = {AuthController.class, PublicController.class, PortOneWebhookController.class}, properties = {
     "app.monitoring.enabled=true", "app.monitoring.password=test-monitoring-password"
 })
 @ContextConfiguration(classes = {
@@ -46,6 +50,7 @@ import wcwdfu.weasel.payment.service.PortOneWebhookService;
     MonitoringSecurityConfig.class,
     SecurityConfigTest.MetricsController.class,
     FrontendProperties.class,
+    AuthController.class,
     PublicController.class,
     PortOneWebhookController.class
 })
@@ -62,6 +67,9 @@ class SecurityConfigTest {
 
     @MockitoBean
     private CustomOidcUserService customOidcUserService;
+
+    @MockitoBean
+    private AuthMeService authMeService;
 
     @MockitoBean
     private CommunityAuthenticationEntryPoint communityAuthenticationEntryPoint;
@@ -126,6 +134,16 @@ class SecurityConfigTest {
         mockMvc.perform(get("/api/v1/public/ping"))
             .andExpect(status().isOk())
             .andExpect(cookie().exists(CSRF_COOKIE_NAME));
+    }
+
+    @Test
+    void currentUserEndpointReturnsUnauthorizedThroughControllerWhenLoggedOut() throws Exception {
+        MvcResult result = mockMvc.perform(get("/api/v1/auth/me"))
+            .andExpect(status().isUnauthorized())
+            .andReturn();
+
+        assertThat(result.getRequest().getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE))
+            .isEqualTo("/api/v1/auth/me");
     }
 
     @Test
