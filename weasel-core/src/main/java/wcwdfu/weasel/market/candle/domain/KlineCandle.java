@@ -63,9 +63,6 @@ public class KlineCandle {
     @Column(name = "trade_count")
     private Long tradeCount;
 
-    @Column(name = "legacy_trade_count")
-    private Integer legacyTradeCount;
-
     @Column(name = "is_complete", nullable = false)
     private boolean complete = true;
 
@@ -157,7 +154,7 @@ public class KlineCandle {
     }
 
     public Long getTradeCount() {
-        return tradeCount != null ? tradeCount : legacyTradeCount == null ? null : legacyTradeCount.longValue();
+        return tradeCount;
     }
 
     public MarketDataFile getSourceFile() {

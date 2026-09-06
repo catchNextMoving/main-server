@@ -55,6 +55,7 @@ class CalendarCandleAggregationIntegrationTest {
         jdbc.execute("set local time zone 'America/New_York'");
         ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/migration/V2__create_market_data_tables.sql"));
         ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/migration/V35__add_calendar_candle_intervals.sql"));
+        ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/migration/V36__consolidate_candle_trade_count.sql"));
         jdbc.execute("create table test_candles partition of kline_candle default");
         jdbc.update("""
             insert into market_symbol (id, exchange, market_type, symbol, quote_asset, status, created_at, updated_at)
@@ -203,12 +204,25 @@ class CalendarCandleAggregationIntegrationTest {
     }
 
     @Test
-    void aggregatesExistingLegacyCountsTogetherWithNewCounts() {
+    void aggregatesBigintCountsWithoutTruncationAndDoesNotDoubleCountOnRerun() {
         addDays("2025-05-01", 3);
-        jdbc.update("update kline_candle set legacy_trade_count = 123, trade_count = null where open_time = ?",
+        jdbc.update("update kline_candle set trade_count = 3000000000 where open_time = ?",
             timestamp("2025-05-01"));
         aggregate("2025-05-03", "2025-05-03", "1M");
-        assertThat(candle("1M", "2025-05-01").get("trade_count")).isEqualTo(200_000_123L);
+        aggregate("2025-05-03", "2025-05-03", "1M");
+        assertThat(candle("1M", "2025-05-01").get("trade_count")).isEqualTo(3_200_000_000L);
+    }
+
+    @Test
+    void aggregationPreservesUnknownCountsAndDistinguishesZero() {
+        addDays("2025-05-01", 3);
+        jdbc.update("update kline_candle set trade_count = null");
+        aggregate("2025-05-03", "2025-05-03", "1M");
+        assertThat(candle("1M", "2025-05-01").get("trade_count")).isNull();
+        jdbc.update("update kline_candle set trade_count = 0 where interval_code = '1d' and open_time = ?",
+            timestamp("2025-05-01"));
+        aggregate("2025-05-03", "2025-05-03", "1M");
+        assertThat(candle("1M", "2025-05-01").get("trade_count")).isEqualTo(0L);
     }
 
     private void aggregate(String start, String end, String... intervals) {

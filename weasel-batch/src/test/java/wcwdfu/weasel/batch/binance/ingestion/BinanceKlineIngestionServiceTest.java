@@ -147,7 +147,7 @@ class BinanceKlineIngestionServiceTest {
             java.math.BigDecimal.ONE,
             java.math.BigDecimal.ONE,
             java.math.BigDecimal.ONE,
-            1,
+            1L,
             java.math.BigDecimal.ONE,
             java.math.BigDecimal.ONE
         );
@@ -285,7 +285,7 @@ class BinanceKlineIngestionServiceTest {
             java.math.BigDecimal.ONE,
             java.math.BigDecimal.ONE,
             java.math.BigDecimal.ONE,
-            1,
+            1L,
             java.math.BigDecimal.ONE,
             java.math.BigDecimal.ONE
         );

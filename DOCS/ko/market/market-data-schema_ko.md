@@ -136,7 +136,7 @@ market_symbol_id + interval_code + open_time
 
 `kline_candle`에는 별도 bigint surrogate id를 두지 않는다. candle의 자연 식별자만으로 upsert와 조회가 가능하다.
 
-`trade_count`가 null이면 기존 `legacy_trade_count`를 읽는다. 신규 적재·집계는 bigint `trade_count`를 사용한다. `is_complete`는 주·월·년봉의 일봉이 전부 있을 때만 true이며, 형성 중이거나 일봉이 부족한 봉도 조회용으로 저장한다. [집계·보충 정책](../batch/calendar-candle-backfill_ko.md)을 참고한다.
+거래 횟수는 단일 bigint `trade_count`로 읽고 적재·집계한다. null은 거래 횟수 미상을, 0은 실제 거래 없음을 뜻한다. `is_complete`는 주·월·년봉의 일봉이 전부 있을 때만 true이며, 형성 중이거나 일봉이 부족한 봉도 조회용으로 저장한다. [집계·보충 정책](../batch/calendar-candle-backfill_ko.md)을 참고한다.
 
 주요 컬럼:
 
@@ -155,7 +155,6 @@ close_price numeric(38, 18)
 volume numeric(38, 18)
 quote_asset_volume numeric(38, 18)
 trade_count bigint nullable
-legacy_trade_count integer nullable
 is_complete boolean not null default true
 taker_buy_base_volume numeric(38, 18)
 taker_buy_quote_volume numeric(38, 18)
