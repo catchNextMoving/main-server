@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import wcwdfu.weasel.batch.binance.dto.KlineCandleAggregationRequest;
 import wcwdfu.weasel.batch.binance.dto.KlineCandleAggregationResult;
 import wcwdfu.weasel.market.candle.domain.KlineInterval;
+import wcwdfu.weasel.market.candle.domain.CalendarCandlePeriod;
 import wcwdfu.weasel.market.candle.infra.KlineIntervalRepository;
 import wcwdfu.weasel.market.symbol.domain.MarketType;
 
@@ -21,12 +22,15 @@ import wcwdfu.weasel.market.symbol.domain.MarketType;
 public class KlineCandleAggregationService {
 
     private static final Logger log = LoggerFactory.getLogger(KlineCandleAggregationService.class);
-    private static final int WEEK_ANCHOR_OFFSET_SECONDS = 4 * 24 * 60 * 60;
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
     private final KlineIntervalRepository intervalRepository;
 
     public KlineCandleAggregationResult aggregate(KlineCandleAggregationRequest request) {
+        if ("1d".equals(request.sourceInterval()) && request.symbols().size() != 1
+            && request.targetIntervals().stream().anyMatch(code -> CalendarCandlePeriod.fromCode(code) != null)) {
+            return aggregateBySymbol(request);
+        }
         KlineInterval sourceInterval = findInterval(request.sourceInterval());
         int affectedRowCount = 0;
 
@@ -51,38 +55,63 @@ public class KlineCandleAggregationService {
         return new KlineCandleAggregationResult(affectedRowCount);
     }
 
+    private KlineCandleAggregationResult aggregateBySymbol(KlineCandleAggregationRequest request) {
+        List<KlineCandleAggregationRequest> symbolRequests = jdbcTemplate.query("""
+            select market_type, symbol from market_symbol
+            where exchange = 'BINANCE'
+              and (:marketTypesEmpty = true or market_type in (:marketTypes))
+              and (:symbolsEmpty = true or symbol in (:symbols))
+              and (:quoteAssetsEmpty = true or quote_asset in (:quoteAssets))
+            order by market_type, symbol
+            """, filterParameters(request), (rs, row) -> new KlineCandleAggregationRequest(
+                List.of(MarketType.valueOf(rs.getString("market_type"))), List.of(rs.getString("symbol")),
+                request.quoteAssets(), request.sourceInterval(), request.targetIntervals(), request.periodFilter()));
+        int affectedRows = 0;
+        int processedSymbols = 0;
+        for (var symbolRequest : symbolRequests) {
+            affectedRows += aggregate(symbolRequest).affectedRowCount();
+            processedSymbols++;
+            if (processedSymbols % 100 == 0 || processedSymbols == symbolRequests.size()) {
+                log.info("Calendar candle aggregation progress. processedSymbols={}, totalSymbols={}, affectedRows={}",
+                    processedSymbols, symbolRequests.size(), affectedRows);
+            }
+        }
+        return new KlineCandleAggregationResult(affectedRows);
+    }
+
     private int aggregateTargetInterval(
         KlineCandleAggregationRequest request,
         KlineInterval sourceInterval,
         KlineInterval targetInterval
     ) {
-        int expectedSourceCount = targetInterval.getDurationMinutes() / sourceInterval.getDurationMinutes();
-        int targetSeconds = targetInterval.getDurationMinutes() * 60;
-        int lastSourceOffsetSeconds = (expectedSourceCount - 1) * sourceInterval.getDurationMinutes() * 60;
         KlineCandleAggregationBucketPolicy bucketPolicy = KlineCandleAggregationBucketPolicy.from(
             sourceInterval,
             targetInterval
         );
+        CalendarCandlePeriod calendarPeriod = bucketPolicy.calendarPeriod();
+        int expectedSourceCount = calendarPeriod == null
+            ? targetInterval.getDurationMinutes() / sourceInterval.getDurationMinutes() : 0;
+        int targetSeconds = calendarPeriod == null ? targetInterval.getDurationMinutes() * 60 : 0;
+        int lastSourceOffsetSeconds = calendarPeriod == null
+            ? (expectedSourceCount - 1) * sourceInterval.getDurationMinutes() * 60 : 0;
         Instant rangeStart = request.rangeStartInclusive().atStartOfDay().toInstant(ZoneOffset.UTC);
         Instant rangeEnd = request.rangeEndExclusive().atStartOfDay().toInstant(ZoneOffset.UTC);
+        Instant sourceStart = calendarPeriod == null ? rangeStart.minusSeconds(lastSourceOffsetSeconds)
+            : calendarPeriod.start(request.rangeStartInclusive()).atStartOfDay().toInstant(ZoneOffset.UTC);
+        Instant sourceEnd = calendarPeriod == null ? rangeEnd.plusSeconds(lastSourceOffsetSeconds)
+            : calendarPeriod.endExclusive(request.rangeEndExclusive().minusDays(1))
+                .atStartOfDay().toInstant(ZoneOffset.UTC);
 
-        MapSqlParameterSource parameters = new MapSqlParameterSource()
+        MapSqlParameterSource parameters = filterParameters(request)
             .addValue("sourceInterval", sourceInterval.getCode())
             .addValue("targetInterval", targetInterval.getCode())
             .addValue("targetSeconds", targetSeconds)
             .addValue("expectedSourceCount", expectedSourceCount)
             .addValue("lastSourceOffsetSeconds", lastSourceOffsetSeconds)
-            .addValue("weekAnchorOffsetSeconds", WEEK_ANCHOR_OFFSET_SECONDS)
             .addValue("rangeStartTime", Timestamp.from(rangeStart))
             .addValue("rangeEndTime", Timestamp.from(rangeEnd))
-            .addValue("sourceStartTime", Timestamp.from(rangeStart.minusSeconds(lastSourceOffsetSeconds)))
-            .addValue("sourceEndTime", Timestamp.from(rangeEnd.plusSeconds(lastSourceOffsetSeconds)))
-            .addValue("marketTypes", enumFilterValues(request.marketTypes()))
-            .addValue("marketTypesEmpty", request.marketTypes().isEmpty())
-            .addValue("symbols", stringFilterValues(request.symbols()))
-            .addValue("symbolsEmpty", request.symbols().isEmpty())
-            .addValue("quoteAssets", stringFilterValues(request.quoteAssets()))
-            .addValue("quoteAssetsEmpty", request.quoteAssets().isEmpty());
+            .addValue("sourceStartTime", Timestamp.from(sourceStart))
+            .addValue("sourceEndTime", Timestamp.from(sourceEnd));
 
         int affectedRows = jdbcTemplate.update(KlineCandleAggregationSql.upsertSql(bucketPolicy), parameters);
 
@@ -104,6 +133,16 @@ public class KlineCandleAggregationService {
             .orElseThrow(() -> new IllegalArgumentException("Unsupported kline interval: " + code));
     }
 
+    private MapSqlParameterSource filterParameters(KlineCandleAggregationRequest request) {
+        return new MapSqlParameterSource()
+            .addValue("marketTypes", enumFilterValues(request.marketTypes()))
+            .addValue("marketTypesEmpty", request.marketTypes().isEmpty())
+            .addValue("symbols", stringFilterValues(request.symbols()))
+            .addValue("symbolsEmpty", request.symbols().isEmpty())
+            .addValue("quoteAssets", stringFilterValues(request.quoteAssets()))
+            .addValue("quoteAssetsEmpty", request.quoteAssets().isEmpty());
+    }
+
     private List<String> enumFilterValues(List<MarketType> values) {
         if (values.isEmpty()) {
             return List.of("__NONE__");
@@ -119,6 +158,11 @@ public class KlineCandleAggregationService {
     }
 
     private void validateIntervalPair(KlineInterval sourceInterval, KlineInterval targetInterval) {
+        if ("1d".equals(sourceInterval.getCode())
+            && CalendarCandlePeriod.fromCode(targetInterval.getCode()) != null) return;
+        if (sourceInterval.getDurationMinutes() == null || targetInterval.getDurationMinutes() == null) {
+            throw new IllegalArgumentException("Calendar candles must be aggregated from 1d candles.");
+        }
         if (targetInterval.getDurationMinutes() <= sourceInterval.getDurationMinutes()) {
             throw new IllegalArgumentException("target interval must be greater than source interval.");
         }

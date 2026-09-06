@@ -1,6 +1,8 @@
 package wcwdfu.weasel.batch.binance.ingestion;
 
 import java.time.YearMonth;
+import java.time.LocalDate;
+import wcwdfu.weasel.market.candle.domain.CalendarCandlePeriod;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -14,6 +16,13 @@ public class KlineCandlePartitionManager {
     private static final Logger log = LoggerFactory.getLogger(KlineCandlePartitionManager.class);
 
     private final JdbcTemplate jdbcTemplate;
+
+    public int ensureDailyDerivedPartitions(LocalDate start, LocalDate endExclusive) {
+        LocalDate yearStart = CalendarCandlePeriod.YEAR.start(start);
+        LocalDate weekStart = CalendarCandlePeriod.WEEK.start(start);
+        LocalDate firstOpen = yearStart.isBefore(weekStart) ? yearStart : weekStart;
+        return ensureMonthlyPartitions(YearMonth.from(firstOpen), YearMonth.from(endExclusive));
+    }
 
     public int ensureMonthlyPartitions(YearMonth startMonth, YearMonth endMonth) {
         if (startMonth.isAfter(endMonth)) {

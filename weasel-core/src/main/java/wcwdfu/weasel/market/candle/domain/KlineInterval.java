@@ -16,8 +16,8 @@ public class KlineInterval {
     @Column(length = 10)
     private String code;
 
-    @Column(name = "duration_minutes", nullable = false)
-    private int durationMinutes;
+    @Column(name = "duration_minutes")
+    private Integer durationMinutes;
 
     @Column(nullable = false)
     private boolean enabled;
@@ -31,7 +31,7 @@ public class KlineInterval {
     protected KlineInterval() {
     }
 
-    public KlineInterval(String code, int durationMinutes, boolean enabled) {
+    public KlineInterval(String code, Integer durationMinutes, boolean enabled) {
         this.code = code;
         this.durationMinutes = durationMinutes;
         this.enabled = enabled;
@@ -41,7 +41,7 @@ public class KlineInterval {
         return code;
     }
 
-    public int getDurationMinutes() {
+    public Integer getDurationMinutes() {
         return durationMinutes;
     }
 

@@ -82,8 +82,14 @@ class HistoricalMonthRecoveryPipelineServiceTest {
         HistoricalMonthRecoveryResult result = service.run(request);
 
         assertThat(result).isEqualTo(expected);
-        verify(partitionManager).ensureMonthlyPartitions(request.targetMonth(), request.targetMonth());
-        verify(aggregationService, times(3)).aggregate(any());
+        verify(partitionManager).ensureDailyDerivedPartitions(request.targetMonth().atDay(1),
+            request.targetMonth().plusMonths(1).atDay(1));
+        var aggregationCaptor = ArgumentCaptor.forClass(
+            wcwdfu.weasel.batch.binance.dto.KlineCandleAggregationRequest.class);
+        verify(aggregationService, times(3)).aggregate(aggregationCaptor.capture());
+        assertThat(aggregationCaptor.getAllValues()).filteredOn(value -> value.sourceInterval().equals("1d"))
+            .singleElement().satisfies(value ->
+                assertThat(value.targetIntervals()).containsExactly("3d", "1w", "1M", "1y"));
         verify(stateService).completeIngestion(
             org.mockito.ArgumentMatchers.eq(41L),
             org.mockito.ArgumentMatchers.anyString(),

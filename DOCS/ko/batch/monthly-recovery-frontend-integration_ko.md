@@ -31,7 +31,7 @@ Feature 생성까지 기존 `runHistoricalMonthRecoveryJob`을 실행한다.
 카탈로그를 검사한다. 대상 월 원본의 존재 여부가 실제 복구 대상을 결정한다.
 
 quote asset은 `USDT`, 기준봉은 `5m,1h,1d`로 고정한다. 월별 요청에는 기준봉/단계/worker 선택 필드가 없다.
-파생 캔들은 `15m,30m,2h,4h,6h,8h,12h,3d,1w`까지 만들며 Feature 범위는 배치 서버 정책을 따른다.
+파생 캔들은 `15m,30m,2h,4h,6h,8h,12h,3d,1w,1M,1y`까지 만들며 Feature 범위는 배치 서버 정책을 따른다.
 
 ## 응답과 상태 조회
 

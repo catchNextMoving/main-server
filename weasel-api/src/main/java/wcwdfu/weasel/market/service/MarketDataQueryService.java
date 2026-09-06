@@ -1,6 +1,8 @@
 package wcwdfu.weasel.market.service;
 
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -22,6 +24,7 @@ import wcwdfu.weasel.market.api.response.MarketCatalogInstrumentTypeResponse;
 import wcwdfu.weasel.market.api.response.MarketCatalogResponse;
 import wcwdfu.weasel.market.api.response.MarketListingResponse;
 import wcwdfu.weasel.market.candle.domain.KlineCandle;
+import wcwdfu.weasel.market.candle.domain.CalendarCandlePeriod;
 import wcwdfu.weasel.market.candle.domain.KlineInterval;
 import wcwdfu.weasel.market.candle.infra.KlineCandleRepository;
 import wcwdfu.weasel.market.candle.infra.KlineIntervalRepository;
@@ -47,7 +50,9 @@ public class MarketDataQueryService {
         "12h",
         "1d",
         "3d",
-        "1w"
+        "1w",
+        "1M",
+        "1y"
     );
     private final MarketSymbolRepository marketSymbolRepository;
     private final KlineIntervalRepository intervalRepository;
@@ -188,17 +193,7 @@ public class MarketDataQueryService {
     }
 
     private void assertCandleRangeWithinLimit(TimeRange timeRange, KlineInterval interval) {
-        long durationSeconds = interval.getDurationMinutes() * 60L;
-        if (durationSeconds <= 0L) {
-            throw new MarketApiException(
-                HttpStatus.BAD_REQUEST,
-                "MARKET_TIMEFRAME_NOT_SUPPORTED",
-                "Unsupported market timeframe.",
-                Map.of("timeframe", interval.getCode())
-            );
-        }
-        long rangeSeconds = timeRange.end().getEpochSecond() - timeRange.start().getEpochSecond();
-        long estimatedCount = (rangeSeconds / durationSeconds) + 1L;
+        long estimatedCount = estimatedCandleCount(timeRange, interval);
         if (estimatedCount > MAX_CANDLE_COUNT) {
             throw new MarketApiException(
                 HttpStatus.BAD_REQUEST,
@@ -211,6 +206,27 @@ public class MarketDataQueryService {
                 )
             );
         }
+    }
+
+    private long estimatedCandleCount(TimeRange timeRange, KlineInterval interval) {
+        CalendarCandlePeriod period = CalendarCandlePeriod.fromCode(interval.getCode());
+        if (period == CalendarCandlePeriod.MONTH || period == CalendarCandlePeriod.YEAR) {
+            var start = period.start(timeRange.start().atZone(ZoneOffset.UTC).toLocalDate());
+            var end = period.start(timeRange.end().atZone(ZoneOffset.UTC).toLocalDate());
+            ChronoUnit unit = period == CalendarCandlePeriod.MONTH ? ChronoUnit.MONTHS : ChronoUnit.YEARS;
+            return unit.between(start, end) + 1;
+        }
+        long durationSeconds = interval.getDurationMinutes() == null ? 0L : interval.getDurationMinutes() * 60L;
+        if (durationSeconds <= 0L) {
+            throw new MarketApiException(
+                HttpStatus.BAD_REQUEST,
+                "MARKET_TIMEFRAME_NOT_SUPPORTED",
+                "Unsupported market timeframe.",
+                Map.of("timeframe", interval.getCode())
+            );
+        }
+        long rangeSeconds = timeRange.end().getEpochSecond() - timeRange.start().getEpochSecond();
+        return (rangeSeconds / durationSeconds) + 1L;
     }
 
     private MarketListingResponse toListing(MarketSymbol symbol, List<String> supportedTimeframes) {

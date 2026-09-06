@@ -109,7 +109,12 @@ class DailyMarketDataPipelineServiceTest {
         assertThat(result.status()).isEqualTo(DailyMarketDataRunStatus.WAITING_SOURCE);
         verify(ingestionService).ingest(first);
         verify(ingestionService).ingest(second);
-        verify(aggregationService, org.mockito.Mockito.times(3)).aggregate(any());
+        var aggregationCaptor = org.mockito.ArgumentCaptor.forClass(
+            wcwdfu.weasel.batch.binance.dto.KlineCandleAggregationRequest.class);
+        verify(aggregationService, org.mockito.Mockito.times(3)).aggregate(aggregationCaptor.capture());
+        assertThat(aggregationCaptor.getAllValues()).filteredOn(value -> value.sourceInterval().equals("1d"))
+            .singleElement().satisfies(value ->
+                assertThat(value.targetIntervals()).containsExactly("3d", "1w", "1M", "1y"));
         InOrder stages = inOrder(symbolStateService, featureService);
         stages.verify(symbolStateService).recordIngestionProgress(eq(100L), any(), eq(fileSummary));
         stages.verify(symbolStateService)

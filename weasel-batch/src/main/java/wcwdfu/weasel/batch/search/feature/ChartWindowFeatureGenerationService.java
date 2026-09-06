@@ -276,6 +276,7 @@ public class ChartWindowFeatureGenerationService {
             from kline_candle
             where market_symbol_id = :marketSymbolId
               and interval_code = :interval
+              and is_complete = true
               and open_time >= :startTime
               and open_time < :endTime
             order by open_time asc
@@ -292,6 +293,7 @@ public class ChartWindowFeatureGenerationService {
             from kline_candle
             where market_symbol_id = :marketSymbolId
               and interval_code = :interval
+              and is_complete = true
             order by open_time asc
             limit 1
             """, parameters, (rs, rowNum) -> rs.getTimestamp("open_time").toInstant());

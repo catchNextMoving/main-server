@@ -65,12 +65,11 @@ class KlineCandleAggregationServiceTest {
 
         assertThat(asInstant(parameters, "rangeStartTime")).isEqualTo(Instant.parse("2026-05-20T00:00:00Z"));
         assertThat(asInstant(parameters, "rangeEndTime")).isEqualTo(Instant.parse("2026-05-21T00:00:00Z"));
-        assertThat(asInstant(parameters, "sourceStartTime")).isEqualTo(Instant.parse("2026-05-14T00:00:00Z"));
-        assertThat(asInstant(parameters, "sourceEndTime")).isEqualTo(Instant.parse("2026-05-27T00:00:00Z"));
-        assertThat(parameters.getValue("expectedSourceCount")).isEqualTo(7);
+        assertThat(asInstant(parameters, "sourceStartTime")).isEqualTo(Instant.parse("2026-05-18T00:00:00Z"));
+        assertThat(asInstant(parameters, "sourceEndTime")).isEqualTo(Instant.parse("2026-05-25T00:00:00Z"));
         assertThat(sqlCaptor.getValue())
             .contains("bucket_open_time < :rangeEndTime")
-            .contains("bucket_open_time + (:targetSeconds * interval '1 second') > :rangeStartTime");
+            .contains("bucket_end_time > :rangeStartTime");
     }
 
     private Instant asInstant(MapSqlParameterSource parameters, String name) {
