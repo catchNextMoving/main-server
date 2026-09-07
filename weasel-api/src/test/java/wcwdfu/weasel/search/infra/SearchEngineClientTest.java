@@ -50,6 +50,7 @@ import wcwdfu.weasel.search.domain.ChartSearchSourceDateRange;
 import wcwdfu.weasel.search.domain.ChartSearchSymbolMode;
 import wcwdfu.weasel.search.domain.ChartSearchTimeframeMode;
 import wcwdfu.weasel.user.account.domain.UserAccount;
+import wcwdfu.weasel.user.account.domain.AccountTier;
 
 class SearchEngineClientTest {
 
@@ -236,6 +237,7 @@ class SearchEngineClientTest {
             assertThat(response.effectiveSearchOptions().topK()).isEqualTo(20);
             assertThat(response.effectiveSearchOptionsHash()).isEqualTo("effective-options-hash");
             assertThat(captured.get().path()).isEqualTo("/api/v1/searches/input-pattern");
+            assertThat(captured.get().body()).contains("\"account_tier\":\"FREE\"");
             assertThat(captured.get().idempotencyKey())
                 .isEqualTo("chart-search:100:input-pattern");
             assertThat(captured.get().contentType()).startsWith("multipart/form-data");
@@ -269,6 +271,7 @@ class SearchEngineClientTest {
 
             assertThat(response.resultSet()).containsEntry("resultCount", 0);
             assertThat(captured.get().path()).isEqualTo("/api/v1/searches/results");
+            assertThat(captured.get().body()).contains("\"account_tier\":\"PAID\"");
             assertThat(captured.get().idempotencyKey()).isEqualTo("chart-search:100:results");
             assertThat(captured.get().contentType()).startsWith("application/json");
             assertThat(captured.get().body()).contains("\"request_id\":\"100\"");
@@ -472,6 +475,7 @@ class SearchEngineClientTest {
     private SearchEngineResultsRequest preparedResultsRequest() {
         return new SearchEngineResultsRequest(
             "100",
+            AccountTier.PAID,
             new ChartSearchInputPattern(
                 null,
                 null,
@@ -589,7 +593,7 @@ class SearchEngineClientTest {
         );
         ReflectionTestUtils.setField(attachment, "id", 30L);
         ChartSearchRequest request = new ChartSearchRequest(
-            user,
+            user, AccountTier.FREE,
             thread,
             userMessage,
             attachment,

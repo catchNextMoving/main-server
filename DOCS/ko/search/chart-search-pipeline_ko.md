@@ -358,6 +358,13 @@ feature generation batch는 기본적으로 symbol 단위 멀티스레딩으로 
 
 현재 단계에서는 별도 queue/status 테이블을 만들지 않는다. 따라서 ingestion의 `FOR UPDATE SKIP LOCKED` 멀티프로세스 claim 방식과 달리, 같은 범위의 feature generation job을 여러 프로세스에서 동시에 실행하는 것을 기본 확장 방식으로 보지 않는다.
 
+## 검색 이용 등급
+메인서버는 검색 접수 시 [계정 이용 등급](../user/account_ko.md#이용-등급)을 계산해 `chart_search_request.account_tier`에 저장한다.
+V38 migration은 기존 검색 기록과 이전 서버가 생성하는 요청의 기본값을 `FREE`로 설정한다.
+`SearchEngineSearchRequest`와 `SearchEngineResultsRequest`는 저장된 등급을 최상위 `account_tier`로 전달한다.
+사용자 검색 설정과 검색엔진 응답의 `search_context`는 등급의 근거가 아니다. 두 단계 호출과 자동 재시도에서는 구독을 다시 조회하지 않는다.
+검색엔진 측 기능 분기와 호환 처리 기준은 [검색엔진 연동 계약](search-engine-server/search-engine-server-contract_ko.md#이용-등급-전달)을 따른다.
+
 ## 메인 서버 처리 흐름
 ```text
 1. USER chat_message / chat_attachment 저장

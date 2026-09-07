@@ -16,6 +16,7 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import wcwdfu.weasel.chat.domain.ChatAttachment;
@@ -23,6 +24,7 @@ import wcwdfu.weasel.chat.domain.ChatMessage;
 import wcwdfu.weasel.chat.domain.ChatThread;
 import wcwdfu.weasel.market.candle.domain.KlineInterval;
 import wcwdfu.weasel.user.account.domain.UserAccount;
+import wcwdfu.weasel.user.account.domain.AccountTier;
 
 @Entity
 @Table(name = "chart_search_request")
@@ -35,6 +37,10 @@ public class ChartSearchRequest {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "user_id", nullable = false)
     private UserAccount userAccount;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "account_tier", nullable = false, updatable = false, length = 20)
+    private AccountTier accountTier = AccountTier.FREE;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "thread_id", nullable = false)
@@ -168,6 +174,7 @@ public class ChartSearchRequest {
 
     public ChartSearchRequest(
         UserAccount userAccount,
+        AccountTier accountTier,
         ChatThread thread,
         ChatMessage userMessage,
         ChatAttachment imageAttachment,
@@ -186,6 +193,7 @@ public class ChartSearchRequest {
     ) {
         this(
             userAccount,
+            accountTier,
             thread,
             userMessage,
             imageAttachment,
@@ -207,6 +215,7 @@ public class ChartSearchRequest {
 
     public ChartSearchRequest(
         UserAccount userAccount,
+        AccountTier accountTier,
         ChatThread thread,
         ChatMessage userMessage,
         ChatAttachment imageAttachment,
@@ -225,6 +234,7 @@ public class ChartSearchRequest {
         Map<String, Object> searchSettingsJson
     ) {
         this.userAccount = userAccount;
+        this.accountTier = Objects.requireNonNull(accountTier, "Account tier is required.");
         this.thread = thread;
         this.userMessage = userMessage;
         this.imageAttachment = imageAttachment;
@@ -251,6 +261,10 @@ public class ChartSearchRequest {
 
     public UserAccount getUserAccount() {
         return userAccount;
+    }
+
+    public AccountTier getAccountTier() {
+        return accountTier;
     }
 
     public ChatThread getThread() {

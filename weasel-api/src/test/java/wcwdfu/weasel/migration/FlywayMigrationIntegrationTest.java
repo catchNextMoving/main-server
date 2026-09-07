@@ -3,6 +3,7 @@ package wcwdfu.weasel.migration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
@@ -132,6 +133,42 @@ class FlywayMigrationIntegrationTest {
             .locations("classpath:db/migration")
             .cleanDisabled(false)
             .load();
+    }
+
+    @Test
+    void accountTierMigrationBackfillsLegacyRowsAndRejectsUnsupportedTiers() throws Exception {
+        String schema = "flyway_tier_it_" + UUID.randomUUID().toString().replace("-", "");
+        try (Connection connection = connection(); Statement statement = connection.createStatement()) {
+            statement.execute("create schema " + schema);
+            try {
+                statement.execute("set search_path to " + schema);
+                statement.execute("create table chart_search_request (id bigint primary key)");
+                statement.execute("insert into chart_search_request (id) values (1)");
+                try (var migration = getClass().getResourceAsStream("/db/migration/V38__add_chart_search_account_tier.sql")) {
+                    assertThat(migration).isNotNull();
+                    statement.execute(new String(migration.readAllBytes(), StandardCharsets.UTF_8));
+                }
+                statement.execute("insert into chart_search_request (id) values (2)");
+                statement.execute("insert into chart_search_request (id, account_tier) values (3, 'PAID')");
+                try (ResultSet rows = statement.executeQuery("select account_tier from chart_search_request order by id")) {
+                    assertThat(rows.next()).isTrue();
+                    assertThat(rows.getString(1)).isEqualTo("FREE");
+                    assertThat(rows.next()).isTrue();
+                    assertThat(rows.getString(1)).isEqualTo("FREE");
+                    assertThat(rows.next()).isTrue();
+                    assertThat(rows.getString(1)).isEqualTo("PAID");
+                }
+                assertThatThrownBy(() -> statement.execute(
+                    "insert into chart_search_request (id, account_tier) values (4, 'ADMIN')"
+                )).isInstanceOfSatisfying(SQLException.class, error -> assertThat(error.getSQLState()).isEqualTo("23514"));
+                assertThatThrownBy(() -> statement.execute(
+                    "insert into chart_search_request (id, account_tier) values (4, null)"
+                )).isInstanceOfSatisfying(SQLException.class, error -> assertThat(error.getSQLState()).isEqualTo("23502"));
+            } finally {
+                assertThat(schema).startsWith("flyway_tier_it_");
+                statement.execute("drop schema " + schema + " cascade");
+            }
+        }
     }
 
     private boolean relationExists(Statement statement, String schema, String relation) throws Exception {

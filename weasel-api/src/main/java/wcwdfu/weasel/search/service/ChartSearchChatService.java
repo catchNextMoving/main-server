@@ -12,7 +12,6 @@ import wcwdfu.weasel.chat.domain.ChatMessageRole;
 import wcwdfu.weasel.chat.domain.ChatThread;
 import wcwdfu.weasel.chat.infra.ChatMessageRepository;
 import wcwdfu.weasel.chat.storage.StoredChatAttachment;
-import wcwdfu.weasel.search.domain.ChartSearchMarketScope;
 import wcwdfu.weasel.search.domain.ChartSearchMode;
 import wcwdfu.weasel.search.domain.ChartSearchRequest;
 import wcwdfu.weasel.search.api.response.ChartSearchStreamEvent;
@@ -20,6 +19,7 @@ import wcwdfu.weasel.search.config.ChartSearchExecutionIdentity;
 import wcwdfu.weasel.search.config.ChartSearchExecutionProperties;
 import wcwdfu.weasel.search.infra.ChartSearchRequestRepository;
 import wcwdfu.weasel.user.account.domain.UserAccount;
+import wcwdfu.weasel.user.account.service.UserAccountTierService;
 
 @Service
 public class ChartSearchChatService {
@@ -29,6 +29,7 @@ public class ChartSearchChatService {
     private final ChartSearchJobLauncher jobLauncher;
     private final ChartSearchStreamService streamService;
     private final ChartSearchAdmissionPolicy admissionPolicy;
+    private final UserAccountTierService accountTierService;
     private final ChartSearchExecutionIdentity executionIdentity;
     private final ChartSearchExecutionProperties executionProperties;
 
@@ -38,6 +39,7 @@ public class ChartSearchChatService {
         ChartSearchJobLauncher jobLauncher,
         ChartSearchStreamService streamService,
         ChartSearchAdmissionPolicy admissionPolicy,
+        UserAccountTierService accountTierService,
         ChartSearchExecutionIdentity executionIdentity,
         ChartSearchExecutionProperties executionProperties
     ) {
@@ -46,6 +48,7 @@ public class ChartSearchChatService {
         this.jobLauncher = jobLauncher;
         this.streamService = streamService;
         this.admissionPolicy = admissionPolicy;
+        this.accountTierService = accountTierService;
         this.executionIdentity = executionIdentity;
         this.executionProperties = executionProperties;
     }
@@ -67,6 +70,7 @@ public class ChartSearchChatService {
         admissionPolicy.assertCanStart(user.getId(), thread.getId());
         ChartSearchRequest searchRequest = new ChartSearchRequest(
             user,
+            accountTierService.resolve(user.getId()),
             thread,
             userMessage,
             attachments.get(0),

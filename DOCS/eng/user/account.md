@@ -27,6 +27,16 @@ weasel-core/src/main/java/wcwdfu/weasel/user/account
   - Upserts users after Google OAuth login.
   - Creates a default credit wallet for new users.
 
+## Account Tier
+`AccountTier` defines `FREE` / `PAID` independently of the account role (`USER` / `ADMIN`).
+`UserAccountTierService.resolve(userId)` derives it from existing subscriptions without duplicating it in `user_account`.
+
+- As with current-subscription lookup, select the subscription with the latest period end among `ACTIVE`, `CANCELED`, and `PAST_DUE`. A pending checkout does not hide existing access.
+- `UserSubscription.hasAccessAt(now)` grants `PAID` for `ACTIVE` or `CANCELED` subscriptions whose period end is strictly after the current time.
+- No subscription, an expired period, `PAST_DUE`, or a missing period end yields `FREE`. One-time token purchases, token balance, and admin role do not grant paid tier.
+- Both `GET` and `PATCH /api/v1/auth/me` return uppercase `FREE` / `PAID` in `accountTier`. Profile updates cannot set the tier.
+- Search admission stores the resolved tier in `chart_search_request.account_tier`. In-flight searches and retries retain this snapshot; subscription changes affect new searches.
+
 ## DB Table
 - `user_account`
 

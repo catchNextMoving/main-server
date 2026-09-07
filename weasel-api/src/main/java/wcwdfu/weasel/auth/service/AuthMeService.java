@@ -15,6 +15,7 @@ import wcwdfu.weasel.user.account.domain.NicknamePolicy;
 import wcwdfu.weasel.user.account.domain.UserAccount;
 import wcwdfu.weasel.user.account.domain.NicknameChangeCooldownException;
 import wcwdfu.weasel.user.account.service.UserAccountService;
+import wcwdfu.weasel.user.account.service.UserAccountTierService;
 import wcwdfu.weasel.user.credit.infra.UserCreditWalletRepository;
 import wcwdfu.weasel.user.identity.domain.IdentityVerificationStatus;
 import wcwdfu.weasel.user.identity.infra.UserIdentityVerificationRepository;
@@ -23,6 +24,7 @@ import wcwdfu.weasel.user.identity.infra.UserIdentityVerificationRepository;
 public class AuthMeService {
 
     private final UserAccountService userAccountService;
+    private final UserAccountTierService accountTierService;
     private final UserCreditWalletRepository userCreditWalletRepository;
     private final UserIdentityVerificationRepository userIdentityVerificationRepository;
     private final Clock clock;
@@ -31,9 +33,11 @@ public class AuthMeService {
         UserAccountService userAccountService,
         UserCreditWalletRepository userCreditWalletRepository,
         UserIdentityVerificationRepository userIdentityVerificationRepository,
+        UserAccountTierService accountTierService,
         Clock clock
     ) {
         this.userAccountService = userAccountService;
+        this.accountTierService = accountTierService;
         this.userCreditWalletRepository = userCreditWalletRepository;
         this.userIdentityVerificationRepository = userIdentityVerificationRepository;
         this.clock = clock;
@@ -64,7 +68,7 @@ public class AuthMeService {
             user.getId(),
             IdentityVerificationStatus.VERIFIED
         );
-        return AuthMeResponse.from(user, tokenBalance, identityVerified);
+        return AuthMeResponse.from(user, accountTierService.resolve(user.getId()), tokenBalance, identityVerified);
     }
 
     private void updateNickname(UserAccount user, String requestedNickname) {
