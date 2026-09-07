@@ -61,7 +61,10 @@ public class KlineCandle {
     private BigDecimal quoteAssetVolume;
 
     @Column(name = "trade_count")
-    private Integer tradeCount;
+    private Long tradeCount;
+
+    @Column(name = "is_complete", nullable = false)
+    private boolean complete = true;
 
     @Column(name = "taker_buy_base_volume", precision = 38, scale = 18)
     private BigDecimal takerBuyBaseVolume;
@@ -95,7 +98,7 @@ public class KlineCandle {
         BigDecimal closePrice,
         BigDecimal volume,
         BigDecimal quoteAssetVolume,
-        Integer tradeCount,
+        Long tradeCount,
         BigDecimal takerBuyBaseVolume,
         BigDecimal takerBuyQuoteVolume,
         MarketDataFile sourceFile
@@ -148,6 +151,10 @@ public class KlineCandle {
 
     public BigDecimal getVolume() {
         return volume;
+    }
+
+    public Long getTradeCount() {
+        return tradeCount;
     }
 
     public MarketDataFile getSourceFile() {

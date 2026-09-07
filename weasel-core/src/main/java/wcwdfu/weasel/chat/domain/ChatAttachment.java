@@ -13,6 +13,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
@@ -139,6 +140,26 @@ public class ChatAttachment {
 
     public Map<String, Object> getMetadataJson() {
         return metadataJson;
+    }
+
+    public boolean isImageReplacementRequired() {
+        return metadataJson != null && Boolean.TRUE.equals(metadataJson.get("imageReplacementRequired"));
+    }
+
+    public boolean isContentDeleted() {
+        return metadataJson != null && metadataJson.get("contentDeletedAt") != null;
+    }
+
+    public void requireImageReplacement() {
+        Map<String, Object> updated = new LinkedHashMap<>(metadataJson == null ? Map.of() : metadataJson);
+        updated.put("imageReplacementRequired", true);
+        this.metadataJson = updated;
+    }
+
+    public void markContentDeleted(Instant deletedAt) {
+        Map<String, Object> updated = new LinkedHashMap<>(metadataJson == null ? Map.of() : metadataJson);
+        updated.put("contentDeletedAt", deletedAt.toString());
+        this.metadataJson = updated;
     }
 
     public Instant getCreatedAt() {

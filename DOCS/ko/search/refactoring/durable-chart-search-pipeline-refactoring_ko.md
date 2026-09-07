@@ -28,6 +28,8 @@ progressive 차트 검색의 두 검색 서버 호출을 기술적으로 재호�
 
 DB에 요청과 체크포인트는 남지만 실제 실행 대기열은 현재 API 프로세스의 `TaskExecutor`다. PostgreSQL 작업 claim worker 또는 별도 검색 worker 모듈은 현재 구조에 포함하지 않는다.
 
+`/input-pattern`의 HTTP 200 `needs_clarification` / `image_replacement_required` 응답은 정상적인 재첨부 요청이다. 체크포인트·`/results`·검색 재시도 없이 `NEEDS_INPUT` / `IMAGE_REPLACEMENT_REQUIRED`로 종료하고 lease를 해제한다. DB commit 이후 기존 Redis Pub/Sub으로 재첨부 상태를 전달한다. 이미지 정리 실패는 검색 재시도와 분리해 처리하며 상세 정책은 [이미지 입력 정책](../../image/image-input-policy_ko.md)을 따른다.
+
 ## PostgreSQL 체크포인트
 
 `chart_search_request`는 `/input-pattern` 성공 후 다음 값을 저장한다.

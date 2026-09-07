@@ -69,13 +69,20 @@ metadata conflict                    -> ask for confirmation
 
 `sourceChart` describes the uploaded chart. Search results describe catalog candidates through `candidateListing`; source metadata must never overwrite candidate listing identifiers. `candidateListing.listingId` and `chartTarget.listingId` must match. The `market_symbol` table remains in place for FK compatibility but is generalized as a listing catalog with `listing_id`, `display_name`, `asset_class`, `exchange`, `market_type`, `instrument_type`, `product_form`, `data_provider`, and `currency`.
 
+## Search Account Tier
+At admission, the main server resolves the [account tier](../user/account.md#account-tier) and persists it in `chart_search_request.account_tier`.
+Migration V38 defaults existing searches and inserts from older main-server versions to `FREE`.
+Both `SearchEngineSearchRequest` and `SearchEngineResultsRequest` send this snapshot as top-level `account_tier`.
+Client settings and engine-returned `search_context` cannot determine the tier. Neither phase nor an automatic retry re-queries the subscription.
+Engine-side enforcement and compatibility requirements are defined in the [engine contract](../../ko/search/search-engine-server/search-engine-server-contract_ko.md#이용-등급-전달).
+
 ## Async Flow
 ```text
 1. Store USER chat_message and chat_attachment
 2. Create a temporary high-quality analysis image artifact for the search engine
-3. Create chart_search_request as RUNNING, including analysis_image_json
+3. Create chart_search_request as PENDING, including analysis_image_json and execution owner/lease
 4. Store ASSISTANT message with status RUNNING, inputPattern null, and resultSet null
-5. Call search engine POST /api/v1/searches/input-pattern with the analysis image and stage Idempotency-Key
+5. Start the job after commit, transition to RUNNING, and call POST /api/v1/searches/input-pattern with the analysis image and stage Idempotency-Key
 6. Store input_pattern, search_context, effective search options, and their hash
 7. Update ASSISTANT contentJson.inputPattern
 8. Notify frontend through SSE with RUNNING + stage=INPUT_PATTERN_READY
@@ -88,6 +95,8 @@ metadata conflict                    -> ask for confirmation
 ```
 
 Search-engine HTTP calls can be long-running. Spring should keep only the persistence steps inside short DB transactions and emit SSE after commit. Before leaving a transaction boundary, Spring builds plain request DTOs for the next search-engine call; long-running HTTP calls must not depend on a detached JPA entity.
+
+If step 5 returns `needs_clarification` / `image_replacement_required`, skip checkpoint persistence and `/results`. Persist `NEEDS_INPUT` / `IMAGE_REPLACEMENT_REQUIRED`, guidance, and attachment rejection in the same transaction, then publish through the existing Redis Pub/Sub → SSE path after commit. Reconnect snapshots and polling read the persisted state. File deletion and cleanup retries follow the [image input policy](../image/image-input-policy.md).
 
 ## Feature Draft
 ```text

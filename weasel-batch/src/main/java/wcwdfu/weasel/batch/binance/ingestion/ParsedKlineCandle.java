@@ -16,7 +16,7 @@ public record ParsedKlineCandle(
     BigDecimal closePrice,
     BigDecimal volume,
     BigDecimal quoteAssetVolume,
-    Integer tradeCount,
+    Long tradeCount,
     BigDecimal takerBuyBaseVolume,
     BigDecimal takerBuyQuoteVolume
 ) {

@@ -91,7 +91,7 @@ The frontend uses this API to build asset class, exchange, instrument type, symb
       "quoteSymbol": "USDT",
       "dataProvider": "binance",
       "currency": "USDT",
-      "supportedTimeframes": ["5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w"]
+      "supportedTimeframes": ["5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M", "1y"]
     }
   ]
 }
@@ -108,6 +108,7 @@ The frontend uses this API to build asset class, exchange, instrument type, symb
 - `assetClass`, exact `instrumentType`, and `productForm` are independent classifications.
 - `market` is retained as a frontend compatibility field; new filtering should use `productForm` and exact `instrumentType`.
 - `supportedTimeframes` is generated from enabled `kline_interval` rows that are included in the backend-supported order.
+- `1M` means monthly and `1y` means yearly. Weekly/monthly/yearly results include forming candles built from available completed daily data. Boundaries use UTC and months/years follow the calendar. The response shape is unchanged.
 - Current supported timeframes:
 
 ```text
@@ -123,6 +124,8 @@ The frontend uses this API to build asset class, exchange, instrument type, symb
 1d
 3d
 1w
+1M
+1y
 ```
 
 ### Listing ID Rules

@@ -17,13 +17,13 @@ This document focuses on priority and operation strategy rather than implementat
 - Monthly `kline_candle` partitions are prepared by a dedicated single-process partition job before multi-process ingestion.
 
 ## Target Intervals
-The initial stored intervals are fixed to:
+The currently stored intervals are:
 
 ```text
 5m, 15m, 30m
 1h, 2h, 4h, 6h, 8h, 12h
 1d, 3d
-1w
+1w, 1M, 1y
 ```
 
 The minimum stored minute interval is `5m`. `1m` is not currently a target.
@@ -43,7 +43,7 @@ Derived interval policy:
 ```text
 5m -> 15m, 30m
 1h -> 2h, 4h, 6h, 8h, 12h
-1d -> 3d, 1w
+1d -> 3d, 1w, 1M, 1y
 ```
 
 Derived intervals should be built directly from the stored base interval, not from another derived interval. For example, `30m` should be generated from `5m`, not from `15m`.
@@ -74,10 +74,10 @@ Explicit options can also aggregate:
 
 ```text
 1h -> 2h,4h,6h,8h,12h
-1d -> 3d,1w
+1d -> 3d,1w,1M,1y
 ```
 
-The job writes only complete buckets and upserts into `kline_candle`, so reruns are idempotent.
+Minute, hourly, and three-day buckets require complete source data. Weekly/monthly/yearly buckets are stored once a completed daily candle exists; full-period recomputation and upsert keep reruns idempotent. Search features use complete candles only. See [calendar candle policy](calendar-candle-backfill.md).
 
 ### Single ZIP Ingestion
 The flow for downloading one specific `market_type + symbol + interval + period_type + period_start` ZIP and upserting it into `kline_candle` is implemented.

@@ -125,6 +125,7 @@ const response = await axios.get(`${BACKEND_BASE_URL}/api/v1/auth/me`, {
   "nicknameChangedAt": "2026-08-26T00:00:00Z",
   "nicknameChangeAvailableAt": "2026-09-02T00:00:00Z",
   "role": "user",
+  "accountTier": "FREE",
   "status": "active",
   "tokenBalance": 0,
   "identityVerified": false
@@ -144,6 +145,7 @@ const response = await axios.get(`${BACKEND_BASE_URL}/api/v1/auth/me`, {
 - `nicknameChangedAt`: 마지막 사용자 닉네임 변경 시각. 아직 변경하지 않았다면 `null`.
 - `nicknameChangeAvailableAt`: 다음 닉네임 변경 가능 시각. 즉시 변경 가능하면 `null`.
 - `role`: 소문자 사용자 권한.
+- `accountTier`: 대문자 `FREE` / `PAID` 이용 등급. 구독 이용 권한에서 계산하며 역할·토큰 잔액과 독립적이다. `PATCH /api/v1/auth/me` 응답에도 포함되지만 수정 가능한 필드는 아니다.
 - `status`: 소문자 계정 상태.
 - `tokenBalance`: 현재 검색 토큰 잔액.
 - `identityVerified`: 본인인증 완료 여부.

@@ -38,6 +38,10 @@ weasel-core/src/main/java/wcwdfu/weasel/user/credit/lot
 
 - 질문/검색 API의 실제 사용량 제한.
 
+## 구독 이용 권한과 계정 등급
+현재 구독 응답의 `accessActive`와 [계정 이용 등급](../user/account_ko.md#이용-등급)은 같은 `UserSubscription.hasAccessAt(now)` 판정을 사용한다.
+구독 해지 후 이용 기간이 남으면 `PAID`를 유지하고, 만료 또는 연체 시 `FREE`로 계산한다. 단건 토큰 구매는 이용 등급을 변경하지 않는다.
+
 ## 운영 준비 문서
 PortOne/KG이니시스 콘솔 설정, 환경변수, 웹훅 URL, 테스트모드 검증 순서는 아래 문서를 따른다.
 

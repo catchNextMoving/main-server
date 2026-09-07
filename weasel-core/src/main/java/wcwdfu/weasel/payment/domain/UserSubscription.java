@@ -147,6 +147,11 @@ public class UserSubscription {
         return userAccount != null && Objects.equals(this.userAccount.getId(), userAccount.getId());
     }
 
+    public boolean hasAccessAt(Instant now) {
+        if (currentPeriodEnd == null || !currentPeriodEnd.isAfter(now)) return false;
+        return status == SubscriptionStatus.ACTIVE || status == SubscriptionStatus.CANCELED;
+    }
+
     public void activate(Instant periodStart, Instant periodEnd, int billingAnchorDay) {
         if (periodStart == null || periodEnd == null || !periodEnd.isAfter(periodStart)) {
             throw new IllegalArgumentException("Subscription period is invalid.");

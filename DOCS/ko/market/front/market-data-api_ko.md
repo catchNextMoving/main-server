@@ -91,7 +91,7 @@ GET /api/v1/market/catalog
       "quoteSymbol": "USDT",
       "dataProvider": "binance",
       "currency": "USDT",
-      "supportedTimeframes": ["5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w"]
+      "supportedTimeframes": ["5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M", "1y"]
     }
   ]
 }
@@ -108,7 +108,8 @@ GET /api/v1/market/catalog
 - `assetClass`, 정확한 `instrumentType`, `productForm`은 서로 독립된 분류다.
 - `market`은 기존 프론트 호환 필드로 유지하며, 신규 필터는 `productForm`과 정확한 `instrumentType`을 사용한다.
 - `supportedTimeframes`는 `kline_interval.enabled = true`인 값 중 백엔드가 지원하는 순서 목록에 포함된 값만 반환한다.
-- 현재 지원 timeframe은 아래 12개다.
+- `1M`은 월봉, `1y`는 년봉이다. 주·월·년봉에는 저장된 완료 일봉까지 반영한 형성 중인 봉도 포함된다. 기간 경계는 UTC이며 월·년봉은 달력 기준이다. 응답 필드 구조는 동일하다.
+- 현재 지원 timeframe은 아래 14개다.
 
 ```text
 5m
@@ -123,6 +124,8 @@ GET /api/v1/market/catalog
 1d
 3d
 1w
+1M
+1y
 ```
 
 ### Listing ID 규칙

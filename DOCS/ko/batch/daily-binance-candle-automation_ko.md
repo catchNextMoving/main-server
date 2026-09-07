@@ -14,7 +14,7 @@ Binance public data의 일별 ZIP을 기준으로 전일 UTC 캔들을 수집하
 - 기존 정책에 따라 파생봉을 생성한다.
   - `5m -> 15m,30m`
   - `1h -> 2h,4h,6h,8h,12h`
-  - `1d -> 3d,1w`
+  - `1d -> 3d,1w,1M,1y`
 - chart feature는 현재 구현된 fixed-window만 생성한다.
 - multi-scale feature 생성은 이번 범위에 포함하지 않는다.
 - REST API 또는 WebSocket을 이용한 실시간 캔들 수집은 이번 범위에 포함하지 않는다.
@@ -317,18 +317,18 @@ worker는 처리할 `market_data_file`을 `FOR UPDATE SKIP LOCKED`로 선점한 
 
 - `5m` 추가 후 영향을 받은 `15m`, `30m` bucket만 계산
 - `1h` 추가 후 영향을 받은 `2h`, `4h`, `6h`, `8h`, `12h` bucket만 계산
-- `1d` 추가 후 영향을 받은 `3d`, `1w` bucket만 계산
+- `1d` 추가 후 영향을 받은 `3d`, `1w`, `1M`, `1y` bucket만 계산
 
-`3d`, `1w`처럼 bucket 시작이 대상 날짜 이전일 수 있으므로 단순히 `open_time`이 대상 날짜 안인 파생봉만 찾으면 안 된다. 대상 날짜의 source candle이 포함되는 bucket 전체를 읽고 완성 여부를 다시 계산해야 한다. 결과는 기존 primary key 기준 upsert로 멱등성을 유지한다.
+`3d`, `1w`, `1M`, `1y`처럼 bucket 시작이 대상 날짜 이전일 수 있으므로 단순히 `open_time`이 대상 날짜 안인 파생봉만 찾으면 안 된다. 대상 날짜의 source candle이 포함되는 bucket 전체를 읽고 완성 여부를 다시 계산해야 한다. 결과는 기존 primary key 기준 upsert로 멱등성을 유지한다.
 
-이를 위해 target interval별 원천 조회 범위를 대상 구간 앞뒤로 `target duration - source duration`만큼 확장한다. 완성된 그룹 중 `bucket_open_time < 대상 종료`이면서 `bucket 종료 > 대상 시작`인 버킷만 upsert한다. 같은 로직을 월 범위에도 적용하므로 월 초·말과 겹치는 `3d`, `1w` 버킷도 누락하지 않는다.
+분·시간·3일봉은 원천 조회 범위를 앞뒤로 `target duration - source duration`만큼 확장하고 완성된 그룹만 저장한다. 주·월·년봉은 UTC 달력상 해당 기간 전체를 읽고, 완료된 일봉이 하나라도 있으면 생성·갱신한다. 대상 범위와 겹치는 버킷만 upsert하므로 과거 일봉 보충도 해당 주·월·년봉에 반영된다. `is_complete`는 기간의 모든 일봉이 있어야 true이며, 검색 feature 생성은 true인 봉만 사용한다. 자세한 경계·보충 실행 정책은 [달력 캔들 집계](calendar-candle-backfill_ko.md)를 따른다.
 
 일별 실행 예시:
 
 ```powershell
 .\gradlew.bat :weasel-batch:bootRun --args="--job=aggregate-candles --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --source-interval=5m --target-intervals=15m,30m --target-day=2026-08-13"
 .\gradlew.bat :weasel-batch:bootRun --args="--job=aggregate-candles --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --source-interval=1h --target-intervals=2h,4h,6h,8h,12h --target-day=2026-08-13"
-.\gradlew.bat :weasel-batch:bootRun --args="--job=aggregate-candles --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --source-interval=1d --target-intervals=3d,1w --target-day=2026-08-13"
+.\gradlew.bat :weasel-batch:bootRun --args="--job=aggregate-candles --market-types=SPOT,USD_M_FUTURES --quote-assets=USDT --source-interval=1d --target-intervals=3d,1w,1M,1y --target-day=2026-08-13"
 ```
 
 여러 UTC 날짜를 복구할 때는 `--start-day`, `--end-day`를 함께 사용한다. 기존 `--target-month`, `--start-month`, `--end-month` 실행도 유지한다.

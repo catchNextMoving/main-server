@@ -41,6 +41,7 @@ public class ChatAttachmentService {
                 attachmentId,
                 userId
             )
+            .filter(candidate -> !candidate.isImageReplacementRequired())
             .orElseThrow(() -> new ChatApiException(
                 HttpStatus.NOT_FOUND,
                 "CHAT_ATTACHMENT_NOT_FOUND",
@@ -129,6 +130,12 @@ public class ChatAttachmentService {
             for (String storageKey : storedAttachment.storageKeys()) {
                 attachmentStorage.delete(storedAttachment.storageProvider(), storageKey);
             }
+        }
+    }
+
+    public void deleteStoredContent(ChatAttachment attachment) {
+        for (StorageReference reference : storageReferences(attachment)) {
+            attachmentStorage.delete(reference.storageProvider(), reference.storageKey());
         }
     }
 

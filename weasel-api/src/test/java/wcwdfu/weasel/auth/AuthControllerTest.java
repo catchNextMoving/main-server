@@ -17,6 +17,7 @@ import wcwdfu.weasel.auth.api.AuthController;
 import wcwdfu.weasel.auth.api.response.AuthMeResponse;
 import wcwdfu.weasel.auth.api.request.UpdateMyProfileRequest;
 import wcwdfu.weasel.auth.service.AuthMeService;
+import wcwdfu.weasel.user.account.domain.AccountTier;
 
 class AuthControllerTest {
 
@@ -49,6 +50,7 @@ class AuthControllerTest {
                 null,
                 null,
                 "user",
+                AccountTier.FREE,
                 "active",
                 7L,
                 true
@@ -67,6 +69,10 @@ class AuthControllerTest {
         assertThat(result.nickname()).isEqualTo("User");
         assertThat(result.tokenBalance()).isEqualTo(7L);
         assertThat(result.identityVerified()).isTrue();
+        assertThat(result.accountTier()).isEqualTo(AccountTier.FREE);
+        var json = tools.jackson.databind.json.JsonMapper.builder().build().valueToTree(result);
+        assertThat(json.path("accountTier").asText()).isEqualTo("FREE");
+        assertThat(json.path("role").asText()).isEqualTo("user");
     }
 
     @Test

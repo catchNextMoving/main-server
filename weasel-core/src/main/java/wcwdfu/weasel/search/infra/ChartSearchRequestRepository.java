@@ -51,4 +51,15 @@ public interface ChartSearchRequestRepository extends JpaRepository<ChartSearchR
         order by id
         """, nativeQuery = true)
     List<Long> findTerminalIdsWithUndeletedAnalysisImages(Pageable pageable);
+
+    @Query(value = """
+        select request.id
+        from chart_search_request request
+        join chat_attachment attachment on attachment.id = request.image_attachment_id
+        where request.status not in ('PENDING', 'RUNNING')
+          and attachment.metadata_json ->> 'imageReplacementRequired' = 'true'
+          and attachment.metadata_json ->> 'contentDeletedAt' is null
+        order by request.id
+        """, nativeQuery = true)
+    List<Long> findTerminalIdsWithUndeletedRejectedImages(Pageable pageable);
 }

@@ -133,6 +133,7 @@ public class AdminCommonBatchExecutionQueryService {
         List<ObservedStep> steps
     ) {
         Descriptor descriptor = BinanceBatchObservationContract.descriptor(execution.jobName());
+        String effectiveStatus = effectiveStatus(execution.status(), steps);
         boolean metricsAvailable = steps.stream().allMatch(step -> step.metrics().available());
         String metricsErrorCode = steps.stream()
             .map(step -> step.metrics().errorCode())
@@ -149,7 +150,7 @@ public class AdminCommonBatchExecutionQueryService {
                 BinanceBatchObservationContract.inferredTriggerType(execution.jobName())
             ),
             execution.status(),
-            effectiveStatus(execution.status(), steps),
+            effectiveStatus,
             metricsAvailable,
             metricsErrorCode,
             instant(execution.createdAt()),
@@ -166,7 +167,7 @@ public class AdminCommonBatchExecutionQueryService {
             steps.stream().mapToLong(step -> step.row().skipCount()).sum(),
             aggregateMetrics(steps),
             execution.exitCode(),
-            conciseExitMessage(execution.exitCode(), execution.exitMessage()),
+            conciseExitMessage(execution.exitCode(), execution.exitMessage(), effectiveStatus),
             parameters
         );
     }
@@ -189,7 +190,7 @@ public class AdminCommonBatchExecutionQueryService {
             step.filterCount(),
             step.skipCount(),
             step.exitCode(),
-            conciseExitMessage(step.exitCode(), step.exitMessage()),
+            conciseExitMessage(step.exitCode(), step.exitMessage(), effectiveStatus(step.status(), List.of(observedStep))),
             metrics.available(),
             metrics.errorCode(),
             metrics.metrics()
@@ -256,9 +257,12 @@ public class AdminCommonBatchExecutionQueryService {
             .orElse(null);
     }
 
-    private String conciseExitMessage(String exitCode, String exitMessage) {
+    private String conciseExitMessage(String exitCode, String exitMessage, String effectiveStatus) {
         String value = normalized(exitMessage);
-        if (value == null) return "COMPLETED".equals(exitCode) ? "성공하였습니다." : null;
+        if (value == null) {
+            if ("COMPLETED_WITH_WARNINGS".equals(effectiveStatus)) return "실행은 종료되었으나 실패하거나 미완료된 작업이 있습니다.";
+            return "COMPLETED".equals(exitCode) ? "성공하였습니다." : null;
+        }
         String summary = value.lines()
             .map(String::trim)
             .filter(line -> line.startsWith("Caused by:"))

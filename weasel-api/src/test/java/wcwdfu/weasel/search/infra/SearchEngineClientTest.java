@@ -50,8 +50,42 @@ import wcwdfu.weasel.search.domain.ChartSearchSourceDateRange;
 import wcwdfu.weasel.search.domain.ChartSearchSymbolMode;
 import wcwdfu.weasel.search.domain.ChartSearchTimeframeMode;
 import wcwdfu.weasel.user.account.domain.UserAccount;
+import wcwdfu.weasel.user.account.domain.AccountTier;
 
 class SearchEngineClientTest {
+
+    @ParameterizedTest
+    @CsvSource({"true", "false"})
+    void imageReplacementIsReturnedWithoutRetryForBothSearchEndpoints(boolean progressive) throws IOException {
+        AtomicInteger attempts = new AtomicInteger();
+        try (TestSearchEngineServer server = TestSearchEngineServer.start(exchange -> {
+            attempts.incrementAndGet();
+            respond(exchange, 200, """
+                {
+                  "status": "needs_clarification",
+                  "warnings": [{"code": "image_replacement_required",
+                    "message": "차트정보를 인식할 수 없습니다. 다른 이미지를 첨부해 주세요."}],
+                  "missing_fields": ["image"]
+                }
+                """);
+        })) {
+            SearchEngineClient client = client(server);
+            SearchEngineSearchResponse response = progressive
+                ? client.inputPattern(SearchEngineSearchRequest.from(request()), "chart.png", imageContent())
+                : client.search(request(), imageContent());
+
+            assertThat(attempts.get()).isEqualTo(1);
+            assertThat(response.status()).isEqualTo("needs_clarification");
+            assertThat(response.missingFields()).containsExactly("image");
+            assertThat(response.warnings()).singleElement().satisfies(warning -> {
+                assertThat(warning.code()).isEqualTo("image_replacement_required");
+                assertThat(warning.message()).isEqualTo("차트정보를 인식할 수 없습니다. 다른 이미지를 첨부해 주세요.");
+            });
+            assertThat(response.inputPattern()).isNull();
+            assertThat(response.searchContext()).isNull();
+            assertThat(response.resultSet()).isNull();
+        }
+    }
 
     @ParameterizedTest
     @CsvSource({"200", "400", "503"})
@@ -203,6 +237,7 @@ class SearchEngineClientTest {
             assertThat(response.effectiveSearchOptions().topK()).isEqualTo(20);
             assertThat(response.effectiveSearchOptionsHash()).isEqualTo("effective-options-hash");
             assertThat(captured.get().path()).isEqualTo("/api/v1/searches/input-pattern");
+            assertThat(captured.get().body()).contains("\"account_tier\":\"FREE\"");
             assertThat(captured.get().idempotencyKey())
                 .isEqualTo("chart-search:100:input-pattern");
             assertThat(captured.get().contentType()).startsWith("multipart/form-data");
@@ -236,6 +271,7 @@ class SearchEngineClientTest {
 
             assertThat(response.resultSet()).containsEntry("resultCount", 0);
             assertThat(captured.get().path()).isEqualTo("/api/v1/searches/results");
+            assertThat(captured.get().body()).contains("\"account_tier\":\"PAID\"");
             assertThat(captured.get().idempotencyKey()).isEqualTo("chart-search:100:results");
             assertThat(captured.get().contentType()).startsWith("application/json");
             assertThat(captured.get().body()).contains("\"request_id\":\"100\"");
@@ -439,6 +475,7 @@ class SearchEngineClientTest {
     private SearchEngineResultsRequest preparedResultsRequest() {
         return new SearchEngineResultsRequest(
             "100",
+            AccountTier.PAID,
             new ChartSearchInputPattern(
                 null,
                 null,
@@ -556,7 +593,7 @@ class SearchEngineClientTest {
         );
         ReflectionTestUtils.setField(attachment, "id", 30L);
         ChartSearchRequest request = new ChartSearchRequest(
-            user,
+            user, AccountTier.FREE,
             thread,
             userMessage,
             attachment,

@@ -15,6 +15,7 @@ import wcwdfu.weasel.chat.domain.ChatAttachment;
 import wcwdfu.weasel.chat.domain.ChatMessage;
 import wcwdfu.weasel.chat.domain.ChatThread;
 import wcwdfu.weasel.chat.infra.ChatThreadRepository;
+import wcwdfu.weasel.chat.service.ChatAttachmentService;
 import wcwdfu.weasel.chat.storage.ChatAttachmentStorage;
 import wcwdfu.weasel.chat.storage.StoredChatAttachmentContent;
 import wcwdfu.weasel.search.api.response.ChartSearchStreamEvent;
@@ -43,6 +44,7 @@ public class ChartSearchJobService {
     private final ChatThreadRepository threadRepository;
     private final ChartSearchStreamService streamService;
     private final ChatAttachmentStorage attachmentStorage;
+    private final ChatAttachmentService attachmentService;
     private final SearchEngineClient searchEngineClient;
     private final ChartSearchExecutionIdentity executionIdentity;
     private final ChartSearchExecutionProperties executionProperties;
@@ -56,6 +58,7 @@ public class ChartSearchJobService {
         ChatThreadRepository threadRepository,
         ChartSearchStreamService streamService,
         ChatAttachmentStorage attachmentStorage,
+        ChatAttachmentService attachmentService,
         SearchEngineClient searchEngineClient,
         ChartSearchExecutionIdentity executionIdentity,
         ChartSearchExecutionProperties executionProperties,
@@ -67,6 +70,7 @@ public class ChartSearchJobService {
         this.threadRepository = threadRepository;
         this.streamService = streamService;
         this.attachmentStorage = attachmentStorage;
+        this.attachmentService = attachmentService;
         this.searchEngineClient = searchEngineClient;
         this.executionIdentity = executionIdentity;
         this.executionProperties = executionProperties;
@@ -166,6 +170,7 @@ public class ChartSearchJobService {
 
             completeWithResults(searchRequestId, resultsResponse);
         } finally {
+            cleanupRejectedImage(searchRequestId);
             deleteAnalysisImage(searchRequestId, input.analysisImage());
         }
     }
@@ -433,10 +438,28 @@ public class ChartSearchJobService {
         SearchEngineSearchResponse response,
         List<String> missingFields
     ) {
+        SearchEngineSearchResponse.Warning replacementWarning = imageReplacementWarning(response);
         transactionTemplate.executeWithoutResult(status -> {
             ChartSearchRequest request = searchRequestRepository.findByIdForUpdate(searchRequestId)
                 .orElseThrow(() -> new IllegalArgumentException("Search request was not found."));
             if (request.getStatus() != ChartSearchRequestStatus.RUNNING) {
+                // A late rejection must still remove the image after execution recovery has ended the search.
+                if (replacementWarning != null) request.getImageAttachment().requireImageReplacement();
+                return;
+            }
+            if (replacementWarning != null) {
+                String message = normalizeBlankToNull(replacementWarning.message());
+                if (message == null) message = "차트정보를 인식할 수 없습니다. 다른 이미지를 첨부해 주세요.";
+                request.requireImageReplacement(message);
+                Map<String, Object> content = ChartSearchAssistantContent.needsInput(
+                    request, message, request.getErrorCode(), message
+                );
+                content.put("warnings", List.of(Map.of("code", replacementWarning.code(), "message", message)));
+                content.put("missingFields", List.of("image"));
+                ChatMessage assistantMessage = request.getAssistantMessage();
+                assistantMessage.replaceContent(message, content);
+                updateThreadPreview(request.getThread(), message, assistantMessage.getCreatedAt());
+                publishAfterCommit(request, assistantMessage, content);
                 return;
             }
             request.attachInputPattern(ChartSearchResultPayloadMapper.inputPattern(response));
@@ -464,6 +487,29 @@ public class ChartSearchJobService {
             return "Missing chart metadata.";
         }
         return "Missing chart metadata: " + String.join(", ", missingFields);
+    }
+
+    private SearchEngineSearchResponse.Warning imageReplacementWarning(SearchEngineSearchResponse response) {
+        if (response.warnings() == null) return null;
+        return response.warnings().stream()
+            .filter(warning -> warning != null && "image_replacement_required".equals(warning.code()))
+            .findFirst()
+            .orElse(null);
+    }
+
+    public void cleanupRejectedImage(Long searchRequestId) {
+        try {
+            requiresNewTransactionTemplate.executeWithoutResult(status -> {
+                ChartSearchRequest request = searchRequestRepository.findByIdForUpdate(searchRequestId).orElse(null);
+                if (request == null) return;
+                ChatAttachment attachment = request.getImageAttachment();
+                if (!attachment.isImageReplacementRequired() || attachment.isContentDeleted()) return;
+                attachmentService.deleteStoredContent(attachment);
+                attachment.markContentDeleted(Instant.now());
+            });
+        } catch (RuntimeException exception) {
+            log.warn("Failed to delete rejected chart image. searchRequestId={}", searchRequestId, exception);
+        }
     }
 
     private String normalizeBlankToNull(String value) {

@@ -141,8 +141,12 @@ public class BinanceKlineIngestionService {
     }
 
     private KlineInterval findInterval(String interval) {
-        return intervalRepository.findById(interval)
+        KlineInterval result = intervalRepository.findById(interval)
             .orElseThrow(() -> new IllegalArgumentException("Unsupported kline interval: " + interval));
+        if (result.getDurationMinutes() == null) {
+            throw new IllegalArgumentException("Calendar candles must be aggregated from stored 1d candles.");
+        }
+        return result;
     }
 
     private String warningMessage(BinanceKlineValidationResult validationResult) {

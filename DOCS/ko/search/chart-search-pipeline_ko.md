@@ -358,13 +358,20 @@ feature generation batch는 기본적으로 symbol 단위 멀티스레딩으로 
 
 현재 단계에서는 별도 queue/status 테이블을 만들지 않는다. 따라서 ingestion의 `FOR UPDATE SKIP LOCKED` 멀티프로세스 claim 방식과 달리, 같은 범위의 feature generation job을 여러 프로세스에서 동시에 실행하는 것을 기본 확장 방식으로 보지 않는다.
 
+## 검색 이용 등급
+메인서버는 검색 접수 시 [계정 이용 등급](../user/account_ko.md#이용-등급)을 계산해 `chart_search_request.account_tier`에 저장한다.
+V38 migration은 기존 검색 기록과 이전 서버가 생성하는 요청의 기본값을 `FREE`로 설정한다.
+`SearchEngineSearchRequest`와 `SearchEngineResultsRequest`는 저장된 등급을 최상위 `account_tier`로 전달한다.
+사용자 검색 설정과 검색엔진 응답의 `search_context`는 등급의 근거가 아니다. 두 단계 호출과 자동 재시도에서는 구독을 다시 조회하지 않는다.
+검색엔진 측 기능 분기와 호환 처리 기준은 [검색엔진 연동 계약](search-engine-server/search-engine-server-contract_ko.md#이용-등급-전달)을 따른다.
+
 ## 메인 서버 처리 흐름
 ```text
 1. USER chat_message / chat_attachment 저장
 2. 검색엔진 입력용 고품질 analysis 임시 이미지 artifact 생성
-3. chart_search_request RUNNING 생성, analysis_image_json 포함
+3. chart_search_request PENDING 생성, analysis_image_json과 실행 owner/lease 포함
 4. ASSISTANT RUNNING 메시지 저장
-5. 단계별 `Idempotency-Key`로 검색엔진 서버 POST /api/v1/searches/input-pattern 호출, image part에는 analysis 이미지 사용
+5. commit 후 작업 실행 시 RUNNING 전환, 단계별 `Idempotency-Key`로 POST /api/v1/searches/input-pattern 호출, image part에는 analysis 이미지 사용
 6. input_pattern / search_context / effective search options와 hash 저장
 7. ASSISTANT contentJson에 inputPattern 추가
 8. RUNNING + stage=INPUT_PATTERN_READY SSE 발행
@@ -377,6 +384,8 @@ feature generation batch는 기본적으로 symbol 단위 멀티스레딩으로 
 ```
 
 검색엔진 HTTP 호출은 긴 작업이므로 DB transaction 안에서 오래 붙잡지 않는다. 메인서버는 단계별 저장 작업만 짧은 transaction으로 처리하고, SSE는 DB commit 이후 발행한다. transaction 경계를 벗어나기 전에 다음 검색엔진 호출에 필요한 plain request DTO를 만들어야 하며, 오래 걸리는 HTTP 호출은 detached JPA entity에 의존하지 않는다.
+
+5번 응답이 `needs_clarification` / `image_replacement_required`이면 체크포인트 저장과 `/results` 호출을 건너뛴다. `NEEDS_INPUT` / `IMAGE_REPLACEMENT_REQUIRED`, 안내 메시지, 이미지 거절 여부를 같은 transaction에 저장하고 commit 이후 기존 Redis Pub/Sub → SSE 경로로 전달한다. 재접속·polling은 DB 상태를 조회한다. 거절 이미지의 파일 삭제와 실패 시 재정리는 [이미지 입력 정책](../image/image-input-policy_ko.md)을 따른다.
 
 ## 검색엔진 응답 저장
 검색엔진 서버 응답은 아래 위치에 저장한다.

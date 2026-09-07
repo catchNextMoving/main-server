@@ -63,7 +63,7 @@ Main columns:
 
 ```text
 code varchar(10) PK
-duration_minutes integer
+duration_minutes integer nullable
 enabled boolean
 created_at timestamptz
 updated_at timestamptz
@@ -75,8 +75,10 @@ Initial enabled intervals:
 5m, 15m, 30m
 1h, 2h, 4h, 6h, 8h, 12h
 1d, 3d
-1w
+1w, 1M, 1y
 ```
+
+Monthly/yearly `duration_minutes` is null; their boundaries follow the UTC calendar. Fixed-duration intervals retain positive minute values.
 
 ## market_data_file
 Stores Binance ZIP-file-level ingestion plans and processing status.
@@ -134,6 +136,8 @@ market_symbol_id + interval_code + open_time
 
 `kline_candle` does not use a separate bigint surrogate id. The natural candle identity is enough for upsert and lookup.
 
+Reads, ingestion, and aggregation use a single bigint `trade_count`. Null means an unknown count; zero means no trades. Weekly/monthly/yearly candles have `is_complete=true` only when every daily candle is present; forming or incomplete periods are still stored for display. See [aggregation and backfill policy](../batch/calendar-candle-backfill.md).
+
 Main columns:
 
 ```text
@@ -150,7 +154,8 @@ low_price numeric(38, 18)
 close_price numeric(38, 18)
 volume numeric(38, 18)
 quote_asset_volume numeric(38, 18)
-trade_count integer
+trade_count bigint nullable
+is_complete boolean not null default true
 taker_buy_base_volume numeric(38, 18)
 taker_buy_quote_volume numeric(38, 18)
 source_file_id bigint FK -> market_data_file(id)

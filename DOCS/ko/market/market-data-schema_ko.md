@@ -63,7 +63,7 @@ status in ('TRADING', 'BREAK', 'HALT', 'DELISTED', 'UNKNOWN')
 
 ```text
 code varchar(10) PK
-duration_minutes integer
+duration_minutes integer nullable
 enabled boolean
 created_at timestamptz
 updated_at timestamptz
@@ -75,8 +75,10 @@ updated_at timestamptz
 5m, 15m, 30m
 1h, 2h, 4h, 6h, 8h, 12h
 1d, 3d
-1w
+1w, 1M, 1y
 ```
+
+`1M`, `1y`의 `duration_minutes`는 null이며 UTC 달력 경계로 계산한다. 고정 길이 interval은 양수 분 단위를 유지한다.
 
 ## market_data_file
 Binance ZIP 파일 단위 수집 계획과 처리 상태를 저장한다.
@@ -134,6 +136,8 @@ market_symbol_id + interval_code + open_time
 
 `kline_candle`에는 별도 bigint surrogate id를 두지 않는다. candle의 자연 식별자만으로 upsert와 조회가 가능하다.
 
+거래 횟수는 단일 bigint `trade_count`로 읽고 적재·집계한다. null은 거래 횟수 미상을, 0은 실제 거래 없음을 뜻한다. `is_complete`는 주·월·년봉의 일봉이 전부 있을 때만 true이며, 형성 중이거나 일봉이 부족한 봉도 조회용으로 저장한다. [집계·보충 정책](../batch/calendar-candle-backfill_ko.md)을 참고한다.
+
 주요 컬럼:
 
 ```text
@@ -150,7 +154,8 @@ low_price numeric(38, 18)
 close_price numeric(38, 18)
 volume numeric(38, 18)
 quote_asset_volume numeric(38, 18)
-trade_count integer
+trade_count bigint nullable
+is_complete boolean not null default true
 taker_buy_base_volume numeric(38, 18)
 taker_buy_quote_volume numeric(38, 18)
 source_file_id bigint FK -> market_data_file(id)

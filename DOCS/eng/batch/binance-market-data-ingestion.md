@@ -156,6 +156,11 @@ Single-file flow:
 6. Mark as IMPORTED on success or FAILED on error and preserve source/imported/deduplicated row counts
 ```
 
+Forward gaps aligned to the source interval are accepted and recorded in `ingestion_warning_message`,
+including when no rows were deduplicated. Deduplication requires a warning; empty or whitespace-only warnings
+are rejected. Out-of-order or misaligned open times still fail ingestion. Derived candles require complete
+source buckets, and feature windows spanning a gap are skipped.
+
 Example:
 
 ```text
@@ -228,7 +233,7 @@ Single-month example:
 After this job succeeds, ingestion workers can insert candles for that period without running `CREATE TABLE ... PARTITION OF ...` during import.
 
 ### aggregateKlineCandlesJob
-This job creates derived candles from already stored base candles. The default execution aggregates `5m` candles into `15m` and `30m`, and explicit options can also aggregate supported higher base intervals such as `1h -> 2h,4h,6h,8h,12h` and `1d -> 3d,1w`.
+This job creates derived candles from already stored base candles. The default execution aggregates `5m` candles into `15m` and `30m`, and explicit options can also aggregate supported higher base intervals such as `1h -> 2h,4h,6h,8h,12h` and `1d -> 3d,1w,1M,1y`.
 
 Example:
 
@@ -242,9 +247,11 @@ Single-month example:
 .\gradlew.bat :weasel-batch:bootRun --args="--job=aggregate-candles --market-types=SPOT --quote-assets=USDT --source-interval=5m --target-intervals=15m,30m --target-month=2026-05"
 ```
 
-Aggregation is idempotent through the `kline_candle` primary key. It only writes complete target buckets. For example, a `15m` candle is created only when all three source `5m` candles exist, and a `30m` candle is created only when all six source `5m` candles exist.
+Aggregation is idempotent through the `kline_candle` primary key. Minute, hourly, and three-day aggregation only writes complete target buckets. For example, a `15m` candle is created only when all three source `5m` candles exist, and a `30m` candle is created only when all six source `5m` candles exist.
 
 Daily aggregation uses explicit bucket policies. `3d` buckets are anchored from each symbol's first stored `1d` open time, while `1w` buckets are aligned to UTC Monday 00:00.
+
+Monthly and yearly buckets start on the first day of each UTC month/year. Weekly/monthly/yearly candles are stored as soon as a completed daily candle exists and recomputed across the whole affected period. Only periods containing every daily candle have `is_complete=true`; feature generation reads complete candles only. See [calendar candle backfill](calendar-candle-backfill.md) for migration and execution details.
 
 ### generateChartWindowFeaturesJob
 This job precomputes fixed-window chart embeddings from stored `kline_candle` rows into the `chart_window_feature_fixed_*` table family.
@@ -339,7 +346,7 @@ wcwdfu.weasel.batch.search.feature
 - Required monthly partitions are prepared by `ensureCandlePartitionsJob` before ingestion workers run.
 - Derived intervals are generated from base intervals by `aggregateKlineCandlesJob`; derived intervals should not be used as the source for another derived interval when base data is available.
 - Downloaded ZIP bytes are not stored in the database and the local file is deleted after the candle import commits. The database stores source URL, checksum, file size, status,
-  source/imported/deduplicated row counts, and an ingestion warning when identical rows were collapsed.
+  source/imported/deduplicated row counts, and an ingestion warning for collapsed identical rows or accepted source gaps.
 
 ## Current Limits
 - `ingestPendingKlineJob` can select file statuses through `statuses`. The default is `DISCOVERED,FAILED`, with retry time
@@ -350,7 +357,7 @@ wcwdfu.weasel.batch.search.feature
 - ZIP CSV rows are not streamed through a Spring Batch row chunk step yet. The current implementation parses the file inside file-level processing and writes candles with JDBC batch.
 - Monthly ingestion workers avoid duplicate work through DB claiming and do not use an internal thread pool. The daily
   pipeline uses one reusable fixed four-worker thread pool to process different symbols.
-- `aggregateKlineCandlesJob` supports fixed-duration interval aggregation from stored base intervals, including `5m -> 15m,30m`, `1h -> 2h,4h,6h,8h,12h`, and `1d -> 3d,1w`.
+- `aggregateKlineCandlesJob` supports fixed-duration and calendar aggregation from stored base intervals, including `5m -> 15m,30m`, `1h -> 2h,4h,6h,8h,12h`, and `1d -> 3d,1w,1M,1y`.
 
 ## Next Improvements
 1. Add `COIN_M_FUTURES symbols=ALL` support.

@@ -12,11 +12,14 @@ import wcwdfu.weasel.search.domain.ChartSearchMarketScope;
 import wcwdfu.weasel.search.domain.ChartSearchRequest;
 import wcwdfu.weasel.search.domain.ChartSearchSourceChart;
 import wcwdfu.weasel.search.domain.ChartSearchSourceDateRange;
+import wcwdfu.weasel.user.account.domain.AccountTier;
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record SearchEngineSearchRequest(
     @JsonProperty("request_id")
     String requestId,
+    @JsonProperty("account_tier")
+    AccountTier accountTier,
     @JsonProperty("thread_id")
     String threadId,
     @JsonProperty("user_message_id")
@@ -41,6 +44,7 @@ public record SearchEngineSearchRequest(
         Map<String, Object> settings = settings(request);
         return new SearchEngineSearchRequest(
             stringId(request.getId()),
+            request.getAccountTier(),
             stringId(request.getThread().getId()),
             stringId(request.getUserMessage().getId()),
             stringId(request.getImageAttachment().getId()),

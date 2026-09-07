@@ -25,7 +25,10 @@ Each summary includes the Spring Batch `executionId`, `jobName`, stable `jobType
 read/write/filter/skip counts, aggregate public `metrics`, exit information, and an allowlisted parameter map. Unknown future Jobs use `OTHER`
 while retaining their raw name and execution state.
 
-For a successful execution, `exitMessage` is the literal `성공하였습니다.`. For a failed execution, it contains at
+When no explicit exit message exists, `exitMessage` is `성공하였습니다.` for completion without warnings and
+`실행은 종료되었으나 실패하거나 미완료된 작업이 있습니다.` for `effectiveStatus=COMPLETED_WITH_WARNINGS`.
+Each step applies the same rule using its own warning metrics. Raw Spring Batch `status` and `exitCode` are preserved.
+For a failed execution, the message contains at
 most 300 characters from the deepest cause or first error line, without package names or stack frames. The raw stack
 trace remains in Spring Batch metadata and server logs and is not returned by the administrator API. Step exit
 messages use the same rule.

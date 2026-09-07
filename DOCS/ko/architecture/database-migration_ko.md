@@ -40,6 +40,9 @@ V23__harden_daily_market_data_observability.sql
 V24__backfill_daily_source_candle_counts.sql
 V25__create_daily_batch_execution_audit.sql
 V26__create_daily_symbol_lifecycle_observability.sql
+...
+V37__allow_market_data_source_gap_warnings.sql
+V38__add_chart_search_account_tier.sql
 ```
 
 `V1`은 사용자 계정, 토큰, 본인인증 테이블을 생성한다.
@@ -68,4 +71,6 @@ V17~V19를 `repair`하고 구형 V20~V26 이력 7행을 제거했다. 캔들 및
 물리 스키마는 변경하지 않았다. 당시 로컬 DB와 신규 빈 DB를 V19에 맞춘 뒤, 새 V20으로
 기본키 인덱스와 중복된 캔들 lookup 인덱스만 제거한다. 캔들 row나 기본키는 변경하지 않는다.
 
-현재 최신 migration은 V26이다. 이후 스키마 변경은 기존 적용 migration을 수정하지 않고 V27부터 추가한다.
+현재 최신 migration은 V38이다. `chart_search_request.account_tier`에 검색 접수 당시 이용 등급을 저장한다.
+기존 검색 기록과 이전 서버의 요청은 `FREE`를 기본값으로 사용하고, `FREE` / `PAID`만 허용한다.
+이후 스키마 변경은 기존 적용 migration을 수정하지 않고 V39부터 추가한다.

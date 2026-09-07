@@ -67,7 +67,7 @@ public class BinanceKlineZipParser {
             new BigDecimal(fields[4]),
             new BigDecimal(fields[5]),
             new BigDecimal(fields[7]),
-            Integer.valueOf(fields[8]),
+            Long.valueOf(fields[8]),
             new BigDecimal(fields[9]),
             new BigDecimal(fields[10])
         );

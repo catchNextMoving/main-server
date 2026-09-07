@@ -60,4 +60,48 @@ class ChartSearchQueryServiceTest {
         assertThat(response.errorCode()).isEqualTo("UNKNOWN_SEARCH_ERROR");
         assertThat(response.errorMessage()).isNull();
     }
+
+    @Test
+    void imageReplacementIsPreservedInPollingAndReconnectSnapshots() {
+        UserAccount user = mock(UserAccount.class);
+        ChartSearchRequest request = mock(ChartSearchRequest.class);
+        ChatThread thread = mock(ChatThread.class);
+        ChatMessage userMessage = mock(ChatMessage.class);
+        ChatMessage assistantMessage = mock(ChatMessage.class);
+        String message = "차트정보를 인식할 수 없습니다. 다른 이미지를 첨부해 주세요.";
+        var content = java.util.Map.<String, Object>of(
+            "status", "NEEDS_INPUT", "errorCode", "IMAGE_REPLACEMENT_REQUIRED",
+            "missingFields", java.util.List.of("image"), "message", message
+        );
+        when(userAccountService.getByGoogleSubOrThrow("google-sub")).thenReturn(user);
+        when(user.getId()).thenReturn(1L);
+        when(searchRequestRepository.findByIdAndUserAccountId(100L, 1L)).thenReturn(Optional.of(request));
+        when(threadRepository.findByIdAndUserAccountIdAndStatusNot(
+            10L, 1L, wcwdfu.weasel.chat.domain.ChatThreadStatus.DELETED
+        )).thenReturn(Optional.of(thread));
+        when(searchRequestRepository.findByThreadIdOrderByCreatedAtDescIdDesc(
+            org.mockito.ArgumentMatchers.eq(10L), org.mockito.ArgumentMatchers.any()
+        )).thenReturn(java.util.List.of(request));
+        when(request.getId()).thenReturn(100L);
+        when(request.getThread()).thenReturn(thread);
+        when(thread.getId()).thenReturn(10L);
+        when(request.getUserMessage()).thenReturn(userMessage);
+        when(request.getAssistantMessage()).thenReturn(assistantMessage);
+        when(assistantMessage.getContentJson()).thenReturn(content);
+        when(request.getStatus()).thenReturn(ChartSearchRequestStatus.NEEDS_INPUT);
+        when(request.getStage()).thenReturn(ChartSearchStage.ANALYZING_IMAGE);
+        when(request.getSearchMode()).thenReturn(ChartSearchMode.IMAGE_ONLY);
+        when(request.getErrorCode()).thenReturn("IMAGE_REPLACEMENT_REQUIRED");
+        when(request.getErrorMessage()).thenReturn(message);
+        when(request.getCreatedAt()).thenReturn(Instant.now());
+        when(request.getCompletedAt()).thenReturn(Instant.now());
+
+        ChartSearchStatusResponse response = service.requestStatus("google-sub", 100L);
+
+        assertThat(response.status()).isEqualTo("NEEDS_INPUT");
+        assertThat(response.errorCode()).isEqualTo("IMAGE_REPLACEMENT_REQUIRED");
+        assertThat(response.errorMessage()).isEqualTo(message);
+        assertThat(response.assistantContentJson()).isEqualTo(content);
+        assertThat(service.threadSnapshot("google-sub", 10L).requests()).containsExactly(response);
+    }
 }

@@ -12,6 +12,8 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.batch.core.repository.dao.DefaultExecutionContextSerializer;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.JobExecutionDetail;
 import wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.JobExecutionPage;
@@ -99,7 +101,7 @@ class AdminCommonBatchExecutionQueryServiceTest {
             assertThat(item.jobType()).isEqualTo("HISTORICAL_MONTH_RECOVERY");
             assertThat(item.category()).isEqualTo("RECOVERY");
             assertThat(item.effectiveStatus()).isEqualTo("COMPLETED_WITH_WARNINGS");
-            assertThat(item.exitMessage()).isEqualTo("성공하였습니다.");
+            assertThat(item.exitMessage()).isEqualTo("실행은 종료되었으나 실패하거나 미완료된 작업이 있습니다.");
             assertThat(item.metrics()).containsEntry("failedTaskCount", 2L)
                 .containsEntry("completedTaskCount", 8L)
                 .containsEntry("pendingSymbolCount", 17L)
@@ -134,8 +136,11 @@ class AdminCommonBatchExecutionQueryServiceTest {
 
         JobExecutionDetail result = service.execution(8L);
 
+        assertThat(result.execution().effectiveStatus()).isEqualTo("COMPLETED");
+        assertThat(result.execution().exitMessage()).isEqualTo("성공하였습니다.");
         assertThat(result.execution().startedAt()).isEqualTo(Instant.parse("2026-08-20T01:00:00Z"));
         assertThat(result.steps()).singleElement().satisfies(item -> {
+            assertThat(item.exitMessage()).isEqualTo("성공하였습니다.");
             assertThat(item.metrics()).containsEntry("completedTaskCount", 12);
             assertThat(item.startedAt()).isEqualTo(Instant.parse("2026-08-20T01:00:00Z"));
             assertThat(item.completedAt()).isEqualTo(Instant.parse("2026-08-20T01:10:00Z"));
@@ -146,6 +151,29 @@ class AdminCommonBatchExecutionQueryServiceTest {
         assertThat(result.historicalRecovery().statusCounts()).containsEntry("COMPLETED", 12L);
         assertThat(result.historicalRecovery().sourceCandleRowCount()).isEqualTo(1000);
         verifyNoInteractions(dailyExecutionQueryService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"failedTaskCount", "sourceIncompleteTaskCount"})
+    void incompleteRecoveryExplainsWarningsInBothExecutionAndAffectedStep(String metric) throws Exception {
+        when(repository.findExecution(11L)).thenReturn(java.util.Optional.of(
+            execution(11L, "runHistoricalMonthRecoveryJob", "COMPLETED")
+        ));
+        when(repository.findParameters(List.of(11L))).thenReturn(Map.of());
+        when(repository.findSteps(List.of(11L))).thenReturn(Map.of(11L, List.of(
+            step(110L, 11L, "prepareStep", "COMPLETED", Map.of()),
+            step(111L, 11L, "runHistoricalMonthRecoveryStep", "COMPLETED", Map.of(metric, 1))
+        )));
+
+        JobExecutionDetail result = service.execution(11L);
+
+        assertThat(result.execution().status()).isEqualTo("COMPLETED");
+        assertThat(result.execution().exitCode()).isEqualTo("COMPLETED");
+        assertThat(result.execution().effectiveStatus()).isEqualTo("COMPLETED_WITH_WARNINGS");
+        assertThat(result.execution().exitMessage())
+            .isEqualTo("실행은 종료되었으나 실패하거나 미완료된 작업이 있습니다.");
+        assertThat(result.steps()).extracting(item -> item.exitMessage())
+            .containsExactly("성공하였습니다.", result.execution().exitMessage());
     }
 
     @Test

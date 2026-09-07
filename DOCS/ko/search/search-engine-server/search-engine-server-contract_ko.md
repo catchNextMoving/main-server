@@ -127,6 +127,30 @@ weasel-core/src/main/java/wcwdfu/weasel/search/domain/ChartSearchResultSet.java
 6. SUCCEEDED + COMPLETED SSE 발행
 ```
 
+### 이용 등급 전달
+메인서버는 `/input-pattern`의 multipart `request` JSON part와 `/results` JSON body에 최상위 `account_tier`를 보낸다. 호환용 통합 `/api/v1/searches`도 같은 입력 DTO를 사용한다.
+
+| 값 | 검색엔진에서 허용하는 범위 |
+| --- | --- |
+| `FREE` | 기본 검색 및 기본 자연어 처리 |
+| `PAID` | 기본 기능에 더해 외부 AI 호출 및 복잡한 자연어 검색 조건 허용 |
+
+`PAID`는 외부 AI 호출 허용을 의미하며 매번 호출해야 한다는 의미는 아니다. 별도 기능 권한 필드나 요금제 코드는 전달하지 않는다.
+
+메인서버 구현:
+- [계정 이용 등급](../../user/account_ko.md#이용-등급)을 검색 접수 시 결정하고 DB에 저장한다.
+- 두 단계 호출과 자동 재시도는 저장된 동일 등급을 전달한다. 구독 상태 변경은 새로운 검색부터 반영한다.
+- 등급은 사용자 입력이나 검색엔진 응답에서 가져오지 않는다. 검색 옵션과 별도 필드이므로 기존 `effective_search_options_hash` 계산 계약은 유지한다.
+
+검색엔진 측 적용 계약:
+- 신뢰할 수 있는 메인서버 요청의 최상위 필드만 권한 판단에 사용한다. 프롬프트, `search_options`, `search_context`의 값으로 권한을 높이지 않는다.
+- 필드 누락은 기존 호출과의 호환을 위해 `FREE`로 처리한다. 명시적인 `null`, 알 수 없는 값, 소문자 값은 잘못된 요청으로 거절한다.
+- 유료 기능은 `PAID`일 때만 허용한다. 무료 계정이 요청한 유료 전용 조건을 조용히 무시하지 말고 기존 구조화 오류 계약으로 처리한다.
+- 단계 간 전달과 멱등성·캐시 검증에서 등급을 보존하고, 같은 요청 식별자의 등급 불일치를 거절한다. 무료 요청에 유료 처리 결과가 재사용되지 않도록 한다.
+- 검색 결과 응답 DTO에 등급을 추가할 필요는 없다. 메인서버의 사용자 조회 응답에는 별도로 `accountTier`가 있다.
+
+검색엔진 수신 DTO의 필드 지원과 위 처리를 먼저 배포한 뒤 메인서버 전송 변경을 배포한다. 검색엔진 구현과 실제 연동 검증은 검색엔진 프로젝트에서 수행한다.
+
 ### Endpoint
 #### Progressive input pattern
 ```http
@@ -178,6 +202,7 @@ request body:
 ```json
 {
   "request_id": "100",
+  "account_tier": "FREE",
   "input_pattern": {},
   "search_context": {},
   "search_options": {}
@@ -267,6 +292,7 @@ image part:
 ```json
 {
   "request_id": "100",
+  "account_tier": "FREE",
   "thread_id": "10",
   "user_message_id": "20",
   "image_ref": "30",
@@ -578,6 +604,8 @@ UNKNOWN_SEARCH_ERROR
 ```
 
 현재 메인서버는 실패 시 공개 코드를 `chart_search_request.error_code`와 ASSISTANT `contentJson.errorCode`에 저장한다. 원본 machine code와 진단 메시지는 내부 장애 분석에만 사용하며 사용자 응답에는 노출하지 않는다. 검색엔진 서버가 `needs_clarification`을 반환하면 `chart_search_request.status = NEEDS_INPUT`과 ASSISTANT `contentJson.status = NEEDS_INPUT`으로 매핑한다.
+
+캔들 구조를 인식하지 못한 이미지의 재첨부 계약은 통합 검색과 `/searches/input-pattern` 모두 HTTP 200 `status=needs_clarification`, `warnings[].code=image_replacement_required`, `missing_fields=["image"]`이다. 경고 문구는 `차트정보를 인식할 수 없습니다. 다른 이미지를 첨부해 주세요.`이며 결과·체크포인트가 없어도 유효한 응답이다. 메인서버는 `/results`를 호출하거나 같은 검색을 재시도하지 않고 `NEEDS_INPUT` / `IMAGE_REPLACEMENT_REQUIRED`로 종료한다. ASSISTANT `contentJson`에 경고 객체와 `missingFields=["image"]`를 전달하고 `inputPattern`, `resultSet`은 null로 둔다. 일반 실패 코드 변환은 적용하지 않는다. 거절된 검색 이미지의 저장 파일은 삭제하고, 삭제 실패는 검색 재시도와 별도로 주기적 정리에서 재처리한다. 상세 보관 정책은 [이미지 입력 정책](../../image/image-input-policy_ko.md)을 따른다.
 
 메인서버에서 검색엔진 HTTP 호출 자체가 실패하면 다음처럼 공개 코드를 구분한다.
 

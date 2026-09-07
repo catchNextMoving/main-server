@@ -471,6 +471,54 @@ class MarketDataQueryServiceTest {
             .toList();
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void catalogIncludesMonthAndYearAfterWeek() {
+        when(intervalRepository.findByCodeInAndEnabledTrue(anyCollection()))
+            .thenReturn(List.of(new KlineInterval("1y", null, true), new KlineInterval("1M", null, true),
+                new KlineInterval("1w", 10080, true)));
+        when(marketSymbolRepository.findAllByOrderByAssetClassAscExchangeAscMarketTypeAscSymbolAsc())
+            .thenReturn(List.of(marketSymbol(MarketType.SPOT, "BTCUSDT")));
+        assertThat(service.catalog().symbols().getFirst().supportedTimeframes()).containsExactly("1w", "1M", "1y");
+        ArgumentCaptor<java.util.Collection<String>> codes = ArgumentCaptor.forClass(java.util.Collection.class);
+        verify(intervalRepository).findByCodeInAndEnabledTrue(codes.capture());
+        assertThat(codes.getValue()).contains("1M", "1y");
+    }
+
+    @Test
+    void rangeAndLatestQueriesAcceptCalendarIntervalsWithoutFixedDuration() {
+        MarketSymbol symbol = marketSymbol(MarketType.SPOT, "BTCUSDT");
+        ReflectionTestUtils.setField(symbol, "id", 10L);
+        when(intervalRepository.findByCodeInAndEnabledTrue(anyCollection()))
+            .thenReturn(List.of(new KlineInterval("1M", null, true), new KlineInterval("1y", null, true)));
+        when(marketSymbolRepository.findByListingId("binance-spot-btcusdt"))
+            .thenReturn(java.util.Optional.of(symbol));
+        for (String code : List.of("1M", "1y")) {
+            when(candleRepository.findByIdMarketSymbolIdAndIdIntervalAndIdOpenTimeBetweenOrderByIdOpenTimeAsc(
+                eq(10L), eq(code), any(), any())).thenReturn(List.of(candle(symbol, code, "2024-01-01T00:00:00Z", "102")));
+            assertThat(service.candles("binance-spot-btcusdt", code,
+                Instant.parse("2024-01-01T00:00:00Z").getEpochSecond(),
+                Instant.parse("2024-12-31T23:59:59Z").getEpochSecond()).candles()).hasSize(1);
+            when(candleRepository.findByIdMarketSymbolIdAndIdIntervalAndIdOpenTimeLessThanEqualOrderByIdOpenTimeDesc(
+                eq(10L), eq(code), any(), any())).thenReturn(List.of(candle(symbol, code, "2024-01-01T00:00:00Z", "102")));
+            assertThat(service.latestCandles("binance-spot-btcusdt", code, 100, null).candles()).hasSize(1);
+        }
+    }
+
+    @Test
+    void calendarRangeLimitCountsActualMonthsAndYears() {
+        when(intervalRepository.findByCodeInAndEnabledTrue(anyCollection()))
+            .thenReturn(List.of(new KlineInterval("1M", null, true), new KlineInterval("1y", null, true)));
+        Instant start = Instant.parse("2000-01-01T00:00:00Z");
+        for (String code : List.of("1M", "1y")) {
+            var end = code.equals("1M") ? start.atZone(java.time.ZoneOffset.UTC).plusMonths(5000)
+                : start.atZone(java.time.ZoneOffset.UTC).plusYears(5000);
+            assertThatThrownBy(() -> service.candles("binance-spot-btcusdt", code,
+                start.getEpochSecond(), end.toEpochSecond()))
+                .isInstanceOf(MarketApiException.class).extracting("code").isEqualTo("MARKET_CANDLE_RANGE_TOO_LARGE");
+        }
+    }
+
     private MarketSymbol marketSymbol(MarketType marketType, String symbol) {
         return marketSymbol(marketType, symbol, MarketSymbolStatus.UNKNOWN);
     }

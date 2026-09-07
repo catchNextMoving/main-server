@@ -39,6 +39,10 @@ Not implemented yet:
 
 - Runtime question/search rate limiting.
 
+## Subscription Access and Account Tier
+The current subscription response's `accessActive` and [account tier](../user/account.md#account-tier) share `UserSubscription.hasAccessAt(now)`.
+Canceled subscriptions retain `PAID` until the period ends; expiration or past-due status yields `FREE`. One-time token purchases do not change the tier.
+
 ## One-Time Token Payment Policy
 - Products:
   - `token_500`: KRW 4,900, grants 500 tokens.

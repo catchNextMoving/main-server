@@ -70,5 +70,9 @@ public class ChartSearchRecoveryService {
                 log.warn("Failed to clean up chart search analysis image. searchRequestId={}", searchRequestId, exception);
             }
         }
+
+        for (Long searchRequestId : searchRequestRepository.findTerminalIdsWithUndeletedRejectedImages(batch)) {
+            jobService.cleanupRejectedImage(searchRequestId);
+        }
     }
 }
