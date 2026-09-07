@@ -24,6 +24,7 @@ import wcwdfu.weasel.search.domain.ChartSearchRequest;
 import wcwdfu.weasel.search.domain.ChartSearchSymbolMode;
 import wcwdfu.weasel.search.domain.ChartSearchTimeframeMode;
 import wcwdfu.weasel.user.account.domain.UserAccount;
+import wcwdfu.weasel.user.account.domain.AccountTier;
 
 @Tag("medium")
 @SpringBootTest
@@ -53,7 +54,7 @@ class RejectedChartImageRepositoryIntegrationTest {
         );
         entityManager.persist(attachment);
         ChartSearchRequest request = new ChartSearchRequest(
-            user, thread, message, attachment, ChartSearchMode.IMAGE_ONLY, null,
+            user, AccountTier.FREE, thread, message, attachment, ChartSearchMode.IMAGE_ONLY, null,
             ChartSearchAssetScope.ANY_ASSET_CLASS, ChartSearchInstrumentTypeScope.ANY,
             ChartSearchTimeframeMode.ANY_TIMEFRAME, null, ChartSearchSymbolMode.ANY_SYMBOL,
             null, null, 20, 0, null

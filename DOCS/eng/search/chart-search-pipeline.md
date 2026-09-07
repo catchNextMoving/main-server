@@ -69,6 +69,13 @@ metadata conflict                    -> ask for confirmation
 
 `sourceChart` describes the uploaded chart. Search results describe catalog candidates through `candidateListing`; source metadata must never overwrite candidate listing identifiers. `candidateListing.listingId` and `chartTarget.listingId` must match. The `market_symbol` table remains in place for FK compatibility but is generalized as a listing catalog with `listing_id`, `display_name`, `asset_class`, `exchange`, `market_type`, `instrument_type`, `product_form`, `data_provider`, and `currency`.
 
+## Search Account Tier
+At admission, the main server resolves the [account tier](../user/account.md#account-tier) and persists it in `chart_search_request.account_tier`.
+Migration V38 defaults existing searches and inserts from older main-server versions to `FREE`.
+Both `SearchEngineSearchRequest` and `SearchEngineResultsRequest` send this snapshot as top-level `account_tier`.
+Client settings and engine-returned `search_context` cannot determine the tier. Neither phase nor an automatic retry re-queries the subscription.
+Engine-side enforcement and compatibility requirements are defined in the [engine contract](../../ko/search/search-engine-server/search-engine-server-contract_ko.md#이용-등급-전달).
+
 ## Async Flow
 ```text
 1. Store USER chat_message and chat_attachment

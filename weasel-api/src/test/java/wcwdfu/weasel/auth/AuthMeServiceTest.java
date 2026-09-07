@@ -20,12 +20,16 @@ import wcwdfu.weasel.user.account.domain.DuplicateNicknameException;
 import wcwdfu.weasel.user.account.domain.NicknameChangeCooldownException;
 import wcwdfu.weasel.user.account.domain.UserAccount;
 import wcwdfu.weasel.user.account.service.UserAccountService;
+import wcwdfu.weasel.user.account.service.UserAccountTierService;
+import wcwdfu.weasel.user.account.domain.AccountTier;
 import wcwdfu.weasel.user.credit.domain.UserCreditWallet;
 import wcwdfu.weasel.user.credit.infra.UserCreditWalletRepository;
 import wcwdfu.weasel.user.identity.domain.IdentityVerificationStatus;
 import wcwdfu.weasel.user.identity.infra.UserIdentityVerificationRepository;
 
 class AuthMeServiceTest {
+
+    private final UserAccountTierService accountTierService = Mockito.mock(UserAccountTierService.class);
 
     private static final Instant NOW = Instant.parse("2026-08-26T00:00:00Z");
 
@@ -40,6 +44,7 @@ class AuthMeServiceTest {
             userAccountService,
             walletRepository,
             verificationRepository,
+            accountTierService,
             Clock.fixed(NOW, ZoneOffset.UTC)
         );
         UserAccount user = user(1L);
@@ -48,8 +53,12 @@ class AuthMeServiceTest {
         when(verificationRepository.existsByUserAccountIdAndStatus(1L, IdentityVerificationStatus.VERIFIED))
             .thenReturn(true);
 
+        when(accountTierService.resolve(1L)).thenReturn(AccountTier.PAID);
+
         AuthMeResponse result = service.getMe("google-sub-123");
 
+        assertThat(result.accountTier()).isEqualTo(AccountTier.PAID);
+        assertThat(result.role()).isEqualTo("user");
         assertThat(result.sub()).isEqualTo("google-sub-123");
         assertThat(result.userId()).isEqualTo(1L);
         assertThat(result.email()).isEqualTo("user@example.com");
@@ -68,6 +77,7 @@ class AuthMeServiceTest {
             userAccountService,
             walletRepository,
             verificationRepository,
+            accountTierService,
             Clock.fixed(NOW, ZoneOffset.UTC)
         );
         UserAccount user = user(1L);
@@ -77,11 +87,14 @@ class AuthMeServiceTest {
             return null;
         }).when(userAccountService).changeNickname(user, "  chart   master  ", NOW);
 
+        when(accountTierService.resolve(1L)).thenReturn(AccountTier.FREE);
+
         AuthMeResponse result = service.updateMe(
             "google-sub-123",
             new UpdateMyProfileRequest("  chart   master  ", "+1 (415) 555-2671")
         );
 
+        assertThat(result.accountTier()).isEqualTo(AccountTier.FREE);
         assertThat(result.nickname()).isEqualTo("chart master");
         assertThat(result.phoneNumber()).isEqualTo("+14155552671");
         assertThat(result.nicknameChangedAt()).isEqualTo(NOW);
@@ -99,6 +112,7 @@ class AuthMeServiceTest {
             userAccountService,
             walletRepository,
             verificationRepository,
+            accountTierService,
             Clock.fixed(NOW, ZoneOffset.UTC)
         );
         UserAccount user = user(1L);
@@ -129,6 +143,7 @@ class AuthMeServiceTest {
             userAccountService,
             walletRepository,
             verificationRepository,
+            accountTierService,
             Clock.fixed(NOW, ZoneOffset.UTC)
         );
         UserAccount user = user(1L);
@@ -157,6 +172,7 @@ class AuthMeServiceTest {
             userAccountService,
             walletRepository,
             verificationRepository,
+            accountTierService,
             Clock.fixed(NOW, ZoneOffset.UTC)
         );
         when(userAccountService.getByGoogleSubForUpdateOrThrow("google-sub-123")).thenReturn(user(1L));

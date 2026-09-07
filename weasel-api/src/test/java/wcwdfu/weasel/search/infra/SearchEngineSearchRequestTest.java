@@ -10,6 +10,8 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.test.util.ReflectionTestUtils;
 import wcwdfu.weasel.chat.domain.ChatAttachment;
 import wcwdfu.weasel.chat.domain.ChatAttachmentType;
@@ -24,6 +26,7 @@ import wcwdfu.weasel.search.domain.ChartSearchRequest;
 import wcwdfu.weasel.search.domain.ChartSearchSymbolMode;
 import wcwdfu.weasel.search.domain.ChartSearchTimeframeMode;
 import wcwdfu.weasel.user.account.domain.UserAccount;
+import wcwdfu.weasel.user.account.domain.AccountTier;
 
 class SearchEngineSearchRequestTest {
 
@@ -46,6 +49,7 @@ class SearchEngineSearchRequestTest {
         JsonNode json = OBJECT_MAPPER.readTree(OBJECT_MAPPER.writeValueAsString(SearchEngineSearchRequest.from(request)));
 
         assertThat(json.path("request_id").asText()).isEqualTo("100");
+        assertThat(json.path("account_tier").asText()).isEqualTo("FREE");
         assertThat(json.path("thread_id").asText()).isEqualTo("10");
         assertThat(json.path("user_message_id").asText()).isEqualTo("20");
         assertThat(json.path("image_ref").asText()).isEqualTo("30");
@@ -179,13 +183,34 @@ class SearchEngineSearchRequestTest {
             .path("filters");
     }
 
+    @ParameterizedTest
+    @EnumSource(AccountTier.class)
+    void bothStagesSerializeStoredTierRegardlessOfSettingsOrEngineContext(AccountTier tier) {
+        AccountTier forgedTier = tier == AccountTier.FREE ? AccountTier.PAID : AccountTier.FREE;
+        ChartSearchRequest request = request(Map.of("account_tier", forgedTier.name()), tier);
+        request.attachSearchContext(Map.of("account_tier", forgedTier.name()));
+
+        JsonNode input = OBJECT_MAPPER.valueToTree(SearchEngineSearchRequest.from(request));
+        JsonNode results = OBJECT_MAPPER.valueToTree(SearchEngineResultsRequest.from(request));
+
+        assertThat(input.path("account_tier").asText()).isEqualTo(tier.name());
+        assertThat(results.path("account_tier").asText()).isEqualTo(tier.name());
+        assertThat(input.has("accountTier")).isFalse();
+        assertThat(results.has("accountTier")).isFalse();
+    }
+
     private ChartSearchRequest request(Map<String, Object> searchSettingsJson) {
+        return request(searchSettingsJson, AccountTier.FREE);
+    }
+
+    private ChartSearchRequest request(Map<String, Object> searchSettingsJson, AccountTier tier) {
         UserAccount user = user();
         ChatThread thread = thread(user);
         ChatMessage userMessage = message(thread, user);
         ChatAttachment attachment = attachment(userMessage);
         ChartSearchRequest request = new ChartSearchRequest(
             user,
+            tier,
             thread,
             userMessage,
             attachment,

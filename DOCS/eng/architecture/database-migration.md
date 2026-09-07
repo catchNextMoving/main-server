@@ -42,6 +42,7 @@ V25__create_daily_batch_execution_audit.sql
 V26__create_daily_symbol_lifecycle_observability.sql
 ...
 V37__allow_market_data_source_gap_warnings.sql
+V38__add_chart_search_account_tier.sql
 ```
 
 `V1` creates the user account, credit, and identity verification tables.
@@ -71,6 +72,6 @@ and application data and the physical schema were not changed. After aligning th
 at V19, the new V20 removes only the candle lookup index duplicated by the primary key. Candle rows and the
 primary key remain unchanged.
 
-The current latest migration is V37. It aligns the `market_data_file` warning constraint with source-gap warnings
-that do not involve deduplication. Deduplication still requires a warning, and blank warnings are rejected.
-Future schema changes must start at V38 instead of editing an applied migration.
+The current latest migration is V38. It stores the account tier at search admission in `chart_search_request.account_tier`.
+Existing searches and inserts from older servers default to `FREE`; only `FREE` / `PAID` are allowed.
+Future schema changes must start at V39 instead of editing an applied migration.

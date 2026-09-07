@@ -1,11 +1,10 @@
 package wcwdfu.weasel.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
+import java.time.Clock;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -36,7 +35,7 @@ class SubscriptionQueryServiceTest {
         UserAccount user = user(1L);
         UserSubscription subscription = activeSubscription(user);
         when(userAccountService.getByGoogleSubOrThrow("google-sub")).thenReturn(user);
-        when(subscriptionRepository.findFirstByUserAccountIdAndStatusInOrderByCurrentPeriodEndDesc(eq(1L), any()))
+        when(subscriptionRepository.findCurrentByUserId(1L))
             .thenReturn(Optional.of(subscription));
 
         CurrentSubscriptionResponse response = service().current("google-sub");
@@ -57,7 +56,7 @@ class SubscriptionQueryServiceTest {
     void currentReturnsNoneWhenSubscriptionIsAbsent() {
         UserAccount user = user(1L);
         when(userAccountService.getByGoogleSubOrThrow("google-sub")).thenReturn(user);
-        when(subscriptionRepository.findFirstByUserAccountIdAndStatusInOrderByCurrentPeriodEndDesc(eq(1L), any()))
+        when(subscriptionRepository.findCurrentByUserId(1L))
             .thenReturn(Optional.empty());
 
         CurrentSubscriptionResponse response = service().current("google-sub");
@@ -69,7 +68,7 @@ class SubscriptionQueryServiceTest {
     }
 
     private SubscriptionQueryService service() {
-        return new SubscriptionQueryService(userAccountService, subscriptionRepository);
+        return new SubscriptionQueryService(userAccountService, subscriptionRepository, Clock.systemUTC());
     }
 
     private UserSubscription activeSubscription(UserAccount user) {

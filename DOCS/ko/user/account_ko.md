@@ -27,6 +27,16 @@ weasel-core/src/main/java/wcwdfu/weasel/user/account
   - Google OAuth 로그인 성공 시 사용자 upsert.
   - 신규 사용자 생성 시 기본 토큰 지갑을 함께 생성한다.
 
+## 이용 등급
+`AccountTier`는 계정 역할(`USER` / `ADMIN`)과 독립적인 `FREE` / `PAID` 구분이다.
+`UserAccountTierService.resolve(userId)`가 기존 구독 정보에서 계산하며, `user_account`에 중복 저장하지 않는다.
+
+- 현재 구독 조회와 동일하게 `ACTIVE`, `CANCELED`, `PAST_DUE` 중 이용 종료일이 가장 늦은 구독을 확인한다. 결제 대기 중인 구독은 기존 이용 권한을 가리지 않는다.
+- `UserSubscription.hasAccessAt(now)`가 참이면 `PAID`: `ACTIVE` 또는 `CANCELED`이고 이용 종료일이 현재 시각보다 뒤여야 한다.
+- 구독 없음, 이용 기간 만료, `PAST_DUE`, 종료일 없음은 `FREE`다. 단건 토큰 구매, 토큰 잔액, 관리자 역할은 등급을 올리지 않는다.
+- `GET` / `PATCH /api/v1/auth/me` 응답의 `accountTier`는 대문자 `FREE` / `PAID`다. 사용자가 프로필 수정으로 등급을 지정할 수 없다.
+- 검색 접수 시 계산한 등급은 `chart_search_request.account_tier`에 저장한다. 진행 중인 검색과 재시도는 저장된 값을 사용하고, 구독 변경은 새 검색부터 반영한다.
+
 ## DB 테이블
 - `user_account`
 

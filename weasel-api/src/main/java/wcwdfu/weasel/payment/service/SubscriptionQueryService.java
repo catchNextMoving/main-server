@@ -1,44 +1,36 @@
 package wcwdfu.weasel.payment.service;
 
-import java.time.Instant;
-import java.util.List;
+import java.time.Clock;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import wcwdfu.weasel.user.account.domain.UserAccount;
 import wcwdfu.weasel.user.account.service.UserAccountService;
 import wcwdfu.weasel.payment.api.response.CurrentSubscriptionResponse;
 import wcwdfu.weasel.payment.domain.PaymentProduct;
-import wcwdfu.weasel.payment.domain.SubscriptionStatus;
 import wcwdfu.weasel.payment.domain.UserSubscription;
 import wcwdfu.weasel.payment.infra.UserSubscriptionRepository;
 
 @Service
 public class SubscriptionQueryService {
 
-    private static final List<SubscriptionStatus> VISIBLE_STATUSES = List.of(
-        SubscriptionStatus.ACTIVE,
-        SubscriptionStatus.CANCELED,
-        SubscriptionStatus.PAST_DUE
-    );
-
     private final UserAccountService userAccountService;
     private final UserSubscriptionRepository subscriptionRepository;
+    private final Clock clock;
 
     public SubscriptionQueryService(
         UserAccountService userAccountService,
-        UserSubscriptionRepository subscriptionRepository
+        UserSubscriptionRepository subscriptionRepository,
+        Clock clock
     ) {
         this.userAccountService = userAccountService;
         this.subscriptionRepository = subscriptionRepository;
+        this.clock = clock;
     }
 
     @Transactional(readOnly = true)
     public CurrentSubscriptionResponse current(String googleSub) {
         UserAccount user = userAccountService.getByGoogleSubOrThrow(googleSub);
-        return subscriptionRepository.findFirstByUserAccountIdAndStatusInOrderByCurrentPeriodEndDesc(
-                user.getId(),
-                VISIBLE_STATUSES
-            )
+        return subscriptionRepository.findCurrentByUserId(user.getId())
             .map(this::toResponse)
             .orElseGet(CurrentSubscriptionResponse::none);
     }
@@ -48,7 +40,7 @@ public class SubscriptionQueryService {
         PaymentProduct scheduledPlan = subscription.getScheduledPlan();
         return new CurrentSubscriptionResponse(
             true,
-            hasAccess(subscription),
+            subscription.hasAccessAt(clock.instant()),
             subscription.getStatus().name(),
             plan.getCode(),
             plan.getName(),
@@ -69,11 +61,4 @@ public class SubscriptionQueryService {
         );
     }
 
-    private boolean hasAccess(UserSubscription subscription) {
-        if (subscription.getCurrentPeriodEnd() == null || !subscription.getCurrentPeriodEnd().isAfter(Instant.now())) {
-            return false;
-        }
-        return subscription.getStatus() == SubscriptionStatus.ACTIVE
-            || subscription.getStatus() == SubscriptionStatus.CANCELED;
-    }
 }

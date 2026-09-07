@@ -11,6 +11,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 import wcwdfu.weasel.chat.domain.ChatAttachment;
@@ -33,6 +35,8 @@ import wcwdfu.weasel.search.service.ChartSearchChatService;
 import wcwdfu.weasel.search.service.ChartSearchJobLauncher;
 import wcwdfu.weasel.search.service.ChartSearchStreamService;
 import wcwdfu.weasel.user.account.domain.UserAccount;
+import wcwdfu.weasel.user.account.domain.AccountTier;
+import wcwdfu.weasel.user.account.service.UserAccountTierService;
 
 class ChartSearchChatServiceTest {
 
@@ -42,6 +46,7 @@ class ChartSearchChatServiceTest {
     private final ChartSearchJobLauncher jobLauncher = org.mockito.Mockito.mock(ChartSearchJobLauncher.class);
     private final ChartSearchStreamService streamService = org.mockito.Mockito.mock(ChartSearchStreamService.class);
     private final ChartSearchAdmissionPolicy admissionPolicy = org.mockito.Mockito.mock(ChartSearchAdmissionPolicy.class);
+    private final UserAccountTierService accountTierService = org.mockito.Mockito.mock(UserAccountTierService.class);
     private final ChartSearchExecutionIdentity executionIdentity = new ChartSearchExecutionIdentity();
     private final ChartSearchExecutionProperties executionProperties = new ChartSearchExecutionProperties(120, 100);
 
@@ -53,6 +58,7 @@ class ChartSearchChatServiceTest {
             jobLauncher,
             streamService,
             admissionPolicy,
+            accountTierService,
             executionIdentity,
             executionProperties
         );
@@ -75,6 +81,7 @@ class ChartSearchChatServiceTest {
         ArgumentCaptor<ChartSearchRequest> captor = ArgumentCaptor.forClass(ChartSearchRequest.class);
         verify(searchRequestRepository).saveAndFlush(captor.capture());
         ChartSearchRequest request = captor.getValue();
+        assertThat(request.getAccountTier()).isEqualTo(AccountTier.FREE);
         assertThat(request.getAssetScope()).isEqualTo(ChartSearchAssetScope.ANY_ASSET_CLASS);
         assertThat(request.getSearchSettingsJson()).containsEntry("assetScope", "ANY_ASSET_CLASS");
         assertThat(request.getSearchSettingsJson()).containsEntry("searchProfile", "fixed_window");
@@ -102,6 +109,7 @@ class ChartSearchChatServiceTest {
             jobLauncher,
             streamService,
             admissionPolicy,
+            accountTierService,
             executionIdentity,
             executionProperties
         );
@@ -141,6 +149,7 @@ class ChartSearchChatServiceTest {
             jobLauncher,
             streamService,
             admissionPolicy,
+            accountTierService,
             executionIdentity,
             executionProperties
         );
@@ -176,6 +185,7 @@ class ChartSearchChatServiceTest {
             jobLauncher,
             streamService,
             admissionPolicy,
+            accountTierService,
             executionIdentity,
             executionProperties
         );
@@ -204,7 +214,36 @@ class ChartSearchChatServiceTest {
             });
     }
 
+    @ParameterizedTest
+    @EnumSource(AccountTier.class)
+    void capturesServerResolvedTierInsteadOfClientSuppliedTier(AccountTier tier) {
+        ChartSearchChatService service = new ChartSearchChatService(
+            searchRequestRepository, messageRepository, jobLauncher, streamService,
+            admissionPolicy, accountTierService, executionIdentity, executionProperties
+        );
+        UserAccount user = user();
+        ChatThread thread = thread(user);
+        ChatMessage userMessage = message(thread, user);
+        stubSearchPersistence(100L, 200L);
+        when(accountTierService.resolve(1L)).thenReturn(tier);
+        String forgedTier = tier == AccountTier.FREE ? "PAID" : "FREE";
+
+        service.createAssistantMessageIfSearch(
+            user, thread, userMessage, "find similar patterns",
+            Map.of("account_tier", forgedTier, "accountTier", forgedTier,
+                "searchPreferences", Map.of("account_tier", forgedTier, "accountTier", forgedTier)),
+            List.of(attachment(userMessage)), List.of(storedAttachment())
+        );
+
+        ArgumentCaptor<ChartSearchRequest> captor = ArgumentCaptor.forClass(ChartSearchRequest.class);
+        verify(searchRequestRepository).saveAndFlush(captor.capture());
+        assertThat(captor.getValue().getAccountTier()).isEqualTo(tier);
+        assertThat(captor.getValue().getSearchSettingsJson()).doesNotContainKeys("account_tier", "accountTier");
+        verify(accountTierService).resolve(1L);
+    }
+
     private void stubSearchPersistence(long requestId, long assistantMessageId) {
+        when(accountTierService.resolve(1L)).thenReturn(AccountTier.FREE);
         when(searchRequestRepository.saveAndFlush(any(ChartSearchRequest.class))).thenAnswer(invocation -> {
             ChartSearchRequest request = invocation.getArgument(0);
             ReflectionTestUtils.setField(request, "id", requestId);

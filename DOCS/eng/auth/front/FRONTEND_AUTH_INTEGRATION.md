@@ -125,6 +125,7 @@ Current response DTO:
   "nicknameChangedAt": "2026-08-26T00:00:00Z",
   "nicknameChangeAvailableAt": "2026-09-02T00:00:00Z",
   "role": "user",
+  "accountTier": "FREE",
   "status": "active",
   "tokenBalance": 0,
   "identityVerified": false
@@ -144,6 +145,7 @@ Fields:
 - `nicknameChangedAt`: latest user-initiated nickname change, or `null` before the first change.
 - `nicknameChangeAvailableAt`: next allowed nickname-change time, or `null` when it is immediately available.
 - `role`: lowercase user role.
+- `accountTier`: uppercase `FREE` / `PAID`, derived from subscription access independently of role and token balance. Also returned by `PATCH /api/v1/auth/me`; it is not an editable profile field.
 - `status`: lowercase account status.
 - `tokenBalance`: current search token balance.
 - `identityVerified`: whether identity verification has been completed.

@@ -53,6 +53,7 @@ import wcwdfu.weasel.search.infra.SearchEngineClient;
 import wcwdfu.weasel.search.infra.SearchEngineResultsRequest;
 import wcwdfu.weasel.search.infra.SearchEngineSearchResponse;
 import wcwdfu.weasel.user.account.domain.UserAccount;
+import wcwdfu.weasel.user.account.domain.AccountTier;
 
 class ChartSearchJobServiceTest {
 
@@ -697,7 +698,7 @@ class ChartSearchJobServiceTest {
         ReflectionTestUtils.setField(attachment, "id", 30L);
 
         ChartSearchRequest request = new ChartSearchRequest(
-            user,
+            user, AccountTier.FREE,
             thread,
             userMessage,
             attachment,
