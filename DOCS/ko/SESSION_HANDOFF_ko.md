@@ -49,15 +49,7 @@ CLI alias:
 --job=discover-and-ingest
 ```
 
-패키지 구조:
-
-```text
-wcwdfu.weasel.batch.binance.job
-wcwdfu.weasel.batch.binance.dto
-wcwdfu.weasel.batch.binance.discovery
-wcwdfu.weasel.batch.binance.ingestion
-wcwdfu.weasel.batch.binance.infra
-```
+패키지 구조와 기능별 책임은 [배치 구현 문서](batch/binance-market-data-ingestion_ko.md#패키지-구조)를 따른다.
 
 ## 검증된 실행
 아래 명령으로 실제 로컬 DB와 Binance public data를 사용해 검증했다.

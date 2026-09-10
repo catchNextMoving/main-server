@@ -1,5 +1,7 @@
 # 월별 Binance 캔들 적재 및 임베딩 생성 Runbook
 
+코드 흐름과 클래스 역할은 [월별 복구·탐색·점검 코드 지도](code/02-recovery-importing-audit_ko.md)를 참고한다.
+
 이 문서는 새 월의 Binance 캔들 데이터를 추가한 뒤 파생봉과 chart window 임베딩까지 생성하는 운영 절차다.
 예시는 PowerShell 기준이다. 실행 전 `TARGET_MONTH`만 추가하려는 월로 바꾼다.
 

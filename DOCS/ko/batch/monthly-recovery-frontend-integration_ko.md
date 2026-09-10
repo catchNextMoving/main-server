@@ -1,5 +1,7 @@
 # 월별 누락분 복구: 어드민 프론트 연동
 
+요청 이후 배치 내부 처리는 [월별 복구 코드 지도](code/02-recovery-importing-audit_ko.md)를 참고한다.
+
 기본 경로: `/api/v1/admin/batch/binance`. 기존 Google OAuth 세션과 ADMIN 권한을 사용한다.
 백오피스에서 UTC 대상 월을 선택해 Binance Data Vision 원장 검사 → 누락 원본 캔들 적재 → 파생봉 →
 Feature 생성까지 기존 `runHistoricalMonthRecoveryJob`을 실행한다.

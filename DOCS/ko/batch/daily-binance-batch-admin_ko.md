@@ -1,5 +1,7 @@
 # Binance 일일 배치 어드민 조회 계약
 
+이 계약을 실행하는 배치 클래스는 [일일 배치 코드 지도](code/01-daily_ko.md)에 정리한다.
+
 ## 기준
 
 기본 경로는 `/api/v1/admin/batch/binance`다. 기존 Google OAuth 세션을 사용하며 모든 요청에서 서버가

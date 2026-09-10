@@ -40,7 +40,7 @@ SKIPPED    : reserved skip state; not normally used by monthly candle ingestion.
 `market_data_file` acts as both the discovery result and the ingestion queue. Duplicate file work items are prevented by the unique key on `market_symbol_id + data_type + interval_code + period_type + period_start`.
 
 ## Current Job Structure
-Binance kline ingestion and feature generation are split into ten Spring Batch Jobs.
+Binance kline ingestion, feature generation, audit, and recovery are split into eleven Spring Batch Jobs.
 
 ```text
 discoverMonthlyKlineJob
@@ -50,9 +50,10 @@ discoverAndIngestKlineJob
 ensureCandlePartitionsJob
 aggregateKlineCandlesJob
 generateChartWindowFeaturesJob
-syncBinanceSymbolCatalogJob
-checkDailyKlineSourceJob
 runDailyMarketDataPipelineJob
+runManualDailyMarketDataPipelineJob
+auditHistoricalBinanceDayJob
+runHistoricalMonthRecoveryJob
 ```
 
 The supported CLI aliases are:
@@ -66,6 +67,9 @@ The supported CLI aliases are:
 --job=aggregate-candles -> aggregateKlineCandlesJob
 --job=generate-chart-window-features -> generateChartWindowFeaturesJob
 --job=run-daily-pipeline -> runDailyMarketDataPipelineJob
+--job=run-manual-daily-pipeline -> runManualDailyMarketDataPipelineJob
+--job=audit-historical-day -> auditHistoricalBinanceDayJob
+--job=run-historical-month-recovery -> runHistoricalMonthRecoveryJob
 ```
 
 Each run is recorded in Spring Batch metadata under the actual Job name. Important inputs such as `requestedJob`, `marketType`, `symbol(s)`, `interval(s)`, and `limit` are also stored as JobParameters.
@@ -311,33 +315,13 @@ Automatic symbol discovery and target intervals can be used together.
 Note: `ingestPendingKlineStep` reads oldest-first inside the selected filters. Without filters, the whole `DISCOVERED` queue is selected, so older pending files from other targets may be processed first.
 
 ## Package Structure
-Binance batch code in `weasel-batch` is separated by responsibility.
 
-```text
-wcwdfu.weasel.batch.binance.job
-  Spring Batch Job/Step configuration, runner, CLI property helper
+Use cases are grouped into `daily`, `recovery`, `audit`, and `importing`, reusing shared ingestion, aggregation, and feature capabilities.
 
-wcwdfu.weasel.batch.binance.aggregation
-  Derived candle aggregation from stored base intervals
-
-wcwdfu.weasel.batch.binance.dto
-  Job request/result records and discovery result records
-
-wcwdfu.weasel.batch.binance.discovery
-  Binance monthly ZIP discovery, symbol catalog synchronization, and UTC target-day lifecycle event recording
-
-wcwdfu.weasel.batch.binance.ingestion
-  ZIP import, pending queue processing, CSV parsing, candle upsert, partition preparation
-
-wcwdfu.weasel.batch.binance.infra
-  Binance public data URL builder, directory listing HTTP client, ZIP downloader, exchangeInfo client
-
-wcwdfu.weasel.batch.binance.pipeline
-  Daily coordinator, per-symbol state transitions, bounded worker execution
-
-wcwdfu.weasel.batch.search.feature
-  Fixed-window feature generation and metadata upsert
-```
+The [code blueprint](code/00-blueprint.md) owns the execution overview, 11 Job contracts, and dependency rules.
+Class responsibilities and source links are maintained in [daily execution](code/01-daily.md),
+[recovery/importing/audit](code/02-recovery-importing-audit.md), and
+[shared capabilities](code/03-shared-capabilities.md).
 
 ## Storage Policy
 - Avoid per-row JPA writes for historical candle ingestion. Use JDBC batch upsert.
@@ -356,10 +340,9 @@ wcwdfu.weasel.batch.search.feature
 - `intervals=TARGET` is supported and resolves to `5m,1h,1d` for batch ingestion. `intervals=ALL` is intentionally not used because the batch should ingest only target storage intervals.
 - ZIP CSV rows are not streamed through a Spring Batch row chunk step yet. The current implementation parses the file inside file-level processing and writes candles with JDBC batch.
 - Monthly ingestion workers avoid duplicate work through DB claiming and do not use an internal thread pool. The daily
-  pipeline uses one reusable fixed four-worker thread pool to process different symbols.
+  pipeline uses a reusable fixed-size thread pool (default four workers, configurable with `daily-symbol-worker-count`).
 - `aggregateKlineCandlesJob` supports fixed-duration and calendar aggregation from stored base intervals, including `5m -> 15m,30m`, `1h -> 2h,4h,6h,8h,12h`, and `1d -> 3d,1w,1M,1y`.
 
 ## Next Improvements
 1. Add `COIN_M_FUTURES symbols=ALL` support.
-2. Add optional `startMonth` and `endMonth` discovery filters.
-3. If needed, move ZIP CSV import to row-level chunk processing.
+2. If needed, move ZIP CSV import to row-level chunk processing.

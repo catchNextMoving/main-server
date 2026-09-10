@@ -1,5 +1,7 @@
 # Common Binance Batch Administrator API Contract
 
+See the [code blueprint](code/00-blueprint.md) for Job/Step wiring and batch class ownership.
+
 ## Scope
 
 The base path is `/api/v1/admin/batch/binance`. The common API reads Spring Batch metadata, so every registered Job
