@@ -135,7 +135,7 @@ market_symbol_id + interval_code + open_time
 `ingest-pending`은 `FOR UPDATE SKIP LOCKED` 기반 claim을 사용하므로, 같은 명령어를 여러 프로세스에서 동시에 실행해도 서로 다른 `market_data_file` row를 처리한다. 대량 수집은 `discover-monthly`로 큐를 먼저 만든 뒤 `ingest-pending` worker를 여러 개 실행하는 방식을 기본 운영 형태로 본다. `limit`은 프로세스 전체 처리 상한이고, `claim-size`는 한 번에 선점하는 묶음 크기다. 기본·권장 `claim-size=1`은 동기 worker가 10분 lease 안에서 처리 전 대기 파일을 만들지 않게 한다.
 
 ## 현재 Batch Job 구조
-초기 작업계획 이후 일별 자동화가 추가되어, 현재 batch는 하나의 tasklet switch가 아니라 실제 Spring Batch Job 열 개로 분리되어 있다.
+현재 수집·특징 생성·감사·복구 기능은 독립 Spring Batch Job 11개로 구성된다.
 
 ```text
 discoverMonthlyKlineJob
@@ -145,9 +145,10 @@ discoverAndIngestKlineJob
 ensureCandlePartitionsJob
 aggregateKlineCandlesJob
 generateChartWindowFeaturesJob
-syncBinanceSymbolCatalogJob
-checkDailyKlineSourceJob
 runDailyMarketDataPipelineJob
+runManualDailyMarketDataPipelineJob
+auditHistoricalBinanceDayJob
+runHistoricalMonthRecoveryJob
 ```
 
 각 Job은 Batch metadata에 별도 Job 이름으로 기록된다. 실행 인자는 JobParameters에 함께 기록한다.
@@ -155,30 +156,14 @@ runDailyMarketDataPipelineJob
 `discoverAndIngestKlineJob`은 CLI 편의용 통합 Job이다. discovery step 후 pending ingestion step을 이어서 실행한다.
 
 ## 현재 패키지 구조
-`weasel-batch`의 Binance 패키지는 아래 역할로 나뉜다.
-
-```text
-binance.job
-binance.dto
-binance.aggregation
-binance.discovery
-binance.ingestion
-binance.infra
-binance.pipeline
-search.feature
-```
-
-`dto`에는 request/result record를 둔다. `aggregation`은 저장된 기본 candle에서 파생 candle을 만들고,
-`discovery`는 수집 계획, 심볼 catalog 동기화와 UTC 대상일 lifecycle event 기록을 담당한다. `ingestion`은
-ZIP import와 pending 처리, `infra`는 Binance public data HTTP 접근과 URL 생성을 담당한다. `pipeline`은
-일별 coordinator와 심볼별 상태·worker 실행을 담당하고, `search.feature`는 저장된 candle에서 검색엔진
-서버용 chart window embedding을 생성한다.
+배치 실행 목적별로 `daily`, `recovery`, `audit`, `importing`을 구분하고, 적재·집계 등의 처리 기능을 재사용한다.
+상세 책임과 의존 방향은 [배치 구현 문서](binance-market-data-ingestion_ko.md#패키지-구조)를 따른다.
 
 ## 실시간 수집 범위
 WebSocket 기반 실시간 수집은 현재 구현·운영 계획에 포함하지 않는다. 현재 자동화 범위는 Binance 공식 daily ZIP 수집, DB 적재, 파생봉 집계와 fixed-window feature 생성까지다.
 
 ## 운영 방식
-일별 수집은 `run-daily-pipeline`으로 자동화했으며, 서버 준비 전 운영 검증은 CLI로 수행한다.
+일별 수집은 `run-daily-pipeline`으로 자동화하며, CLI에서 대상 범위를 지정해 실행할 수 있다.
 
 필요한 기능:
 - 수집 계획 생성
@@ -188,17 +173,15 @@ WebSocket 기반 실시간 수집은 현재 구현·운영 계획에 포함하�
 - 진행률과 실패 원인 조회
 
 관리자 전용 일별 상태·실행 이력·현재 심볼 생명주기·UTC 대상일별 변경 이벤트 조회 API는 구현되어 있다.
-프론트 대시보드는 이 최종 계약에 맞춰 리뉴얼 중이다. 자동 polling, 배치 강제 실행과
-`STALE`·`RETRY_EXHAUSTED` 수동 재개는 아직 포함하지 않는다.
+저장된 수동 요청을 통한 관리자 일일 실행과 월별 과거 누락분 복구도 구현되어 있다.
+호스트 실행 연동과 요청 상태는 배치 어드민 계약을 따르며, 배포된 스케줄러의 동작은 환경별로 검증한다.
 프론트 계약은 `DOCS/ko/batch/daily-binance-batch-admin_ko.md`를 따른다.
 
 ## 다음 작업
 가장 가까운 다음 작업은 아래 순서다.
 
 1. 남은 실패 주입·단계 재개·중복 실행 방어 E2E 검증
-2. 어드민 프론트를 execution/target snapshot과 현재 lifecycle·날짜별 event 계약에 동기화하고,
-   `CHECK_ERROR`, `deduplicatedRowCount`, `ingestionWarningMessage`를 표시
-3. 어드민 배치 실행·`STALE`·`RETRY_EXHAUSTED` 수동 재개 기능
-4. 서버 준비 후 systemd와 단일 실행 정책 구성
-5. `COIN_M_FUTURES symbols=ALL` 지원
-6. 필요 시 ZIP 내부 CSV row 단위 chunk 처리로 import 구조 개선
+2. 프론트·호스트 실행기를 포함한 관리자 일일·월별 실행과 경고 상태 E2E 검증
+3. 배포 환경의 예약 실행과 중복 실행 방어 검증
+4. `COIN_M_FUTURES symbols=ALL` 지원
+5. 필요 시 ZIP 내부 CSV row 단위 chunk 처리로 import 구조 개선

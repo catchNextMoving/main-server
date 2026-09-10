@@ -17,6 +17,8 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
+import wcwdfu.weasel.batch.binance.ingestion.parsing.ParsedKlineCandle;
+import wcwdfu.weasel.batch.binance.ingestion.persistence.BinanceKlineCandleWriter;
 import wcwdfu.weasel.market.candle.domain.SourceTimeUnit;
 
 @Tag("medium")

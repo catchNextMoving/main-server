@@ -6,7 +6,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
 import org.springframework.core.env.Environment;
-import wcwdfu.weasel.batch.binance.job.BinanceJobProperties;
+import wcwdfu.weasel.batch.binance.config.BinanceJobProperties;
 import wcwdfu.weasel.market.symbol.domain.MarketType;
 
 public record HistoricalDayAuditRequest(

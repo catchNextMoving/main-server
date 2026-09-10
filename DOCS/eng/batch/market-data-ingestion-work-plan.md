@@ -148,9 +148,10 @@ discoverAndIngestKlineJob
 ensureCandlePartitionsJob
 aggregateKlineCandlesJob
 generateChartWindowFeaturesJob
-syncBinanceSymbolCatalogJob
-checkDailyKlineSourceJob
 runDailyMarketDataPipelineJob
+runManualDailyMarketDataPipelineJob
+auditHistoricalBinanceDayJob
+runHistoricalMonthRecoveryJob
 ```
 
 Each Job is recorded in Spring Batch metadata under its own Job name. Key CLI inputs are also recorded as JobParameters.
@@ -158,24 +159,8 @@ Each Job is recorded in Spring Batch metadata under its own Job name. Key CLI in
 `discoverAndIngestKlineJob` is a convenience Job for CLI usage. It runs the discovery step and then the pending ingestion step.
 
 ## Current Package Structure
-The Binance package in `weasel-batch` is separated by responsibility.
-
-```text
-binance.job
-binance.dto
-binance.aggregation
-binance.discovery
-binance.ingestion
-binance.infra
-binance.pipeline
-search.feature
-```
-
-`dto` contains request/result records. `aggregation` creates derived candles from stored base candles, `discovery` creates
-ingestion plans, synchronizes the symbol catalog, and records UTC target-day lifecycle events; `ingestion` imports ZIP
-files and handles pending files, and `infra`
-handles Binance public data HTTP access and URL construction. `pipeline` coordinates daily per-symbol work with a fixed
-four-worker pool, and `search.feature` generates fixed-window features.
+Batch use cases live in `daily`, `recovery`, `audit`, and `importing`, with shared ingestion and aggregation capabilities.
+See the [batch implementation document](binance-market-data-ingestion.md#package-structure) for ownership and dependency rules.
 
 ## WebSocket Position
 WebSocket-based realtime ingestion is intentionally outside the current implementation and operation plan. The automated
@@ -187,18 +172,16 @@ availability, ingests each ready symbol, aggregates derived candles, and generat
 and HTTP check failure are separate states, and one symbol does not block ready symbols.
 
 The administrator-only APIs for daily state, execution history, current symbol lifecycle, and UTC target-day events are
-implemented. The frontend dashboard is being renewed against this final contract. Automatic polling, forced batch
-execution, and manual recovery of terminal `STALE` or `RETRY_EXHAUSTED` work are not included yet. The production host
-scheduler and single-instance service configuration remain deferred until the on-premises server is available.
+implemented. Administrator-triggered daily execution and monthly historical recovery are also implemented through
+persisted manual requests. Host launch integration and request status semantics are defined in the batch administration
+contract; deployed scheduler operation requires environment-specific verification.
 The frontend-facing contract is documented in `DOCS/eng/batch/daily-binance-batch-admin.md`.
 
 ## Next Work
 Nearest next work:
 
 1. Complete failure-injection, stage-resume, and multi-process exclusion E2E checks.
-2. Synchronize the frontend with execution/target snapshots, current lifecycle, target-day events, `checkErrorMessage`,
-   `deduplicatedRowCount`, and `ingestionWarningMessage`.
-3. Add administrator-triggered execution and explicit recovery for terminal work.
-4. Configure systemd and single-instance execution when the on-premises server is available.
-5. Add `COIN_M_FUTURES symbols=ALL` support.
-6. If needed, move ZIP CSV import to row-level chunk processing.
+2. Verify administrator-triggered daily/monthly execution and warning states end to end with the frontend and host launcher.
+3. Verify scheduled execution and single-instance exclusion in the deployment environment.
+4. Add `COIN_M_FUTURES symbols=ALL` support.
+5. If needed, move ZIP CSV import to row-level chunk processing.
