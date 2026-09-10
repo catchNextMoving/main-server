@@ -315,86 +315,13 @@ Automatic symbol discovery and target intervals can be used together.
 Note: `ingestPendingKlineStep` reads oldest-first inside the selected filters. Without filters, the whole `DISCOVERED` queue is selected, so older pending files from other targets may be processed first.
 
 ## Package Structure
-Each batch use case owns its Job/Step configuration, listeners, requests/results, and execution flow.
-Processing capabilities reused by multiple batches remain separate. The base package is `wcwdfu.weasel.batch`.
 
-| Package | Responsibility |
-| --- | --- |
-| `binance.daily` | Automatic/manual daily execution, source readiness, catalog coordination, execution history/state, retries, and workers |
-| `binance.recovery` | Historical monthly manifest, recovery Job/Step/listener, per-symbol resumption, and failure isolation |
-| `binance.audit` | Historical daily audit Job/Step and database candle-presence queries |
-| `binance.importing` | Source discovery, pending-file claims/import, single-file import, and discovery-then-import Job/Step configuration |
-| `binance.ingestion` | Shared single-ZIP parsing, validation, and candle upsert |
-| `binance.aggregation` | Derived-candle service/policy and standalone aggregation Job/Step |
-| `binance.partition` | Shared candle partition preparation and standalone partition Job/Step |
-| `binance.catalog` | Symbol observation/persistence, market symbol resolution, and related inputs/results |
-| `binance.infra` | Binance archive/exchangeInfo HTTP access, URL construction, downloads, and file cleanup |
-| `binance.infra.lock` | Shared PostgreSQL advisory lock implementation and lock keys |
-| `binance.manual` | Shared manual-request state transitions and execution outcome interpretation |
-| `binance.config`, `binance.period` | Shared CLI configuration parsing and period filters |
-| `binance.launch` | CLI command selection, JobParameters, and application launch entry point |
-| `search.feature` | Feature service/policy/requests/results and standalone feature Job/Step |
+Use cases are grouped into `daily`, `recovery`, `audit`, and `importing`, reusing shared ingestion, aggregation, and feature capabilities.
 
-Dependency rules:
-
-- Requests/results belong to their owning capability, even when another batch uses them. There is no shared `dto` package.
-- `daily`, `recovery`, `audit`, and `importing` do not call each other's execution flows. They reuse capabilities such as
-  `ingestion`, `aggregation`, `catalog`, `partition`, and `search.feature`.
-- Shared capabilities do not depend on their batch callers or `launch`. `BatchPackageBoundaryTest` checks these import
-  directions. Types shared only within this batch module stay out of `weasel-core`.
-- `daily` owns the transaction combining symbol updates, source manifest creation, and lifecycle event recording.
-  `catalog` does not know daily execution state.
-- `manual` owns persisted request state. Factories in `daily` and `recovery` convert stored requests into use-case inputs
-  inside read-only transactions.
-- Existing monthly discovery commands also support daily periods, so `importing` is not restricted to monthly data.
-- Job/Step names and ordering, CLI options, and observation metric/JobParameters keys are operational contracts independent
-  of package location. `BatchInfrastructureConfigurationTest` checks registration names and Step ordering for all 11 Jobs.
-
-### Internal Use-Case Packages
-
-Use-case roots contain requests/results shared by multiple stages. Configuration and implementation live under these responsibilities:
-
-```text
-binance.recovery
-|-- HistoricalMonthRecoveryRequest / HistoricalMonthRecoveryResult
-|-- job          # Job/Step configuration, manual listener and request factory (4 files)
-|-- manifest     # Source checks, target registration, manifest and registration result (4 files)
-`-- execution    # Recovery flow, file claims/summaries, state transitions and target (5 files)
-
-binance.daily
-|-- DailyMarketDataCoordinatorRequest / DailyMarketDataCoordinatorResult
-|-- DailyMarketDataPipelineRequest / DailyMarketDataPipelineResult
-|-- job          # Job/Step configuration, automatic/manual listeners and request factory (6 files)
-|-- coordination # Target-day planning, daily coordination and execution history (3 files)
-|-- preparation  # Source readiness, catalog synchronization and source manifest preparation (9 files)
-`-- execution    # Per-symbol processing, file claims/summaries, state transitions and workers (8 files)
-```
-
-Dependencies point from `job` to `coordination`, `execution`, and `preparation`, and from `recovery.job` to
-`recovery.execution` and `recovery.manifest`. Skipping a stage is allowed; lower-level processing does not depend
-on its caller's configuration or coordination. `BatchPackageBoundaryTest` also checks these internal directions.
-
-File claims/summaries and stage transitions jointly implement per-symbol execution and stay together in `execution`.
-Internal records such as `FileSummary`, `Target`, and `TaskRegistration` remain package-private beside their implementations.
-Do not split them again merely by technical type, such as services versus DTOs.
-
-### Other Capability Internals
-
-| Capability | Internal responsibilities |
-| --- | --- |
-| `binance.infra` | `archive`: listings, availability and URLs / `download`: ZIP download and cleanup / `exchange`: exchangeInfo / `lock`: database locks |
-| `binance.importing` | `job`: configuration / `discovery`: source discovery and its request/result / `pending`: queue claims/import and its request/result |
-| `binance.ingestion` | Root: ingestion entry service and request/result / `parsing`: ZIP parser and candle / `validation`: validation, duplicates and continuity results / `persistence`: candle storage |
-| `binance.catalog` | Root: shared symbol information / `observation`: exchange symbol observations and input/result / `persistence`: symbol resolution, updates and change results |
-| `binance.aggregation` | Root: request/result / `job`: configuration / `execution`: aggregation service, bucket policy and SQL |
-| `binance.audit` | Root: request/results / `job`: configuration / `execution`: missing-data checks and candle presence queries |
-| `binance.partition` | Root: partition manager and input/result / `job`: standalone configuration |
-| `search.feature` | Root: generation request/result / `job`: configuration / `generation`: service, policy, calculation, storage and internal types |
-
-The ingestion entry service coordinates parsing, validation, and persistence; Jobs compose discovery and pending import.
-Lower-level implementations do not depend on `job`. Requests/results stay with their owning capability without a shared DTO package.
-Feature calculators, writers, and internal types stay together within generation to preserve package-private access.
-The small, focused `config`, `period`, `manual`, `launch`, and existing `infra.lock` packages are not subdivided further.
+The [code blueprint](code/00-blueprint.md) owns the execution overview, 11 Job contracts, and dependency rules.
+Class responsibilities and source links are maintained in [daily execution](code/01-daily.md),
+[recovery/importing/audit](code/02-recovery-importing-audit.md), and
+[shared capabilities](code/03-shared-capabilities.md).
 
 ## Storage Policy
 - Avoid per-row JPA writes for historical candle ingestion. Use JDBC batch upsert.
@@ -413,10 +340,9 @@ The small, focused `config`, `period`, `manual`, `launch`, and existing `infra.l
 - `intervals=TARGET` is supported and resolves to `5m,1h,1d` for batch ingestion. `intervals=ALL` is intentionally not used because the batch should ingest only target storage intervals.
 - ZIP CSV rows are not streamed through a Spring Batch row chunk step yet. The current implementation parses the file inside file-level processing and writes candles with JDBC batch.
 - Monthly ingestion workers avoid duplicate work through DB claiming and do not use an internal thread pool. The daily
-  pipeline uses one reusable fixed four-worker thread pool to process different symbols.
+  pipeline uses a reusable fixed-size thread pool (default four workers, configurable with `daily-symbol-worker-count`).
 - `aggregateKlineCandlesJob` supports fixed-duration and calendar aggregation from stored base intervals, including `5m -> 15m,30m`, `1h -> 2h,4h,6h,8h,12h`, and `1d -> 3d,1w,1M,1y`.
 
 ## Next Improvements
 1. Add `COIN_M_FUTURES symbols=ALL` support.
-2. Add optional `startMonth` and `endMonth` discovery filters.
-3. If needed, move ZIP CSV import to row-level chunk processing.
+2. If needed, move ZIP CSV import to row-level chunk processing.

@@ -1,5 +1,7 @@
 # Binance Daily Batch Administrator API Contract
 
+See the [daily code map](code/01-daily.md) for the batch classes implementing this contract.
+
 ## Conventions
 
 The base path is `/api/v1/admin/batch/binance`. Every request uses the existing Google OAuth session and

@@ -398,86 +398,13 @@ stride는 window size 12에서 4, 24에서 8을 사용하고, 48 이상에서는
 주의: `ingestPendingKlineStep`은 지정한 필터 안에서 오래된 순서로 가져온다. 필터를 주지 않으면 전체 `DISCOVERED` queue가 대상이므로, 다른 pending 파일이 이미 쌓여 있다면 방금 발견한 파일보다 먼저 처리될 수 있다.
 
 ## 패키지 구조
-배치 실행 목적별로 Job/Step, listener, 요청·결과와 실행 흐름을 함께 둔다. 여러 배치가 사용하는
-적재·집계 등의 처리 기능은 독립 패키지로 유지한다. 기준 경로는 `wcwdfu.weasel.batch`다.
 
-| 패키지 | 책임 |
-| --- | --- |
-| `binance.daily` | 자동·수동 일일 실행, 원본 준비 확인, 종목 동기화 조정, 실행 이력·상태·재시도·worker 관리 |
-| `binance.recovery` | 월별 과거 누락 manifest, 복구 Job/Step/listener, 심볼별 단계 재개와 실패 격리 |
-| `binance.audit` | 과거 일별 누락 점검 Job/Step과 DB 데이터 존재 여부 조회 |
-| `binance.importing` | 원본 파일 탐색, pending queue 선점·적재, 단일 파일 적재와 탐색 후 적재 Job/Step |
-| `binance.ingestion` | 여러 배치가 호출하는 단일 ZIP 파싱·검증·candle upsert |
-| `binance.aggregation` | 파생 candle 집계 서비스·정책과 독립 집계 Job/Step |
-| `binance.partition` | candle partition 준비 기능과 독립 partition Job/Step |
-| `binance.catalog` | 종목 관측·갱신, market symbol 식별과 관련 입력·결과 |
-| `binance.infra` | Binance archive·exchangeInfo HTTP 조회, URL 생성, 다운로드·파일 정리 |
-| `binance.infra.lock` | 배치 간 공유하는 PostgreSQL advisory lock 구현과 lock key |
-| `binance.manual` | 수동 요청의 공통 상태 전이와 실행 결과 판정 |
-| `binance.config`, `binance.period` | 공유 CLI 설정 해석과 기간 조건 |
-| `binance.launch` | CLI 명령 선택, JobParameters 생성과 실행 진입점 |
-| `search.feature` | 특징 생성 서비스·정책·요청·결과와 독립 특징 생성 Job/Step |
+실행 목적별로 `daily`, `recovery`, `audit`, `importing`을 구분하고 공통 적재·집계·특징 생성 기능을 재사용한다.
 
-분리 규칙:
-
-- 요청·결과는 해당 기능이 소유한다. 다른 배치가 사용해도 공용 `dto` 패키지로 옮기지 않는다.
-- `daily`, `recovery`, `audit`, `importing`은 서로의 실행 흐름을 호출하지 않는다. 필요한 처리 기능을
-  `ingestion`, `aggregation`, `catalog`, `partition`, `search.feature` 등에서 재사용한다.
-- 공통 처리 기능은 호출자인 배치나 `launch`에 의존하지 않는다. `BatchPackageBoundaryTest`가 이 import
-  방향을 검사한다. 배치 모듈에서만 공유하는 타입은 `weasel-core`로 올리지 않는다.
-- 일일 종목 갱신, 수집 대상 생성과 lifecycle event 기록을 묶는 트랜잭션은 `daily`가 소유한다.
-  `catalog`는 일일 실행 상태를 알지 않는다.
-- 수동 요청의 상태 관리는 `manual`이 소유하고, 저장된 요청을 배치 입력으로 변환하는 factory는
-  `daily`와 `recovery`가 각각 소유한다. 변환은 읽기 전용 트랜잭션 안에서 수행한다.
-- `importing`의 기존 monthly discovery 명령은 일별 기간도 지원하므로 월 전용 패키지로 제한하지 않는다.
-- Spring Batch Job·Step 이름과 순서, CLI 옵션, 관측 metric·JobParameters 키는 패키지 위치와 독립된
-  운영 계약이다. `BatchInfrastructureConfigurationTest`가 11개 Job의 등록 이름과 Step 순서를 확인한다.
-
-### 배치 내부 구성
-
-배치 루트에는 여러 단계가 공유하는 요청·결과만 둔다. 실행 설정과 처리 구현은 다음 하위 책임으로 나눈다.
-
-```text
-binance.recovery
-├─ HistoricalMonthRecoveryRequest / HistoricalMonthRecoveryResult
-├─ job          # Job·Step 설정, 수동 실행 listener와 요청 factory (4개)
-├─ manifest     # 원본 확인, 복구 대상 등록, manifest와 등록 결과 (4개)
-└─ execution    # 복구 흐름, 파일 선점·요약, 상태 전이와 실행 대상 (5개)
-
-binance.daily
-├─ DailyMarketDataCoordinatorRequest / DailyMarketDataCoordinatorResult
-├─ DailyMarketDataPipelineRequest / DailyMarketDataPipelineResult
-├─ job          # Job·Step 설정, 자동·수동 listener와 요청 factory (6개)
-├─ coordination # 처리 날짜 계획, 일별 실행 조정과 실행 이력 (3개)
-├─ preparation  # 원본 준비 확인, 종목 동기화와 수집 대상 준비 (9개)
-└─ execution    # 종목별 처리, 파일 선점·요약, 상태 전이와 worker (8개)
-```
-
-`job → coordination → execution → preparation` 및 `recovery.job → recovery.execution → recovery.manifest`
-방향으로 호출한다. 단계 생략은 허용하지만 하위 처리가 호출자의 설정·실행 조정에 역으로 의존하지 않는다.
-`BatchPackageBoundaryTest`가 이 의존 방향도 검사한다.
-
-파일 선점·집계와 단계 상태 전이는 같은 종목별 실행을 완성하는 책임이므로 `execution`에 함께 둔다.
-`FileSummary`, `Target`, `TaskRegistration` 같은 내부 record는 해당 구현과 함께 두어 package-private 범위를 유지한다.
-서비스·DTO라는 타입 기준으로 다시 흩뜨리지 않는다.
-
-### 나머지 처리 기능의 내부 구성
-
-| 기능 | 내부 책임 |
-| --- | --- |
-| `binance.infra` | `archive`: 원본 목록·존재 여부·URL / `download`: ZIP 다운로드·정리 / `exchange`: exchangeInfo / `lock`: DB 잠금 |
-| `binance.importing` | `job`: 실행 설정 / `discovery`: 수집 대상 탐색과 요청·결과 / `pending`: 대기열 선점·적재와 요청·결과 |
-| `binance.ingestion` | 루트: 적재 진입 서비스와 요청·결과 / `parsing`: ZIP 파싱과 candle / `validation`: 검증·중복·연속성 결과 / `persistence`: candle 저장 |
-| `binance.catalog` | 루트: 공유 종목 정보 / `observation`: 거래소 종목 관측과 입력·결과 / `persistence`: 종목 식별·갱신과 변경 결과 |
-| `binance.aggregation` | 루트: 집계 요청·결과 / `job`: 실행 설정 / `execution`: 집계 서비스·버킷 정책·SQL |
-| `binance.audit` | 루트: 점검 요청·결과 / `job`: 실행 설정 / `execution`: 누락 점검·candle 존재 조회 |
-| `binance.partition` | 루트: 파티션 관리와 입력·결과 / `job`: 독립 실행 설정 |
-| `search.feature` | 루트: 생성 요청·결과 / `job`: 실행 설정 / `generation`: 생성 서비스·정책·계산·저장과 내부 타입 |
-
-파싱·검증·저장은 적재 진입 서비스가 조정하며, 탐색과 pending 처리는 Job이 조합한다. 하위 처리 구현은
-`job`에 의존하지 않는다. 요청·결과는 소유 기능에 남기고 별도 공용 DTO 패키지를 만들지 않는다.
-특징 생성의 계산기·저장기와 내부 타입은 같은 생성 책임 안에 두어 package-private 접근 범위를 유지한다.
-`config`, `period`, `manual`, `launch`와 기존 `infra.lock`은 작은 단일 책임이므로 추가로 나누지 않는다.
+전체 흐름·11개 Job 연결·의존 방향은 [코드 블루프린트](code/00-blueprint_ko.md)를 따른다.
+각 클래스의 책임과 소스 링크는 [일일 배치](code/01-daily_ko.md),
+[월별 복구·탐색·점검](code/02-recovery-importing-audit_ko.md),
+[공통 처리](code/03-shared-capabilities_ko.md)에 정리한다.
 
 ## 저장 정책
 - 과거 candle 적재는 row 단위 JPA 저장을 피하고 JDBC batch upsert를 사용한다.
@@ -494,7 +421,7 @@ binance.daily
 - `symbols=ALL`은 `SPOT`, `USD_M_FUTURES`만 지원한다. `COIN_M_FUTURES`는 아직 없다.
 - `intervals=TARGET`은 지원하며 배치 수집 대상인 `5m,1h,1d`로 해석한다. Binance 전체 interval을 뜻하는 `intervals=ALL`은 사용하지 않는다.
 - ZIP 내부 CSV row를 Spring Batch row chunk로 streaming 처리하지는 않는다. 현재는 파일 단위 처리 안에서 CSV를 파싱하고 JDBC batch upsert한다.
-- 월별 `ingestPendingKlineJob`은 여러 JVM 프로세스와 DB claim으로 병렬화한다. 일별 `runDailyMarketDataPipelineJob`은 한 JVM 안의 고정 4-worker thread pool로 서로 다른 심볼을 병렬 처리한다.
+- 월별 `ingestPendingKlineJob`은 여러 JVM 프로세스와 DB claim으로 병렬화한다. 일별 `runDailyMarketDataPipelineJob`은 한 JVM 안의 고정 크기 worker pool로 서로 다른 심볼을 병렬 처리한다. 기본값은 4이며 `daily-symbol-worker-count`로 조정한다.
 - `aggregateKlineCandlesJob`은 저장된 기본 interval에서 파생 interval을 만든다. 현재 `5m -> 15m,30m`, `1h -> 2h,4h,6h,8h,12h`, `1d -> 3d,1w,1M,1y` 집계를 지원한다.
 
 ## 다음 개선

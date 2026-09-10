@@ -157,7 +157,7 @@ runHistoricalMonthRecoveryJob
 
 ## 현재 패키지 구조
 배치 실행 목적별로 `daily`, `recovery`, `audit`, `importing`을 구분하고, 적재·집계 등의 처리 기능을 재사용한다.
-상세 책임과 의존 방향은 [배치 구현 문서](binance-market-data-ingestion_ko.md#패키지-구조)를 따른다.
+상세 책임과 의존 방향은 [코드 블루프린트](code/00-blueprint_ko.md)를 따른다.
 
 ## 실시간 수집 범위
 WebSocket 기반 실시간 수집은 현재 구현·운영 계획에 포함하지 않는다. 현재 자동화 범위는 Binance 공식 daily ZIP 수집, DB 적재, 파생봉 집계와 fixed-window feature 생성까지다.

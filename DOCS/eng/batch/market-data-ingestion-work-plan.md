@@ -160,7 +160,7 @@ Each Job is recorded in Spring Batch metadata under its own Job name. Key CLI in
 
 ## Current Package Structure
 Batch use cases live in `daily`, `recovery`, `audit`, and `importing`, with shared ingestion and aggregation capabilities.
-See the [batch implementation document](binance-market-data-ingestion.md#package-structure) for ownership and dependency rules.
+See the [code blueprint](code/00-blueprint.md) for ownership and dependency rules.
 
 ## WebSocket Position
 WebSocket-based realtime ingestion is intentionally outside the current implementation and operation plan. The automated
