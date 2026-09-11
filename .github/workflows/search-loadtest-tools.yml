@@ -1,0 +1,42 @@
+name: 검색 부하 테스트 도구 검증
+
+on:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - 'tools/loadtest/**'
+      - 'weasel-api/**'
+      - 'weasel-core/**'
+      - 'build.gradle'
+      - '.github/workflows/search-loadtest-tools.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  loadtest-tools:
+    name: 격리 계정 도구와 Nginx 복구 검사
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+      - name: 별도 계정 도구와 운영 API 패키징
+        run: bash ./gradlew :weasel-api:loadFixtureBootJar :weasel-api:bootJar --no-daemon
+      - name: 운영 API에서 계정 발급 클래스 제외 확인
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('weasel-api/build/libs/weasel-api.jar') as archive:
+              assert not any('wcwdfu/weasel/loadtest/' in name for name in archive.namelist())
+          PY
+      - name: 임시 Nginx 예외 및 복구 검사
+        env:
+          RUN_NGINX_DOCKER: 'yes'
+        run: python3 -m unittest discover -s tools/loadtest/tests -p 'test_*.py'
+      - name: 일회성 DB와 Redis에서 계정 생성 및 삭제 검증
+        run: python3 tools/loadtest/tests/fixture_integration.py
