@@ -129,6 +129,15 @@ Response:
 ```
 
 Deletion is soft delete. The thread is removed from the user's sidebar and cannot be loaded through normal chat APIs.
+In the same transaction, the backend moves the thread's `PENDING` and `RUNNING` search requests to `CANCELLED`.
+Queued jobs do not start, and running jobs stop before the next search-engine stage or result persistence after the
+current response arrives. An already-running search-engine HTTP call may not stop immediately, but a late response
+cannot overwrite the cancelled state.
+
+The backend removes the thread's `display` and `preview` attachment files after the delete transaction commits.
+It also removes `analysis` files for cancelled `PENDING` searches after commit; a `RUNNING` search removes its
+`analysis` file through the job cleanup path. File deletion failures are written only to server `WARN` logs and do
+not change the `204 No Content` response.
 
 ## Limits
 ```text
@@ -186,6 +195,47 @@ a search in a third thread returns `HTTP 409 Conflict` with
 thread created by the rejected request are not persisted.
 
 The backend does not create or delete sessions automatically. The frontend should show a toast/alert and let the user create or delete sessions manually.
+
+## USER Account Search Rate Limit
+
+Accounts whose database role is `USER` can start up to 20 new searches in the preceding 60 minutes,
+regardless of subscription product. `ADMIN` is exempt from this quota but keeps the concurrency limits above.
+The window rolls with each request; records exactly 60 minutes old are excluded.
+
+Both image-bearing thread creation and message submission share the same quota. A persisted search request
+counts in every state, including `NEEDS_INPUT`, failure, cancellation and success, even if its thread is deleted.
+Text-only messages, result/status reads, SSE connections and internal retries of the same search do not consume
+additional requests. Rejected submissions and rolled-back transactions do not consume quota.
+
+Once the quota is exhausted, provided no concurrency limit rejects the request first:
+
+```http
+HTTP/1.1 429 Too Many Requests
+Retry-After: 120
+```
+
+```json
+{
+  "code": "ACCOUNT_SEARCH_RATE_LIMIT_EXCEEDED",
+  "message": "Search request limit exceeded. Please try again later.",
+  "details": {
+    "maxRequests": 20,
+    "windowSeconds": 3600,
+    "retryAfterSeconds": 120
+  }
+}
+```
+
+`retryAfterSeconds` is the rounded-up number of seconds until the next slot becomes available.
+Use it for localized Korean/English feedback without automatically resubmitting the search.
+It describes availability at response time; another tab can consume the slot before the next request.
+A rejected submission does not persist its new thread, messages or attachment rows, and does not launch a job.
+
+Admission holds the account's database lock through search-request persistence and reads shared search history
+using the existing `(user_id, created_at desc, id desc)` index. Deployment/restart does not reset usage.
+Configure `CHART_SEARCH_USER_MAX_REQUESTS` (default 20) and
+`CHART_SEARCH_RATE_LIMIT_WINDOW_SECONDS` (default 3600) with positive values, identical on Blue and Green.
+After a limit reduction or ADMIN-to-USER role change, enough recent records must expire to satisfy the current limit.
 
 ## Load Messages
 ```text
@@ -301,6 +351,53 @@ Redis Pub/Sub events are transient notifications and are not replayed. `Last-Eve
 supported. After reconnect, apply `snapshot` as the durable database state. Events can be duplicated,
 so merge them idempotently by `requestId`.
 
+## SSE Connection Limit
+
+Both `USER` and `ADMIN` accounts can hold four valid SSE subscriptions across all API instances.
+This is separate from the two-concurrent-search limit. Tabs viewing completed conversations also hold a
+subscription. Keep closing the previous source when changing conversations or leaving the workspace.
+
+The `sse:<UUID>` event ID is an opaque subscription identifier, preserved on every state event.
+Read request IDs and statuses from the JSON payload. Native `EventSource` sends `Last-Event-ID`
+on automatic reconnect, allowing the same subscription to transfer to another instance even at capacity.
+Do not close and recreate the source merely because of a transient disconnect or `server-restarting`.
+Replay remains unsupported; use the new DB snapshot to restore state.
+A new object, initial connection or page reload is a new subscription.
+
+A fifth new subscription receives:
+
+```http
+HTTP/1.1 429 Too Many Requests
+Content-Type: application/json
+Retry-After: 45
+```
+
+```json
+{
+  "code": "ACCOUNT_SSE_CONNECTION_LIMIT_EXCEEDED",
+  "message": "Too many live search connections. Close another tab and try again.",
+  "details": {
+    "maxConnections": 4,
+    "retryAfterSeconds": 45
+  }
+}
+```
+
+The delay reflects the earliest current lease expiry; active subscriptions can renew beyond that time.
+Closing another tab frees its slot when disconnect is detected. Completion, timeout and error release
+ownership; after abrupt API termination, orphaned ownership expires 60 seconds after the last renewal.
+
+Redis failure returns `503 SSE_CONNECTION_REGISTRY_UNAVAILABLE`. Shutdown or loss of ownership during
+initialization returns `503 SSE_CONNECTION_UNAVAILABLE`. Both include `Retry-After` and
+`details.retryAfterSeconds`. A connection that cannot renew Redis ownership is closed.
+
+Native `EventSource.onerror` does not expose the HTTP status or JSON response. Preserve automatic
+reconnection after an established stream disconnects. HTTP errors such as 429/503 can leave the source
+`CLOSED`, in which case automatic retry is not guaranteed. Keep the existing three-second polling fallback
+for in-progress searches; reopening the conversation/workspace creates a new subscription.
+Any future explicit SSE retry UI should wait before creating a new source and avoid immediate retry loops.
+Do not treat a stream error as a failed search or resubmit the search itself.
+
 ## Poll Search Status
 ```text
 GET /api/v1/chart-search/requests/{requestId}
@@ -401,7 +498,7 @@ Implemented:
 ```text
 USER message persistence
 image attachment persistence
-thread soft delete
+thread soft delete with active search cancellation
 thread title update
 thread/process limit enforcement
 chart_search_request creation

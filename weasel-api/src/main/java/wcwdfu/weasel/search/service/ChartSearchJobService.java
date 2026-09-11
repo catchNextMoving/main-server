@@ -118,6 +118,7 @@ public class ChartSearchJobService {
             JobImage image = loadImage(input.imageReference());
             SearchEngineSearchResponse inputPatternResponse =
                 searchEngineClient.inputPattern(input.request(), image.filename(), image.content());
+            if (isCancelled(searchRequestId)) return;
             if (inputPatternResponse == null) {
                 throw new IllegalStateException("Search engine input pattern response was empty.");
             }
@@ -153,8 +154,10 @@ public class ChartSearchJobService {
             if (resultsRequest == null) {
                 return;
             }
+            if (!isRunning(searchRequestId)) return;
 
             SearchEngineSearchResponse resultsResponse = searchEngineClient.results(resultsRequest);
+            if (isCancelled(searchRequestId)) return;
             if (resultsResponse == null) {
                 throw new IllegalStateException("Search engine results response was empty.");
             }
@@ -444,7 +447,9 @@ public class ChartSearchJobService {
                 .orElseThrow(() -> new IllegalArgumentException("Search request was not found."));
             if (request.getStatus() != ChartSearchRequestStatus.RUNNING) {
                 // A late rejection must still remove the image after execution recovery has ended the search.
-                if (replacementWarning != null) request.getImageAttachment().requireImageReplacement();
+                if (replacementWarning != null && request.getStatus() != ChartSearchRequestStatus.CANCELLED) {
+                    request.getImageAttachment().requireImageReplacement();
+                }
                 return;
             }
             if (replacementWarning != null) {
@@ -559,6 +564,20 @@ public class ChartSearchJobService {
 
     private boolean isActive(ChartSearchRequestStatus status) {
         return status == ChartSearchRequestStatus.PENDING || status == ChartSearchRequestStatus.RUNNING;
+    }
+
+    private boolean isRunning(Long searchRequestId) {
+        Boolean running = transactionTemplate.execute(status -> searchRequestRepository.findById(searchRequestId)
+            .map(request -> request.getStatus() == ChartSearchRequestStatus.RUNNING)
+            .orElse(false));
+        return Boolean.TRUE.equals(running);
+    }
+
+    private boolean isCancelled(Long searchRequestId) {
+        Boolean cancelled = transactionTemplate.execute(status -> searchRequestRepository.findById(searchRequestId)
+            .map(request -> request.getStatus() == ChartSearchRequestStatus.CANCELLED)
+            .orElse(false));
+        return Boolean.TRUE.equals(cancelled);
     }
 
     private void updateThreadPreview(ChatThread thread, String message, Instant messageCreatedAt) {

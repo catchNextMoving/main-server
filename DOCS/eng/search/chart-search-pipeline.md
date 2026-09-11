@@ -76,6 +76,42 @@ Both `SearchEngineSearchRequest` and `SearchEngineResultsRequest` send this snap
 Client settings and engine-returned `search_context` cannot determine the tier. Neither phase nor an automatic retry re-queries the subscription.
 Engine-side enforcement and compatibility requirements are defined in the [engine contract](../../ko/search/search-engine-server/search-engine-server-contract_ko.md#이용-등급-전달).
 
+## Search Executor Capacity
+
+The [load-test runbook](../../ko/search/load-test-runbook_ko.md) distinguishes fixture authentication
+evidence from pending search-load and production-deployment verification. The operator-only
+`weasel-api:loadFixtureBootJar` tool is excluded from the production API JAR. It provisions
+separate synthetic ADMIN/FREE accounts with genuine Spring Session authentication, not Google accounts.
+The first user-load stage is four users. Session manifests are secrets; never publish them or include
+them in k6 archives. The primary closed-user harness keeps one SSE connection per user and performs
+one status GET per known search only after that user's SSE session ends. REST success cannot replace
+missing SSE completion. Reconnects and snapshot recovery are counted separately. The auxiliary
+arrival-rate mode includes one SSE connection setup per search and is not equivalent to persistent UI traffic.
+`purge-empty` only deletes unused fixtures. Used fixtures require normal thread deletion, followed by
+`audit-search`/`purge-search` with the real attachment storage mounted read-only. Active searches,
+remaining files, unexpected ownership, and unrelated FK activity block the purge. These tools have
+local/mock and isolated DB/Redis evidence, not live search-load or operating cleanup evidence.
+Temporary Nginx exemptions require operator sudo and must be applied only immediately before the experiment.
+
+Each API instance uses a fixed pool of `CHART_SEARCH_WORKER_COUNT` workers (default 4)
+and a bounded queue of `CHART_SEARCH_QUEUE_CAPACITY` tasks (default 16). Workers are
+used before tasks are queued. Worker count must be positive and queue capacity must
+be nonnegative; zero disables waiting. This is separate from the per-account limit
+of two active searches.
+
+These defaults are a load-testing starting point, not a throughput or latency guarantee.
+Check search-engine and database capacity before increasing workers. On saturation,
+the existing launcher terminates the job as `FAILED / UNKNOWN_SEARCH_ERROR`; it does
+not run the work on the submitting thread or silently discard it. HTTP admission
+success must not be counted as completed-search success.
+
+Compare `executor_active_threads`, `executor_queued_tasks`, completed searches per
+second, queue wait, and search-engine stage latency. Queue size divided by completion
+throughput is only a rough saturated-wait estimate, not an upper bound. The execution
+lease starts at PENDING creation, so queue wait must not exhaust that lease (default
+120 seconds). Overlapping API instances during deployment can increase aggregate
+execution slots. Shutdown waiting and existing failure/recovery contracts are retained.
+
 ## Async Flow
 ```text
 1. Store USER chat_message and chat_attachment

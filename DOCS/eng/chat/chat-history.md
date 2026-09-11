@@ -140,6 +140,16 @@ longer than 120 characters returns `400 CHAT_INVALID_REQUEST`. The success respo
 `ChatThreadResponse`. A thread owned by another user and a deleted thread both return
 `404 CHAT_THREAD_NOT_FOUND` without disclosing whether the thread exists.
 
+## Delete a Thread
+Deleting an owned thread soft-deletes `chat_thread` as `DELETED` and moves its related `PENDING` and
+`RUNNING` search requests to `CANCELLED` in the same transaction. A queued search does not start. A running
+search stops before the next stage or result persistence after its current search-engine HTTP call returns.
+
+After the database transaction commits, the backend deletes `display` and `preview` files and the temporary
+`analysis` file of a cancelled queued search. A running search removes its `analysis` file through the job cleanup
+path. File deletion failures are recorded in server `WARN` logs, are not exposed to the user, and do not change the
+`204 No Content` response.
+
 ## Read Flow
 Left thread list:
 

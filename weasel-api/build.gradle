@@ -46,3 +46,23 @@ tasks.named('bootRun') {
 tasks.named('bootJar') {
 	archiveFileName = 'weasel-api.jar'
 }
+
+// Operator-only fixture tool: deliberately absent from the production bootJar.
+sourceSets {
+	loadTest
+}
+configurations {
+	loadTestImplementation.extendsFrom implementation
+	loadTestRuntimeOnly.extendsFrom runtimeOnly
+}
+dependencies {
+	testImplementation sourceSets.loadTest.output
+}
+tasks.register('loadFixtureBootJar', org.springframework.boot.gradle.tasks.bundling.BootJar) {
+	group = 'verification'
+	description = 'Builds the internal synthetic-account/session fixture CLI (not the API).'
+	archiveFileName = 'weasel-load-fixture.jar'
+	mainClass = 'wcwdfu.weasel.loadtest.LoadFixture'
+	targetJavaVersion = JavaVersion.VERSION_21
+	classpath = sourceSets.loadTest.runtimeClasspath
+}

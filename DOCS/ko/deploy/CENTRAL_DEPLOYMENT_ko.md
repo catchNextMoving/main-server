@@ -60,6 +60,8 @@ ref: main
 - API는 session-event Redis에 `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_DATABASE`로 연결한다.
 - 검색 idempotency Redis는 Python 검색엔진 소유이며 해당 서비스에 별도 접속정보를 주입한다.
 - Blue와 Green API는 동일한 PostgreSQL, session-event Redis와 첨부파일 영속 볼륨을 공유한다.
+- 계정당 SSE 연결 한도는 `CHART_SEARCH_STREAM_MAX_CONNECTIONS_PER_USER`(기본 4), 점유 lease는 `CHART_SEARCH_STREAM_CONNECTION_LEASE_MILLIS`(기본 60000ms)로 지정한다. 기존 session-event Redis의 `CHART_SEARCH_STREAM_CONNECTION_NAMESPACE`(기본 `weasel:chart-search:connections`)를 Blue/Green이 동일하게 사용한다. heartbeat 주기보다 긴 lease를 설정하고 Nginx는 `Last-Event-ID`를 보존한다. 상세 동작은 [API 다중 인스턴스 런타임](API_MULTI_INSTANCE_RUNTIME_ko.md#sse-연결-수와-재연결-소유권)을 따른다.
+- USER 검색 한도는 `CHART_SEARCH_USER_MAX_REQUESTS`(기본 20), `CHART_SEARCH_RATE_LIMIT_WINDOW_SECONDS`(기본 3600)로 주입한다. 두 값은 양수이며 Blue/Green에 동일하게 적용한다. 생략하면 기본값으로 제한하고 공용 DB의 검색 이력으로 사용량을 판정한다. Nginx의 IP별 요청 속도 제한과는 별개다.
 
 ## Batch 실행 계약
 

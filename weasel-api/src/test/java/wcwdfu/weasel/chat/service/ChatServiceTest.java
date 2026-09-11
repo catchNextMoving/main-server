@@ -17,6 +17,7 @@ import wcwdfu.weasel.chat.domain.ChatThread;
 import wcwdfu.weasel.chat.domain.ChatThreadStatus;
 import wcwdfu.weasel.chat.infra.ChatMessageRepository;
 import wcwdfu.weasel.chat.infra.ChatThreadRepository;
+import wcwdfu.weasel.search.service.ChartSearchCancellationService;
 import wcwdfu.weasel.search.service.ChartSearchChatService;
 import wcwdfu.weasel.user.account.domain.UserAccount;
 import wcwdfu.weasel.user.account.service.UserAccountService;
@@ -25,15 +26,19 @@ class ChatServiceTest {
 
     private final UserAccountService userAccountService = mock(UserAccountService.class);
     private final ChatThreadRepository threadRepository = mock(ChatThreadRepository.class);
+    private final ChatAttachmentService attachmentService = mock(ChatAttachmentService.class);
+    private final ChartSearchCancellationService chartSearchCancellationService =
+        mock(ChartSearchCancellationService.class);
     private final ChatService chatService = new ChatService(
         userAccountService,
         threadRepository,
         mock(ChatMessageRepository.class),
-        mock(ChatAttachmentService.class),
+        attachmentService,
         new ChatContentSupport(JsonMapper.builder().build()),
         mock(ChatLimitPolicy.class),
         new ChatResponseMapper(),
-        mock(ChartSearchChatService.class)
+        mock(ChartSearchChatService.class),
+        chartSearchCancellationService
     );
 
     @Test
@@ -66,6 +71,23 @@ class ChatServiceTest {
                 assertThat(exception.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
                 assertThat(exception.getCode()).isEqualTo("CHAT_THREAD_NOT_FOUND");
             });
+    }
+
+    @Test
+    void deletingThreadCancelsActiveSearchesAndSchedulesAttachmentCleanup() {
+        UserAccount user = mock(UserAccount.class);
+        when(user.getId()).thenReturn(7L);
+        when(userAccountService.getByGoogleSubOrThrow("google-sub")).thenReturn(user);
+        ChatThread thread = thread(user, 10L, "search session");
+        when(threadRepository.findByIdAndUserAccountIdAndStatusNot(10L, 7L, ChatThreadStatus.DELETED))
+            .thenReturn(Optional.of(thread));
+
+        chatService.deleteThread("google-sub", 10L);
+
+        assertThat(thread.getStatus()).isEqualTo(ChatThreadStatus.DELETED);
+        verify(chartSearchCancellationService).cancelActiveForThread(10L);
+        verify(attachmentService).deleteStoredForThreadAfterCommit(10L);
+        verify(threadRepository).flush();
     }
 
     private ChatThread thread(UserAccount user, Long id, String title) {

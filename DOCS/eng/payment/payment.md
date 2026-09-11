@@ -37,7 +37,7 @@ Implemented:
 
 Not implemented yet:
 
-- Runtime question/search rate limiting.
+- Subscription-plan-specific runtime question/search limits. The role-based USER search quota already applies independently; see the [chat integration contract](../chat/front/frontend-chat-integration.md#user-account-search-rate-limit).
 
 ## Subscription Access and Account Tier
 The current subscription response's `accessActive` and [account tier](../user/account.md#account-tier) share `UserSubscription.hasAccessAt(now)`.
@@ -503,7 +503,7 @@ PORTONE_WEBHOOK_SECRET=...
 - Regular monthly subscription is non-refundable after access starts, except for duplicated payment, erroneous payment, or service failure cases.
 
 ## Remaining Work
-- Implement runtime rate limiting later in search/question APIs using plan limits.
+- Implement subscription-plan-specific limits later in search/question APIs; the existing USER rolling search quota is independent of plan limits.
 - Run end-to-end PortOne test-mode verification for:
   - One-time payment.
   - One-time refund.

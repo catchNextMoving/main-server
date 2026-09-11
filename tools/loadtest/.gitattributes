@@ -1,0 +1,2 @@
+# Unified diff context intentionally contains space-prefixed tabs and empty lines.
+sse-transport.patch text eol=lf -whitespace

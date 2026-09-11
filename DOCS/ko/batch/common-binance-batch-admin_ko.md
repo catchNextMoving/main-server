@@ -1,5 +1,7 @@
 # Binance 공통 배치 어드민 조회 계약
 
+Job·Step 연결과 배치 내부 클래스는 [코드 블루프린트](code/00-blueprint_ko.md)를 참고한다.
+
 ## 목적
 
 기본 경로는 `/api/v1/admin/batch/binance`다. 기존 Google OAuth 세션과 `UserRole.ADMIN` 검증을

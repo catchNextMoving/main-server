@@ -23,7 +23,32 @@ public interface ChartSearchRequestRepository extends JpaRepository<ChartSearchR
 
     boolean existsByThreadIdAndStatusIn(Long threadId, Collection<ChartSearchRequestStatus> statuses);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        select request
+        from ChartSearchRequest request
+        where request.thread.id = :threadId
+          and request.status in :statuses
+        order by request.id
+        """)
+    List<ChartSearchRequest> findByThreadIdAndStatusInForUpdate(
+        @Param("threadId") Long threadId,
+        @Param("statuses") Collection<ChartSearchRequestStatus> statuses
+    );
+
     long countByUserAccountIdAndStatusIn(Long userId, Collection<ChartSearchRequestStatus> statuses);
+
+    @Query("""
+        select request.createdAt
+        from ChartSearchRequest request
+        where request.userAccount.id = :userId and request.createdAt > :since
+        order by request.createdAt desc, request.id desc
+        """)
+    List<Instant> findRecentCreatedAtByUserId(
+        @Param("userId") Long userId,
+        @Param("since") Instant since,
+        Pageable pageable
+    );
 
     List<ChartSearchRequest> findByThreadIdOrderByCreatedAtDescIdDesc(Long threadId, Pageable pageable);
 

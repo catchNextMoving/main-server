@@ -398,36 +398,13 @@ stride는 window size 12에서 4, 24에서 8을 사용하고, 48 이상에서는
 주의: `ingestPendingKlineStep`은 지정한 필터 안에서 오래된 순서로 가져온다. 필터를 주지 않으면 전체 `DISCOVERED` queue가 대상이므로, 다른 pending 파일이 이미 쌓여 있다면 방금 발견한 파일보다 먼저 처리될 수 있다.
 
 ## 패키지 구조
-`weasel-batch`의 Binance 배치 코드는 역할별로 나눈다.
 
-```text
-wcwdfu.weasel.batch.binance.job
-  Spring Batch Job/Step 설정, 실행 Runner, CLI property helper
+실행 목적별로 `daily`, `recovery`, `audit`, `importing`을 구분하고 공통 적재·집계·특징 생성 기능을 재사용한다.
 
-wcwdfu.weasel.batch.binance.aggregation
-  저장된 기본 interval에서 파생 candle 생성
-
-wcwdfu.weasel.batch.binance.dto
-  Job request/result record, discovery 결과 record
-
-wcwdfu.weasel.batch.binance.discovery
-  Binance monthly ZIP discovery, 심볼 catalog 동기화와 UTC 대상일 lifecycle event 기록
-
-wcwdfu.weasel.batch.binance.ingestion
-  ZIP import, pending queue 처리, CSV parsing, candle upsert, partition 준비
-
-wcwdfu.weasel.batch.binance.infra
-  Binance public data URL 생성, directory listing HTTP client, ZIP downloader, exchangeInfo client
-
-wcwdfu.weasel.batch.binance.pipeline
-  일별 coordinator, 심볼별 상태 전이, 제한된 worker pool 실행
-
-wcwdfu.weasel.batch.binance.recovery
-  Data Vision 월 원장 기반 과거 누락 manifest, 심볼별 단계 재개와 실패 격리
-
-wcwdfu.weasel.batch.search.feature
-  저장된 kline_candle에서 chart window embedding 생성, metadata summary 계산, pgvector feature table upsert
-```
+전체 흐름·11개 Job 연결·의존 방향은 [코드 블루프린트](code/00-blueprint_ko.md)를 따른다.
+각 클래스의 책임과 소스 링크는 [일일 배치](code/01-daily_ko.md),
+[월별 복구·탐색·점검](code/02-recovery-importing-audit_ko.md),
+[공통 처리](code/03-shared-capabilities_ko.md)에 정리한다.
 
 ## 저장 정책
 - 과거 candle 적재는 row 단위 JPA 저장을 피하고 JDBC batch upsert를 사용한다.
@@ -444,7 +421,7 @@ wcwdfu.weasel.batch.search.feature
 - `symbols=ALL`은 `SPOT`, `USD_M_FUTURES`만 지원한다. `COIN_M_FUTURES`는 아직 없다.
 - `intervals=TARGET`은 지원하며 배치 수집 대상인 `5m,1h,1d`로 해석한다. Binance 전체 interval을 뜻하는 `intervals=ALL`은 사용하지 않는다.
 - ZIP 내부 CSV row를 Spring Batch row chunk로 streaming 처리하지는 않는다. 현재는 파일 단위 처리 안에서 CSV를 파싱하고 JDBC batch upsert한다.
-- 월별 `ingestPendingKlineJob`은 여러 JVM 프로세스와 DB claim으로 병렬화한다. 일별 `runDailyMarketDataPipelineJob`은 한 JVM 안의 고정 4-worker thread pool로 서로 다른 심볼을 병렬 처리한다.
+- 월별 `ingestPendingKlineJob`은 여러 JVM 프로세스와 DB claim으로 병렬화한다. 일별 `runDailyMarketDataPipelineJob`은 한 JVM 안의 고정 크기 worker pool로 서로 다른 심볼을 병렬 처리한다. 기본값은 4이며 `daily-symbol-worker-count`로 조정한다.
 - `aggregateKlineCandlesJob`은 저장된 기본 interval에서 파생 interval을 만든다. 현재 `5m -> 15m,30m`, `1h -> 2h,4h,6h,8h,12h`, `1d -> 3d,1w,1M,1y` 집계를 지원한다.
 
 ## 다음 개선

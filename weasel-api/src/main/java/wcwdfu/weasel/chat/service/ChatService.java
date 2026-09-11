@@ -23,6 +23,7 @@ import wcwdfu.weasel.chat.infra.ChatMessageRepository;
 import wcwdfu.weasel.chat.infra.ChatThreadRepository;
 import wcwdfu.weasel.chat.storage.StoredChatAttachment;
 import wcwdfu.weasel.chat.storage.StoredChatAttachmentContent;
+import wcwdfu.weasel.search.service.ChartSearchCancellationService;
 import wcwdfu.weasel.search.service.ChartSearchChatService;
 import wcwdfu.weasel.user.account.domain.UserAccount;
 import wcwdfu.weasel.user.account.service.UserAccountService;
@@ -43,6 +44,7 @@ public class ChatService {
     private final ChatLimitPolicy limitPolicy;
     private final ChatResponseMapper responseMapper;
     private final ChartSearchChatService chartSearchChatService;
+    private final ChartSearchCancellationService chartSearchCancellationService;
 
     public ChatService(
         UserAccountService userAccountService,
@@ -52,7 +54,8 @@ public class ChatService {
         ChatContentSupport contentSupport,
         ChatLimitPolicy limitPolicy,
         ChatResponseMapper responseMapper,
-        ChartSearchChatService chartSearchChatService
+        ChartSearchChatService chartSearchChatService,
+        ChartSearchCancellationService chartSearchCancellationService
     ) {
         this.userAccountService = userAccountService;
         this.threadRepository = threadRepository;
@@ -62,6 +65,7 @@ public class ChatService {
         this.limitPolicy = limitPolicy;
         this.responseMapper = responseMapper;
         this.chartSearchChatService = chartSearchChatService;
+        this.chartSearchCancellationService = chartSearchCancellationService;
     }
 
     @Transactional(readOnly = true)
@@ -152,6 +156,7 @@ public class ChatService {
     public void deleteThread(String googleSub, Long threadId) {
         UserAccount user = userAccountService.getByGoogleSubOrThrow(googleSub);
         ChatThread thread = findThread(user.getId(), threadId);
+        chartSearchCancellationService.cancelActiveForThread(thread.getId());
         attachmentService.deleteStoredForThreadAfterCommit(thread.getId());
         thread.delete();
         threadRepository.flush();

@@ -1,5 +1,7 @@
 # Weekly, monthly, and yearly candle aggregation
 
+See the [shared-capability code map](code/03-shared-capabilities.md) for aggregation policy and SQL ownership.
+
 `1d` candles produce `1w`, `1M`, and `1y`. The catalog, range endpoint, and latest-N endpoint support all three. Monthly and yearly candles are for chart display and are excluded from similarity-search interval policies.
 
 ## Boundaries and updates
