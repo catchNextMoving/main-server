@@ -42,7 +42,8 @@ java -jar weasel-load-fixture.jar purge-empty RUN_ID COUNT /private/path/account
 
 ## Nginx IP 제한의 한시적 제외
 
-`tools/loadtest/nginx-exemption.py`는 서버 운영자가 sudo로 실행하는 임시 도구다. 아직 실제 적용되지 않았다.
+`tools/loadtest/nginx-exemption.py`는 서버 운영자가 sudo로 실행하는 임시 도구다.
+명령이 실패하고 원본 복구 검사가 성공한 경우 예외 적용 성공이 아니다. 마지막 `Enabled` 메시지와 개발 PC 응답 헤더를 확인한다.
 SSH에서 확인된 발생기 주소는 `172.30.1.9`이며, HTTP에서 실제 적용됐는지는 아래 응답 헤더로 확인해야 한다.
 
 ```bash
@@ -54,6 +55,11 @@ sudo python3 /home/wcwdfu/loadtest-fixture-preflight/nginx-exemption.py disable
 일반 API 제한만 정확한 `/32`에 대해 제외하고 OAuth 제한은 그대로 둔다. 나머지 IP는 기존 10 req/s, burst 20 제한을 유지한다.
 기존 shared-memory zone의 key를 바꾸지 않고 임시 zone을 사용한다. 설정 검사 실패 시 원본을 복원한다.
 IP 허용 규칙 자체는 `/run`에만 저장하므로 서버 재부팅 시 사라져 일반 IP 제한으로 돌아간다.
+Nginx 1.28의 `geo`/`map` 내부 include는 wildcard를 처리하지 않으므로 사용하지 않는다.
+`server`의 기본 플래그를 0으로 설정하고 일반 include로 임시 규칙을 읽는다. 규칙은 정확한
+`$remote_addr`가 일치할 때 플래그만 1로 바꾸며 URL 변경이나 proxy 동작은 하지 않는다.
+임시 디렉터리 전체가 없어도 설정 검사와 시작이 가능해야 한다. 검사 이미지는 운영과 같은
+Nginx 1.28.3의 digest로 고정하며, `stable-alpine` 같은 가변 태그를 사용하지 않는다.
 재부팅으로 transient timer가 사라졌다면 `disable`로 남은 설정/상태를 정리한다.
 동시 적용/복구는 파일 잠금으로 차단하며, 복구 중 reload가 실패해도 같은 명령으로 재시도할 수 있다.
 
