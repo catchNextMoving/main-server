@@ -28,7 +28,8 @@ Define authentication and free-trial rules for similarity search, including abus
 ## Abuse Prevention Strategy (Layered)
 1. Account-level controls
    - Require login for all search requests.
-   - Enforce search rate limits per account.
+   - Accounts with database role `USER` have a default quota of 20 accepted searches in the preceding 60 minutes, regardless of subscription. `ADMIN` is exempt from the time-based quota only.
+   - See the [chat integration contract](../chat/front/frontend-chat-integration.md#user-account-search-rate-limit) for counting, error responses and configuration.
 
 2. Environment-level controls
    - Track high-velocity sign-up/search patterns from same IP/ASN/device fingerprint.

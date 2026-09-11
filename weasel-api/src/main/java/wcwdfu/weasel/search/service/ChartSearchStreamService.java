@@ -1,23 +1,27 @@
 package wcwdfu.weasel.search.service;
 
-import java.io.IOException;
-import java.time.Instant;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
+import java.io.IOException;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import wcwdfu.weasel.chat.service.ChatApiException;
 import wcwdfu.weasel.search.api.response.ChartSearchStatusResponse;
 import wcwdfu.weasel.search.api.response.ChartSearchStreamEvent;
 import wcwdfu.weasel.search.api.response.ChartSearchStreamSnapshot;
+import wcwdfu.weasel.search.service.ChartSearchStreamConnectionRegistry.Lease;
 
 @Service
 public class ChartSearchStreamService {
@@ -26,15 +30,19 @@ public class ChartSearchStreamService {
 
     private final ChartSearchQueryService queryService;
     private final ChartSearchRedisEventPublisher eventPublisher;
+    private final ChartSearchStreamConnectionRegistry connectionRegistry;
     private final long timeoutMillis;
     private final long reconnectMillis;
     private final MeterRegistry meterRegistry;
+    private final Object lifecycleMonitor = new Object();
     private final Map<SseEmitter, Timer.Sample> streamSamples = new ConcurrentHashMap<>();
-    private final Map<StreamKey, CopyOnWriteArrayList<SseEmitter>> emitters = new ConcurrentHashMap<>();
+    private final Map<StreamKey, Map<UUID, Connection>> connections = new ConcurrentHashMap<>();
+    private boolean shuttingDown;
 
     public ChartSearchStreamService(
         ChartSearchQueryService queryService,
         ChartSearchRedisEventPublisher eventPublisher,
+        ChartSearchStreamConnectionRegistry connectionRegistry,
         MeterRegistry meterRegistry,
         @Value("${app.chart-search.stream.timeout-millis:1800000}") long timeoutMillis,
         @Value("${app.chart-search.stream.reconnect-millis:3000}") long reconnectMillis
@@ -43,6 +51,7 @@ public class ChartSearchStreamService {
         if (reconnectMillis <= 0) throw new IllegalArgumentException("SSE reconnect delay must be positive.");
         this.queryService = queryService;
         this.eventPublisher = eventPublisher;
+        this.connectionRegistry = connectionRegistry;
         this.meterRegistry = meterRegistry;
         Gauge.builder("weasel.search.sse.connections", streamSamples, Map::size)
             .description("SSE connections registered on this API instance, not unique users")
@@ -51,30 +60,39 @@ public class ChartSearchStreamService {
         this.reconnectMillis = reconnectMillis;
     }
 
-    public SseEmitter subscribe(String googleSub, Long threadId) {
+    public SseEmitter subscribe(String googleSub, Long threadId, String lastEventId) {
         Long userId = queryService.threadOwnerId(googleSub, threadId);
-        SseEmitter emitter = new SseEmitter(timeoutMillis);
-        StreamKey key = new StreamKey(userId, threadId);
-        emitter.onCompletion(() -> remove(key, emitter));
-        emitter.onTimeout(() -> remove(key, emitter));
-        emitter.onError(ignored -> remove(key, emitter));
-        synchronized (emitter) {
-            emitters.compute(key, (ignored, current) -> {
-                CopyOnWriteArrayList<SseEmitter> connections = current == null ? new CopyOnWriteArrayList<>() : current;
-                connections.add(emitter);
-                return connections;
-            });
-            streamSamples.put(emitter, Timer.start(meterRegistry));
-            try {
-                ChartSearchThreadSnapshot snapshot = queryService.threadSnapshot(googleSub, threadId);
-                sendConnected(emitter, threadId);
-                sendSnapshot(emitter, threadId, snapshot.requests());
-            } catch (RuntimeException exception) {
-                remove(key, emitter);
-                throw exception;
-            }
+        synchronized (lifecycleMonitor) {
+            if (shuttingDown) throw restarting();
         }
-        return emitter;
+        Lease lease = connectionRegistry.acquire(userId, lastEventId);
+        Connection connection = new Connection(new StreamKey(userId, threadId), lease, new SseEmitter(timeoutMillis));
+        connection.emitter.onCompletion(() -> close(connection));
+        connection.emitter.onTimeout(() -> close(connection));
+        connection.emitter.onError(ignored -> close(connection));
+
+        try {
+            synchronized (connection) {
+                synchronized (lifecycleMonitor) {
+                    if (shuttingDown) throw restarting();
+                    connections.computeIfAbsent(connection.key, ignored -> new ConcurrentHashMap<>())
+                        .put(lease.ownerToken(), connection);
+                    streamSamples.put(connection.emitter, Timer.start(meterRegistry));
+                }
+                ChartSearchThreadSnapshot snapshot = queryService.threadSnapshot(googleSub, threadId);
+                if (!connectionRegistry.renew(lease)) throw restarting();
+                sendConnected(connection, threadId);
+                sendSnapshot(connection, threadId, snapshot.requests());
+            }
+        } catch (IOException exception) {
+            close(connection);
+            throw restarting();
+        } catch (RuntimeException exception) {
+            close(connection);
+            throw exception;
+        }
+        closeSupersededConnections(connection);
+        return connection.emitter;
     }
 
     public void publish(Long userId, Long threadId, ChartSearchStreamEvent event) {
@@ -83,93 +101,149 @@ public class ChartSearchStreamService {
     }
 
     public void deliver(Long userId, Long threadId, ChartSearchStreamEvent event) {
-        StreamKey key = new StreamKey(userId, threadId);
-        List<SseEmitter> threadEmitters = emitters.get(key);
-        if (threadEmitters == null || threadEmitters.isEmpty()) {
-            return;
-        }
-        for (SseEmitter emitter : threadEmitters) {
-            synchronized (emitter) {
+        Map<UUID, Connection> threadConnections = connections.get(new StreamKey(userId, threadId));
+        if (threadConnections == null) return;
+        threadConnections.values().forEach(connection -> {
+            synchronized (connection) {
+                if (!canSend(connection)) return;
                 try {
-                    emitter.send(SseEmitter.event()
+                    connection.emitter.send(SseEmitter.event()
                         .name(EVENT_NAME)
-                        .id(event.requestId() + ":" + event.status() + ":" + event.stage())
+                        .id(connection.lease.eventId())
                         .data(event));
                 } catch (IOException | IllegalStateException exception) {
-                    remove(key, emitter);
+                    close(connection);
                 }
             }
-        }
+        });
     }
 
-    private void sendConnected(SseEmitter emitter, Long threadId) {
-        try {
-            emitter.send(SseEmitter.event()
-                .name("connected")
-                .reconnectTime(reconnectMillis)
-                .data(Map.of("threadId", threadId)));
-        } catch (IOException | IllegalStateException exception) {
-            emitter.completeWithError(exception);
-            throw new IllegalStateException("Failed to initialize SSE connection.", exception);
-        }
+    private void sendConnected(Connection connection, Long threadId) throws IOException {
+        connection.emitter.send(SseEmitter.event()
+            .name("connected")
+            .id(connection.lease.eventId())
+            .reconnectTime(reconnectMillis)
+            .data(Map.of("threadId", threadId)));
     }
 
     private void sendSnapshot(
-        SseEmitter emitter,
+        Connection connection,
         Long threadId,
         List<ChartSearchStatusResponse> requests
-    ) {
-        try {
-            emitter.send(SseEmitter.event()
-                .name("snapshot")
-                .data(new ChartSearchStreamSnapshot(threadId, Instant.now().getEpochSecond(), requests)));
-        } catch (IOException | IllegalStateException exception) {
-            emitter.completeWithError(exception);
-            throw new IllegalStateException("Failed to initialize SSE snapshot.", exception);
-        }
+    ) throws IOException {
+        connection.emitter.send(SseEmitter.event()
+            .name("snapshot")
+            .id(connection.lease.eventId())
+            .data(new ChartSearchStreamSnapshot(threadId, Instant.now().getEpochSecond(), requests)));
     }
 
     @Scheduled(fixedDelayString = "${app.chart-search.stream.heartbeat-interval-millis:15000}")
     public void heartbeat() {
-        emitters.forEach((key, threadEmitters) -> threadEmitters.forEach(emitter -> {
-            synchronized (emitter) {
+        snapshotConnections().forEach(connection -> {
+            synchronized (connection) {
+                if (!canSend(connection)) return;
                 try {
-                    emitter.send(SseEmitter.event().comment("keepalive"));
+                    connection.emitter.send(SseEmitter.event().comment("keepalive"));
                 } catch (IOException | IllegalStateException exception) {
-                    remove(key, emitter);
+                    close(connection);
                 }
             }
-        }));
+        });
+    }
+
+    private boolean canSend(Connection connection) {
+        if (connection.closed) return false;
+        if (connectionRegistry.renew(connection.lease)) return true;
+        close(connection);
+        return false;
     }
 
     @EventListener(ContextClosedEvent.class)
     public void closeForShutdown() {
-        emitters.forEach((key, threadEmitters) -> threadEmitters.forEach(emitter -> {
-            synchronized (emitter) {
+        List<Connection> active;
+        synchronized (lifecycleMonitor) {
+            shuttingDown = true;
+            active = snapshotConnections();
+        }
+        active.forEach(connection -> {
+            synchronized (connection) {
+                if (connection.closed) return;
                 try {
-                    emitter.send(SseEmitter.event()
+                    connection.emitter.send(SseEmitter.event()
                         .name("server-restarting")
+                        .id(connection.lease.eventId())
                         .reconnectTime(reconnectMillis)
                         .data(Map.of("retryAfterMillis", reconnectMillis)));
                 } catch (IOException | IllegalStateException ignored) {
                 } finally {
-                    remove(key, emitter);
-                    emitter.complete();
+                    close(connection);
                 }
             }
-        }));
-        emitters.clear();
-    }
-
-    private void remove(StreamKey key, SseEmitter emitter) {
-        Timer.Sample sample = streamSamples.remove(emitter);
-        if (sample != null) sample.stop(meterRegistry.timer("weasel.search.sse.duration"));
-        emitters.computeIfPresent(key, (ignored, threadEmitters) -> {
-            threadEmitters.remove(emitter);
-            return threadEmitters.isEmpty() ? null : threadEmitters;
         });
     }
 
+    private List<Connection> snapshotConnections() {
+        List<Connection> active = new ArrayList<>();
+        connections.values().forEach(threadConnections -> active.addAll(threadConnections.values()));
+        return active;
+    }
+
+    private void close(Connection connection) {
+        synchronized (connection) {
+            if (connection.closed) return;
+            connection.closed = true;
+            synchronized (lifecycleMonitor) {
+                Map<UUID, Connection> threadConnections = connections.get(connection.key);
+                if (threadConnections != null) {
+                    threadConnections.remove(connection.lease.ownerToken(), connection);
+                    if (threadConnections.isEmpty()) connections.remove(connection.key);
+                }
+                Timer.Sample sample = streamSamples.remove(connection.emitter);
+                if (sample != null) sample.stop(meterRegistry.timer("weasel.search.sse.duration"));
+            }
+            try {
+                connection.emitter.complete();
+            } finally {
+                connectionRegistry.release(connection.lease);
+            }
+        }
+    }
+
+    private void closeSupersededConnections(Connection replacement) {
+        // Do not hold the replacement lock while waiting for another connection's send to finish.
+        snapshotConnections().stream()
+            .filter(previous -> previous != replacement
+                && previous.lease.userId().equals(replacement.lease.userId())
+                && previous.lease.connectionId().equals(replacement.lease.connectionId()))
+            .forEach(previous -> {
+                synchronized (previous) {
+                    if (!previous.closed && !connectionRegistry.renew(previous.lease)) close(previous);
+                }
+            });
+    }
+
+    private ChatApiException restarting() {
+        return new ChatApiException(
+            HttpStatus.SERVICE_UNAVAILABLE,
+            "SSE_CONNECTION_UNAVAILABLE",
+            "Live search updates are reconnecting. Please try again.",
+            Map.of("retryAfterSeconds", (reconnectMillis + 999) / 1000)
+        );
+    }
+
     private record StreamKey(Long userId, Long threadId) {
+    }
+
+    private static final class Connection {
+        private final StreamKey key;
+        private final Lease lease;
+        private final SseEmitter emitter;
+        private boolean closed;
+
+        private Connection(StreamKey key, Lease lease, SseEmitter emitter) {
+            this.key = key;
+            this.lease = lease;
+            this.emitter = emitter;
+        }
     }
 }
