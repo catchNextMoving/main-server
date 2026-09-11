@@ -129,6 +129,13 @@ DELETE /api/v1/chat/threads/{threadId}
 ```
 
 삭제는 soft delete다. 삭제된 thread는 좌측 목록에서 사라지고 일반 chat API로 조회되지 않는다.
+같은 transaction에서 해당 thread의 `PENDING` / `RUNNING` 검색 요청을 `CANCELLED`로 전환하므로,
+대기 중인 job은 시작하지 않고 실행 중인 job은 검색엔진 응답 이후 다음 단계나 결과 저장을 진행하지 않는다.
+이미 진행 중인 검색엔진 HTTP 호출 자체는 즉시 중단되지 않을 수 있지만, 늦게 도착한 응답이 취소 상태를 덮어쓰지는 않는다.
+
+thread의 `display` / `preview` 첨부 파일은 삭제 commit 이후 정리한다. 취소된 `PENDING` 검색의 `analysis`
+임시 파일도 commit 이후 정리하고, `RUNNING` 검색의 `analysis` 파일은 실행 job의 종료 경로에서 정리한다.
+파일 삭제 실패는 사용자 응답에 노출하지 않고 서버 `WARN` 로그에만 기록하므로 API 응답은 `204 No Content`를 유지한다.
 
 ## 제한
 ```text
@@ -426,7 +433,7 @@ FAILED는 inputPattern이 있으면 유지하고 errorCode를 현재 언어로 �
 ```text
 USER 메시지 저장
 이미지 첨부 저장
-thread soft delete
+thread soft delete와 활성 검색 취소
 thread 제목 수정
 thread/process 제한
 chart_search_request 생성

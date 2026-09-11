@@ -139,6 +139,15 @@ Content-Type: application/json
 `400 CHAT_INVALID_REQUEST`를 반환한다. 성공 응답은 갱신된 `ChatThreadResponse`다.
 다른 사용자의 세션 또는 삭제된 세션은 존재 여부를 노출하지 않고 `404 CHAT_THREAD_NOT_FOUND`를 반환한다.
 
+## 세션 삭제
+사용자가 소유한 세션을 삭제하면 `chat_thread`는 `DELETED`로 soft delete하고, 같은 transaction에서
+연결된 `PENDING` / `RUNNING` 검색 요청을 `CANCELLED`로 전환한다. 대기 중인 검색은 시작하지 않으며,
+실행 중인 검색은 현재 검색엔진 HTTP 호출이 반환된 뒤 다음 단계와 결과 저장을 중단한다.
+
+DB commit 이후 `display` / `preview` 파일과 취소된 대기 검색의 `analysis` 임시 파일을 삭제한다.
+실행 중이던 검색의 `analysis` 파일은 job 종료 경로에서 삭제한다. 파일 삭제 실패는 사용자 응답에
+노출하지 않고 서버 `WARN` 로그에 기록하며, 세션 삭제 응답은 `204 No Content`를 유지한다.
+
 ## 조회 흐름
 좌측 세션 목록:
 
