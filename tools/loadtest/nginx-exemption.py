@@ -23,7 +23,8 @@ def runtime_rule(client_ip):
     networks = ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')
     if address.version != 4 or not any(address in ipaddress.ip_network(network) for network in networks):
         raise ValueError('An exact private LAN IPv4 address is required')
-    return f'{address}/32 1;\n'
+    # Only set a variable in the server rewrite phase; never rewrite or proxy a request.
+    return f'if ($remote_addr = {address}) {{ set $catchnext_loadtest_client 1; }}\n'
 
 
 def transform(source, client_ip):
@@ -31,10 +32,6 @@ def transform(source, client_ip):
     if source.count(ORIGINAL) != 1 or 'catchnext_loadtest' in source:
         raise ValueError('Unexpected Nginx baseline; refusing to modify')
     block = ORIGINAL + f'''\n# Temporary load-test exemption; restored by a systemd timer.
-geo $catchnext_loadtest_client {{
-    default 0;
-    include /run/catchnext-loadtest-nginx/*.conf;
-}}
 map $catchnext_loadtest_client $catchnext_loadtest_key {{
     default $binary_remote_addr;
     1 "";
@@ -49,7 +46,13 @@ limit_req_zone $catchnext_loadtest_key zone=catchnext_loadtest_api_per_ip:10m ra
     marker = 'add_header Referrer-Policy strict-origin-when-cross-origin always;'
     if marker not in result:
         raise ValueError('Expected server header anchor is absent')
-    return result.replace(marker, marker + '\n    add_header X-Catchnext-Loadtest-Exempt $catchnext_loadtest_client always;')
+    # Core server-context include supports optional globs on production Nginx 1.28.
+    # geo/map's special include does not. Missing /run rules (including reboot)
+    # must leave the flag at zero without preventing Nginx startup or reload.
+    return result.replace(marker, marker + '''
+    set $catchnext_loadtest_client 0;
+    include /run/catchnext-loadtest-nginx/*.conf;
+    add_header X-Catchnext-Loadtest-Exempt $catchnext_loadtest_client always;''')
 
 
 def run(*args):
