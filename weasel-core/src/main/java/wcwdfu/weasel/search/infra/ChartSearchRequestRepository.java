@@ -38,6 +38,18 @@ public interface ChartSearchRequestRepository extends JpaRepository<ChartSearchR
 
     long countByUserAccountIdAndStatusIn(Long userId, Collection<ChartSearchRequestStatus> statuses);
 
+    @Query("""
+        select request.createdAt
+        from ChartSearchRequest request
+        where request.userAccount.id = :userId and request.createdAt > :since
+        order by request.createdAt desc, request.id desc
+        """)
+    List<Instant> findRecentCreatedAtByUserId(
+        @Param("userId") Long userId,
+        @Param("since") Instant since,
+        Pageable pageable
+    );
+
     List<ChartSearchRequest> findByThreadIdOrderByCreatedAtDescIdDesc(Long threadId, Pageable pageable);
 
     List<ChartSearchRequest> findByStatusOrderByCreatedAtAsc(ChartSearchRequestStatus status, Pageable pageable);

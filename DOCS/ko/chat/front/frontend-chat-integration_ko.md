@@ -194,6 +194,48 @@ HTTP 409 Conflict
 
 백엔드는 세션을 자동 생성하거나 자동 삭제하지 않는다. 프론트는 toast/alert로 안내하고 사용자가 직접 새 세션 생성 또는 기존 세션 삭제를 하게 한다.
 
+## USER 계정 검색 횟수 제한
+
+DB 계정 권한이 `USER`인 경우 구독 상품과 관계없이 최근 60분 동안 새 검색을 최대 20회 접수한다.
+`ADMIN`은 시간당 제한에서 제외하지만 위의 동시 실행 제한은 그대로 적용한다. 정각 초기화가 아니라
+요청 시점에서 60분을 거슬러 계산하며, 정확히 60분 전의 접수 기록은 제외한다.
+
+이미지가 포함된 새 thread 생성과 기존 thread 메시지 전송에 같은 한도를 적용한다.
+검색 요청이 저장된 시점을 기준으로 집계하므로 `NEEDS_INPUT`, 실패, 취소, 성공한 검색도 포함하고,
+삭제한 thread의 검색도 포함한다. 텍스트만 전송, 결과·상태 조회, SSE 연결과 같은 검색의 내부
+재시도는 추가 횟수를 소비하지 않는다. 접수가 거절되거나 트랜잭션이 롤백되면 횟수를 소비하지 않는다.
+
+동시 실행 제한에 걸리지 않았지만 시간당 한도를 소진한 경우:
+
+```http
+HTTP/1.1 429 Too Many Requests
+Retry-After: 120
+```
+
+```json
+{
+  "code": "ACCOUNT_SEARCH_RATE_LIMIT_EXCEEDED",
+  "message": "Search request limit exceeded. Please try again later.",
+  "details": {
+    "maxRequests": 20,
+    "windowSeconds": 3600,
+    "retryAfterSeconds": 120
+  }
+}
+```
+
+`retryAfterSeconds`는 다음 검색 슬롯이 열릴 때까지의 초이며 올림한 정수다. 프론트는 이 값으로
+한국어·영어 대기 안내를 표시하고 자동 검색 재전송을 하지 않는다. 대기 시간은 응답 시점의 값으로,
+다른 탭에서 한도를 사용하면 다음 요청이 다시 거절될 수 있다. 거절된 요청의 새 thread·메시지·첨부
+DB 기록은 저장하지 않고 검색 작업도 실행하지 않는다.
+
+API는 계정 DB 잠금을 검색 요청 저장 트랜잭션까지 유지하고, 공용 DB의 검색 기록과
+`(user_id, created_at desc, id desc)` 인덱스를 사용한다. 배포·재시작으로 사용량이 초기화되지 않는다.
+운영값은 `CHART_SEARCH_USER_MAX_REQUESTS`(기본 20),
+`CHART_SEARCH_RATE_LIMIT_WINDOW_SECONDS`(기본 3600)로 지정하며 두 값 모두 양수여야 한다.
+Blue와 Green에는 같은 값을 주입한다. 설정 한도를 낮췄거나 ADMIN에서 USER로 변경된 경우에도
+현재 한도에 맞는 최근 검색 기록이 만료되어야 다시 접수할 수 있다.
+
 ## 메시지 조회
 ```text
 GET /api/v1/chat/threads/{threadId}/messages?limit=50
@@ -307,6 +349,53 @@ SSE를 메인 업데이트 경로로 사용한다. `assistantMessageId`로 기�
 실시간 이벤트는 Redis Pub/Sub 알림이라 영구 재생하지 않는다. `Last-Event-ID` 기반 replay는
 지원하지 않으며 재연결 후 `snapshot`을 최종 상태로 적용한다. 같은 이벤트가 중복되거나 이미
 적용한 상태가 다시 올 수 있으므로 `requestId` 기준으로 멱등 갱신한다.
+
+## SSE 연결 개수 제한
+
+`USER`와 `ADMIN` 모두 계정당 전체 API 서버를 합산해 유효한 SSE 구독 최대 4개를 허용한다.
+검색 동시 실행 2개와는 별도 제한이며, 완료한 대화를 보고 있는 탭도 SSE 구독 한도를 사용한다.
+선택한 대화가 바뀌거나 화면을 떠나면 기존 연결을 `close()`하는 현재 흐름을 유지한다.
+
+서버가 각 이벤트의 `id`로 보내는 `sse:<UUID>`는 불투명한 구독 식별자다. 요청 ID·상태는 기존
+JSON payload를 사용하며 이벤트 ID를 분해하지 않는다. 네이티브 `EventSource`의 자동 재연결은
+`Last-Event-ID`를 전달하므로 기존 구독을 새 인스턴스로 인계하고 추가 자리를 소비하지 않는다.
+연결이 일시적으로 끊기거나 `server-restarting`을 받았다는 이유로 기존 객체를 닫고 새로 만들지 않는다.
+이벤트 replay는 지원하지 않고 재연결 snapshot으로 상태를 복구한다.
+최초 연결·새 객체·페이지 새로고침은 새 구독이다.
+
+5번째 신규 연결의 응답:
+
+```http
+HTTP/1.1 429 Too Many Requests
+Content-Type: application/json
+Retry-After: 45
+```
+
+```json
+{
+  "code": "ACCOUNT_SSE_CONNECTION_LIMIT_EXCEEDED",
+  "message": "Too many live search connections. Close another tab and try again.",
+  "details": {
+    "maxConnections": 4,
+    "retryAfterSeconds": 45
+  }
+}
+```
+
+대기 시간은 현재 점유의 가장 빠른 만료 시점 기준이며 연결이 계속 갱신되면 더 기다려야 할 수 있다.
+계정의 다른 탭을 닫으면 해당 자리를 다시 사용할 수 있다. 끊긴 연결은 완료·오류 감지 시 반납하고,
+API 프로세스가 갑자기 사라져 감지·반납하지 못한 점유도 마지막 갱신부터 기본 60초 후 만료된다.
+
+Redis 오류 시 `503 SSE_CONNECTION_REGISTRY_UNAVAILABLE`, 종료 중 또는 초기 소유권 상실 시
+`503 SSE_CONNECTION_UNAVAILABLE`을 반환하며 두 응답도 `details.retryAfterSeconds`와
+`Retry-After`를 포함한다. Redis 소유권 갱신에 실패한 연결은 닫는다.
+
+네이티브 `EventSource.onerror`는 HTTP 상태나 JSON 오류 본문을 직접 노출하지 않는다.
+스트림이 열렸던 연결의 단절은 자동 재연결을 유지하고, HTTP 429/503 등으로 `readyState`가
+`CLOSED`가 된 경우에는 자동 재연결을 보장하지 않는다. 현재 프론트의 진행 중 검색 3초 polling을
+유지하고, 사용자가 대화·화면을 다시 열면 새 구독을 시도할 수 있다.
+추후 명시적인 SSE 재시도 UI를 추가한다면 대기 후 새 객체를 만드는 방식으로 처리하고
+무한 즉시 재시도는 하지 않는다. 연결 오류를 검색 실패로 확정하거나 검색 요청을 다시 제출하지 않는다.
 
 ## 검색 상태 polling
 ```text
