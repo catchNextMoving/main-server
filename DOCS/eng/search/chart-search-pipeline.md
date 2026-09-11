@@ -83,9 +83,15 @@ evidence from pending search-load and production-deployment verification. The op
 `weasel-api:loadFixtureBootJar` tool is excluded from the production API JAR. It provisions
 separate synthetic ADMIN/FREE accounts with genuine Spring Session authentication, not Google accounts.
 The first user-load stage is four users. Session manifests are secrets; never publish them or include
-them in k6 archives. `purge-empty` only deletes unused fixtures; search-history/file cleanup must be
-implemented and validated before search load starts. Temporary Nginx exemptions require operator sudo
-and must be applied only immediately before the experiment.
+them in k6 archives. The primary closed-user harness keeps one SSE connection per user and performs
+one status GET per known search only after that user's SSE session ends. REST success cannot replace
+missing SSE completion. Reconnects and snapshot recovery are counted separately. The auxiliary
+arrival-rate mode includes one SSE connection setup per search and is not equivalent to persistent UI traffic.
+`purge-empty` only deletes unused fixtures. Used fixtures require normal thread deletion, followed by
+`audit-search`/`purge-search` with the real attachment storage mounted read-only. Active searches,
+remaining files, unexpected ownership, and unrelated FK activity block the purge. These tools have
+local/mock and isolated DB/Redis evidence, not live search-load or operating cleanup evidence.
+Temporary Nginx exemptions require operator sudo and must be applied only immediately before the experiment.
 
 Each API instance uses a fixed pool of `CHART_SEARCH_WORKER_COUNT` workers (default 4)
 and a bounded queue of `CHART_SEARCH_QUEUE_CAPACITY` tasks (default 16). Workers are

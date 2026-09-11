@@ -52,6 +52,9 @@ weasel-core / DB
 
 테스트 계정 발급, 인증 검증의 증거 범위, 4명부터 시작하는 부하 실험 및 임시 Nginx 예외 절차는
 [검색 부하 테스트 실행 절차](load-test-runbook_ko.md)를 따른다.
+주 실험은 사용자별 SSE 연결을 유지하며, 각 사용자 세션 종료 후 검색별 상태 API를 한 번만 조회한다.
+SSE 완료가 없으면 최종 상태 API가 성공이어도 실패다. 검색 후 fixture 정리는 일반 스레드 삭제 API와
+실제 첨부 저장 루트를 검사하는 `audit-search`/`purge-search`를 사용한다. 아직 운영 검색/정리 증거는 없다.
 
 검색 실행기는 API 인스턴스마다 `CHART_SEARCH_WORKER_COUNT`개의 고정 스레드(기본 4개)와
 `CHART_SEARCH_QUEUE_CAPACITY`개의 대기열(기본 16개)을 사용한다. 실행 슬롯을 먼저 사용하고
