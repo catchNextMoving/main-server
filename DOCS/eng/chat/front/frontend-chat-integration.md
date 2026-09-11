@@ -129,6 +129,15 @@ Response:
 ```
 
 Deletion is soft delete. The thread is removed from the user's sidebar and cannot be loaded through normal chat APIs.
+In the same transaction, the backend moves the thread's `PENDING` and `RUNNING` search requests to `CANCELLED`.
+Queued jobs do not start, and running jobs stop before the next search-engine stage or result persistence after the
+current response arrives. An already-running search-engine HTTP call may not stop immediately, but a late response
+cannot overwrite the cancelled state.
+
+The backend removes the thread's `display` and `preview` attachment files after the delete transaction commits.
+It also removes `analysis` files for cancelled `PENDING` searches after commit; a `RUNNING` search removes its
+`analysis` file through the job cleanup path. File deletion failures are written only to server `WARN` logs and do
+not change the `204 No Content` response.
 
 ## Limits
 ```text
@@ -401,7 +410,7 @@ Implemented:
 ```text
 USER message persistence
 image attachment persistence
-thread soft delete
+thread soft delete with active search cancellation
 thread title update
 thread/process limit enforcement
 chart_search_request creation

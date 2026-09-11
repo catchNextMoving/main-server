@@ -479,6 +479,18 @@ public class ChartSearchRequest {
         this.leaseExpiresAt = null;
     }
 
+    public void markCancelled(String errorCode, String errorMessage, Instant cancelledAt) {
+        if (this.status != ChartSearchRequestStatus.PENDING
+            && this.status != ChartSearchRequestStatus.RUNNING) return;
+        this.status = ChartSearchRequestStatus.CANCELLED;
+        this.stage = ChartSearchStage.FAILED;
+        this.errorCode = errorCode;
+        this.errorMessage = errorMessage;
+        this.completedAt = cancelledAt;
+        this.executionOwner = null;
+        this.leaseExpiresAt = null;
+    }
+
     public void attachInputPattern(ChartSearchInputPattern inputPatternJson) {
         if (inputPatternJson == null) {
             return;

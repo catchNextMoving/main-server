@@ -24,6 +24,8 @@ import javax.imageio.ImageIO;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageOutputStream;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.io.Resource;
@@ -40,6 +42,8 @@ import wcwdfu.weasel.chat.service.ChatApiException;
     matchIfMissing = true
 )
 public class LocalChatAttachmentStorage implements ChatAttachmentStorage {
+
+    private static final Logger log = LoggerFactory.getLogger(LocalChatAttachmentStorage.class);
 
     private static final String PROVIDER = "LOCAL";
     private static final long DEFAULT_MAX_IMAGE_BYTES = 8L * 1024L * 1024L;
@@ -462,12 +466,23 @@ public class LocalChatAttachmentStorage implements ChatAttachmentStorage {
     @Override
     public void delete(String storageProvider, String storageKey) {
         if (!PROVIDER.equalsIgnoreCase(storageProvider)) {
+            log.warn(
+                "Skipped chat attachment deletion because the storage provider is unsupported. "
+                    + "storageProvider={}, storageKey={}",
+                storageProvider,
+                storageKey
+            );
             return;
         }
         try {
             Files.deleteIfExists(resolveStorageKey(storageKey));
-        } catch (Exception ignored) {
-            // Best-effort cleanup. The DB transaction outcome must not depend on file cleanup.
+        } catch (Exception exception) {
+            log.warn(
+                "Failed to delete chat attachment file. storageProvider={}, storageKey={}",
+                storageProvider,
+                storageKey,
+                exception
+            );
         }
     }
 

@@ -381,6 +381,34 @@ class ChartSearchJobServiceTest {
     }
 
     @Test
+    void cancellationAfterInputPatternStopsBeforeResultsAndPreservesCancelledState() {
+        ChartSearchRequest request = runningRequestWithAnalysisImage();
+        StoredChatAttachmentContent analysisContent = new StoredChatAttachmentContent(
+            new ByteArrayResource(new byte[] {1, 2, 3}),
+            "image/jpeg",
+            3L
+        );
+        Instant cancelledAt = Instant.parse("2026-01-01T00:04:00Z");
+        when(searchRequestRepository.findById(100L)).thenReturn(Optional.of(request));
+        when(attachmentStorage.load("LOCAL", "analysis-images/test/analysis.jpg", "image/jpeg", 3L))
+            .thenReturn(analysisContent);
+        when(searchEngineClient.inputPattern(any(), eq("analysis.jpg"), same(analysisContent)))
+            .thenAnswer(invocation -> {
+                request.markCancelled("SEARCH_SESSION_DELETED", "Search session was deleted.", cancelledAt);
+                return inputPatternResponse();
+            });
+
+        service.completeWithSearchEngine(100L);
+
+        assertThat(request.getStatus()).isEqualTo(ChartSearchRequestStatus.CANCELLED);
+        assertThat(request.getCompletedAt()).isEqualTo(cancelledAt);
+        assertThat(request.getExecutionOwner()).isNull();
+        assertThat(request.getLeaseExpiresAt()).isNull();
+        verify(searchEngineClient, never()).results(any());
+        verify(attachmentStorage).delete("LOCAL", "analysis-images/test/analysis.jpg");
+    }
+
+    @Test
     void structuredSearchEngineFailurePreservesInternalCauseWithoutShowingItsMessageToTheUser() {
         ChartSearchRequest request = runningRequestWithAnalysisImage();
         StoredChatAttachmentContent analysisContent = new StoredChatAttachmentContent(

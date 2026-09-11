@@ -10,9 +10,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.mock.web.MockMultipartFile;
 
+@ExtendWith(OutputCaptureExtension.class)
 class LocalChatAttachmentStorageTest {
 
     @TempDir
@@ -63,6 +67,23 @@ class LocalChatAttachmentStorageTest {
         assertThat(stored.height()).isEqualTo(20);
         assertThat(stored.highQualityVariant().width()).isEqualTo(10);
         assertThat(stored.highQualityVariant().height()).isEqualTo(20);
+    }
+
+    @Test
+    void deleteFailureShouldLogAWarning(CapturedOutput output) throws Exception {
+        LocalChatAttachmentStorage storage = storage();
+        String storageKey = "chat-attachments/non-empty-directory";
+        Path nonEmptyDirectory = tempDir.resolve(storageKey);
+        Files.createDirectories(nonEmptyDirectory);
+        Files.writeString(nonEmptyDirectory.resolve("remaining-file.txt"), "still present");
+
+        storage.delete("LOCAL", storageKey);
+
+        assertThat(output.getOut())
+            .contains("WARN")
+            .contains("Failed to delete chat attachment file")
+            .contains("storageKey=" + storageKey);
+        assertThat(nonEmptyDirectory).exists();
     }
 
     private LocalChatAttachmentStorage storage() {
