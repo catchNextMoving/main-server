@@ -39,8 +39,8 @@ public final class LoadFixture {
     public record Manifest(String runId, String accountTier, List<Account> accounts) {}
 
     public static void main(String[] args) throws Exception {
-        if (args.length != 4 || !List.of("provision", "revoke", "purge-empty").contains(args[0])) {
-            throw new IllegalArgumentException("Usage: provision|revoke|purge-empty RUN_ID COUNT MANIFEST_PATH");
+        if (args.length != 4 || !List.of("provision", "revoke", "purge-empty", "audit-search", "purge-search").contains(args[0])) {
+            throw new IllegalArgumentException("Usage: provision|revoke|purge-empty|audit-search|purge-search RUN_ID COUNT MANIFEST_PATH");
         }
         String action = args[0];
         String runId = args[1];
@@ -74,8 +74,12 @@ public final class LoadFixture {
             else {
                 Manifest manifest = JSON.readValue(Files.readString(manifestPath), Manifest.class);
                 validateManifest(manifest, runId, count);
-                revoke(manifest, sessions);
-                if (action.equals("purge-empty")) purgeEmpty(manifest);
+                if (action.equals("audit-search") || action.equals("purge-search")) {
+                    cleanupSearches(manifest, sessions, action.equals("purge-search"));
+                } else {
+                    revoke(manifest, sessions);
+                    if (action.equals("purge-empty")) purgeEmpty(manifest);
+                }
                 System.out.println(action + " completed; accounts=" + count + "; session values omitted.");
             }
         } finally {
@@ -191,34 +195,67 @@ public final class LoadFixture {
 
     private static void purgeEmpty(Manifest manifest) throws Exception {
         // Only unused fixtures. FK constraints deliberately block deleting any account with activity.
-        // Search/file cleanup needs a separate audited lifecycle before this operation can succeed.
+        // Used search fixtures must use the audit-search/purge-search lifecycle instead.
         try (Connection db = connection()) {
             db.setAutoCommit(false);
             try {
-                for (Account account : manifest.accounts()) {
-                    try (var check = db.prepareStatement("""
-                        select id from user_account where id=? and google_sub=? and email=? and role='ADMIN'
-                        for update
-                        """)) {
-                        check.setLong(1, account.userId());
-                        check.setString(2, account.subject());
-                        check.setString(3, "loadtest+" + manifest.runId() + "."
-                            + account.subject().substring(account.subject().lastIndexOf(':') + 1) + "@example.invalid");
-                        try (var rows = check.executeQuery()) {
-                            if (!rows.next()) throw new IllegalStateException("Fixture identity mismatch; no rows deleted.");
-                        }
-                    }
-                    try (var wallet = db.prepareStatement("delete from user_credit_wallet where user_id=? and token_balance=0")) {
-                        wallet.setLong(1, account.userId());
-                        wallet.executeUpdate();
-                    }
-                    try (var user = db.prepareStatement("delete from user_account where id=? and google_sub=?")) {
-                        user.setLong(1, account.userId());
-                        user.setString(2, account.subject());
-                        if (user.executeUpdate() != 1) throw new IllegalStateException("Fixture deletion mismatch.");
-                    }
-                }
+                assertFixtureUsers(db, manifest);
+                deleteAccounts(db, manifest);
                 db.commit();
+            } catch (Exception exception) { db.rollback(); throw exception; }
+        }
+    }
+
+    static void assertFixtureUsers(Connection db, Manifest manifest) throws Exception {
+        for (Account account : manifest.accounts()) {
+            try (var check = db.prepareStatement("""
+                select id from user_account where id=? and google_sub=? and email=? and role='ADMIN'
+                for update
+                """)) {
+                check.setLong(1, account.userId());
+                check.setString(2, account.subject());
+                check.setString(3, "loadtest+" + manifest.runId() + "."
+                    + account.subject().substring(account.subject().lastIndexOf(':') + 1) + "@example.invalid");
+                try (var rows = check.executeQuery()) {
+                    if (!rows.next()) throw new IllegalStateException("Fixture identity mismatch; no rows deleted.");
+                }
+            }
+        }
+    }
+
+    private static void deleteAccounts(Connection db, Manifest manifest) throws Exception {
+        for (Account account : manifest.accounts()) {
+            try (var wallet = db.prepareStatement("delete from user_credit_wallet where user_id=? and token_balance=0")) {
+                wallet.setLong(1, account.userId());
+                wallet.executeUpdate();
+            }
+            try (var user = db.prepareStatement("delete from user_account where id=? and google_sub=?")) {
+                user.setLong(1, account.userId());
+                user.setString(2, account.subject());
+                if (user.executeUpdate() != 1) throw new IllegalStateException("Fixture deletion mismatch.");
+            }
+        }
+    }
+
+    private static <S extends Session> void cleanupSearches(Manifest manifest, SessionRepository<S> sessions, boolean purge)
+        throws Exception {
+        try (Connection db = connection()) {
+            db.setAutoCommit(false);
+            try {
+                try (var statement = db.createStatement()) {
+                    statement.execute("set local lock_timeout = '5s'");
+                    statement.execute("set local statement_timeout = '30s'");
+                }
+                assertFixtureUsers(db, manifest);
+                var inspected = SearchFixtureCleanup.inspect(db, manifest, Path.of(required("CHAT_ATTACHMENT_LOCAL_BASE_PATH")));
+                if (purge) {
+                    revoke(manifest, sessions);
+                    var deleted = SearchFixtureCleanup.deleteRows(db, manifest);
+                    if (!inspected.equals(deleted)) throw new IllegalStateException("Cleanup row counts changed; rolling back.");
+                    deleteAccounts(db, manifest);
+                    db.commit();
+                } else db.rollback();
+                System.out.println((purge ? "Purged " : "Ready to purge ") + JSON.writeValueAsString(inspected));
             } catch (Exception exception) { db.rollback(); throw exception; }
         }
     }
