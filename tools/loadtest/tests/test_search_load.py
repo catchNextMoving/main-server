@@ -1,5 +1,8 @@
 """Real SSE-enabled k6 against loopback only: no operating-server traffic or real cookies."""
 from collections import Counter
+from email import policy
+from email.parser import BytesParser
+import hashlib
 import http.cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -131,6 +134,17 @@ class FakeApi(BaseHTTPRequestHandler):
                 self.send({}, status=400)
                 return
             with self.server.lock:
+                multipart = BytesParser(policy=policy.default).parsebytes(
+                    ('Content-Type: ' + self.headers['Content-Type'] + '\r\n\r\n').encode() + body)
+                uploaded = [part for part in multipart.iter_parts()
+                            if part.get_param('name', header='content-disposition') == 'images']
+                if len(uploaded) != 1:
+                    self.send({}, status=400)
+                    return
+                image = uploaded[0]
+                self.server.images.setdefault(owner, []).append({
+                    'name': image.get_filename(), 'contentType': image.get_content_type(),
+                    'data': image.get_payload(decode=True)})
                 self.server.submissions += 1
                 request_id = self.server.submissions
                 message_id = request_id * 10
@@ -152,10 +166,11 @@ class FakeApi(BaseHTTPRequestHandler):
 
 @unittest.skipUnless(os.environ.get('K6_BIN'), 'K6_BIN must point to the hardened SSE build')
 class SearchLoadTest(unittest.TestCase):
-    def run_script(self, behavior='normal', **settings):
+    def run_script(self, behavior='normal', image_set=False, **settings):
         server = ThreadingHTTPServer(('127.0.0.1', 18765), FakeApi)
         server.submissions, server.records, server.lock, server.behavior = 0, {}, threading.Lock(), behavior
         server.opens, server.audits, server.queues = Counter(), Counter(), {}
+        server.images = {}
         server.resumed, server.redirect_hits, server.unexpected_gets = 0, 0, 0
         server.stopping = threading.Event()
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -168,11 +183,21 @@ class SearchLoadTest(unittest.TestCase):
                 ]}))
                 image = Path(directory) / 'fixture.png'
                 image.write_bytes(b'fake-image-only-for-loopback-api')
-                environment = {k: v for k, v in os.environ.items() if not k.lower().endswith('_proxy')}
+                environment = {k: v for k, v in os.environ.items()
+                               if not k.lower().endswith('_proxy') and not k.startswith('LOAD_TEST_')}
                 environment.update(LOAD_TEST_MOCK='yes', LOAD_TEST_ACK='YES', LOAD_TEST_MANIFEST=str(manifest),
                                    LOAD_TEST_IMAGE=str(image), LOAD_TEST_TIMEOUT_SECONDS='3', K6_NO_USAGE_REPORT='true',
                                    LOAD_TEST_USERS='4', LOAD_TEST_MODE='smoke', LOAD_TEST_MAX_SEARCHES='4',
                                    LOAD_TEST_SECONDS='2')
+                if image_set:
+                    paths = []
+                    for index in range(1, 8):
+                        extension = 'png' if index == 2 else 'jpg'
+                        path = Path(directory) / f'chart{index}.{extension}'
+                        path.write_bytes(f'image-{index}-loopback-only'.encode())
+                        paths.append(str(path))
+                    environment.pop('LOAD_TEST_IMAGE')
+                    environment['LOAD_TEST_IMAGES'] = json.dumps(paths)
                 environment.update(settings)
                 result = subprocess.run([os.environ['K6_BIN'], 'run', '--quiet', str(ROOT / 'tools/loadtest/search-load.js')],
                                         env=environment, capture_output=True, text=True, encoding='utf-8', timeout=40)
@@ -195,6 +220,27 @@ class SearchLoadTest(unittest.TestCase):
         result, server = self.run_script(LOAD_TEST_MODE='closed', LOAD_TEST_MAX_SEARCHES='40')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertGreaterEqual(server.submissions, 8)
+        self.assertEqual(list(server.opens.values()), [1] * 4)
+        self.assertEqual(len(server.audits), server.submissions)
+        self.assertTrue(all(count == 1 for count in server.audits.values()))
+        self.assertEqual(server.unexpected_gets, 0)
+
+    def test_seven_images_rotate_real_multipart_payloads_for_each_user(self):
+        result, server = self.run_script(image_set=True, LOAD_TEST_MODE='closed',
+                                         LOAD_TEST_MAX_SEARCHES='80', LOAD_TEST_SECONDS='9')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len(server.images), 4)
+        for uploads in server.images.values():
+            self.assertGreaterEqual(len(uploads), 8)
+            for sequence, uploaded in enumerate(uploads):
+                index = sequence % 7 + 1
+                extension = 'png' if index == 2 else 'jpg'
+                self.assertEqual(uploaded['name'], f'chart{index}.{extension}')
+                self.assertEqual(uploaded['contentType'], 'image/png' if index == 2 else 'image/jpeg')
+                self.assertEqual(uploaded['data'], f'image-{index}-loopback-only'.encode())
+        for index in range(1, 8):
+            digest = hashlib.sha256(f'image-{index}-loopback-only'.encode()).hexdigest()
+            self.assertIn(digest, result.stderr)
         self.assertEqual(list(server.opens.values()), [1] * 4)
         self.assertEqual(len(server.audits), server.submissions)
         self.assertTrue(all(count == 1 for count in server.audits.values()))
