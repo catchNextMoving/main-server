@@ -42,32 +42,12 @@ java -jar weasel-load-fixture.jar purge-empty RUN_ID COUNT /private/path/account
 
 ## Nginx IP 제한의 한시적 제외
 
-`tools/loadtest/nginx-exemption.py`는 서버 운영자가 sudo로 실행하는 임시 도구다.
-명령이 실패하고 원본 복구 검사가 성공한 경우 예외 적용 성공이 아니다. 마지막 `Enabled` 메시지와 개발 PC 응답 헤더를 확인한다.
-SSH에서 확인된 발생기 주소는 `172.30.1.9`이며, HTTP에서 실제 적용됐는지는 아래 응답 헤더로 확인해야 한다.
+호스트 Nginx 예외 on/off, 복구 스크립트 및 관련 검사는 중앙 `deployment` 저장소가 소유한다.
+운영 절차와 명령은 [중앙 배포의 부하 테스트용 Nginx IP 예외 문서](https://github.com/catchNextMoving/deployment/blob/main/docs/nginx-loadtest-exemption.md)를 따른다.
+이 저장소에는 Nginx 설정을 변경하는 스크립트나 그 복사본을 두지 않는다.
 
-```bash
-sudo python3 /home/wcwdfu/loadtest-fixture-preflight/nginx-exemption.py enable --ip 172.30.1.9 --minutes 30
-sudo python3 /home/wcwdfu/loadtest-fixture-preflight/nginx-exemption.py disable
-```
-
-적용은 실제 부하 실행 직전에 한다. 기본 30분, 최대 60분 뒤 root 소유 복구 스크립트를 systemd timer로 실행한다.
-일반 API 제한만 정확한 `/32`에 대해 제외하고 OAuth 제한은 그대로 둔다. 나머지 IP는 기존 10 req/s, burst 20 제한을 유지한다.
-기존 shared-memory zone의 key를 바꾸지 않고 임시 zone을 사용한다. 설정 검사 실패 시 원본을 복원한다.
-IP 허용 규칙 자체는 `/run`에만 저장하므로 서버 재부팅 시 사라져 일반 IP 제한으로 돌아간다.
-Nginx 1.28의 `geo`/`map` 내부 include는 wildcard를 처리하지 않으므로 사용하지 않는다.
-`server`의 기본 플래그를 0으로 설정하고 일반 include로 임시 규칙을 읽는다. 규칙은 정확한
-`$remote_addr`가 일치할 때 플래그만 1로 바꾸며 URL 변경이나 proxy 동작은 하지 않는다.
-임시 디렉터리 전체가 없어도 설정 검사와 시작이 가능해야 한다. 검사 이미지는 운영과 같은
-Nginx 1.28.3의 digest로 고정하며, `stable-alpine` 같은 가변 태그를 사용하지 않는다.
-재부팅으로 transient timer가 사라졌다면 `disable`로 남은 설정/상태를 정리한다.
-동시 적용/복구는 파일 잠금으로 차단하며, 복구 중 reload가 실패해도 같은 명령으로 재시도할 수 있다.
-
-개발 PC에서 도메인/TLS를 유지한 내부주소 연결의 응답 헤더 `X-Catchnext-Loadtest-Exempt: 1`을 확인한다.
-0이면 중단하고 NAT 경로를 확인한다. X-Forwarded-For 위조로 예외를 만들지 않는다.
-예외가 활성화된 동안 Nginx 수정·배포를 하지 않는다. 중간에 다른 변경이 생기면 복구 도구는
-IP 허용 파일을 제거하고 현재 설정의 검사/reload를 시도하되, 원본으로 덮어쓰지 않고 운영자 조정을 요청한다.
-설정 검사/reload 자체가 실패하면 실행 중인 Nginx에는 이전 설정이 남을 수 있으므로 로그와 응답 헤더를 확인해야 한다.
+검색 발생기는 실제 요청의 `X-Catchnext-Loadtest-Exempt` 헤더를 확인하는 기존 계약을 유지한다.
+중앙 도구 반영 전에는 이관된 경로를 사용할 수 없으며, 배포와 Nginx 변경 전에는 예외를 꺼야 한다.
 
 ## 검색 발생기: SSE 주 경로, 종료 후 상태 API 보조 확인
 
