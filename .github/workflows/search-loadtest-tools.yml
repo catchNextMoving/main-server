@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   loadtest-tools:
-    name: 격리 계정 도구와 Nginx 복구 검사
+    name: 격리 계정 도구와 검색 데이터 정리 검사
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -34,9 +34,7 @@ jobs:
           with zipfile.ZipFile('weasel-api/build/libs/weasel-api.jar') as archive:
               assert not any('wcwdfu/weasel/loadtest/' in name for name in archive.namelist())
           PY
-      - name: 임시 Nginx 예외 및 복구 검사
-        env:
-          RUN_NGINX_DOCKER: 'yes'
+      - name: 계정 및 검색 부하 도구 단위 검사
         run: python3 -m unittest discover -s tools/loadtest/tests -p 'test_*.py'
       - name: 일회성 DB와 Redis에서 계정 생성 및 삭제 검증
         run: python3 tools/loadtest/tests/fixture_integration.py
