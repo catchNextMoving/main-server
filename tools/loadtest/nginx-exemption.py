@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Temporary, exact private-IP exemption; run by the operator with sudo on the server."""
+"""Exact private-IP exemption: on/off, with an optional expiry; operator-only via sudo."""
 import argparse
 import hashlib
 import ipaddress
@@ -31,7 +31,7 @@ def transform(source, client_ip):
     runtime_rule(client_ip)
     if source.count(ORIGINAL) != 1 or 'catchnext_loadtest' in source:
         raise ValueError('Unexpected Nginx baseline; refusing to modify')
-    block = ORIGINAL + f'''\n# Temporary load-test exemption; restored by a systemd timer.
+    block = ORIGINAL + f'''\n# Load-test exemption; explicit off or an optional systemd expiry restores it.
 map $catchnext_loadtest_client $catchnext_loadtest_key {{
     default $binary_remote_addr;
     1 "";
@@ -81,19 +81,28 @@ def write_atomic(path, data):
         temp_path.unlink(missing_ok=True)
 
 
+def root_directory(path):
+    path.mkdir(mode=0o700, exist_ok=True)
+    if path.is_symlink() or path.stat().st_uid != 0:
+        raise RuntimeError('Directory must be root-owned and not a symlink')
+    os.chmod(path, 0o700)
+
+
 @contextmanager
 def exclusive_state():
     import fcntl  # Linux operator tool; pure configuration tests also run on Windows.
-    STATE.mkdir(mode=0o700, exist_ok=True)
-    if STATE.is_symlink() or STATE.stat().st_uid != 0:
-        raise RuntimeError('State directory must be root-owned and not a symlink')
-    os.chmod(STATE, 0o700)
+    root_directory(STATE)
     with (STATE / 'lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         yield
 
 
 def restore():
+    if not (STATE / 'active.json').exists():
+        if (RUNTIME / 'client.conf').exists() or 'catchnext_loadtest' in TARGET.read_text():
+            raise RuntimeError('Exemption configuration exists without metadata; manual reconciliation required')
+        print('Already off; the normal API rate limit is unchanged.')
+        return
     metadata = json.loads((STATE / 'active.json').read_text())
     original = (STATE / 'original.conf').read_bytes()
     # Remove the exception even if unrelated configuration changes prevent snapshot restoration.
@@ -111,11 +120,44 @@ def restore():
     print('Restored the original rate limit. Original snapshot retained in root-only state directory.')
 
 
-def main():
+def argument_parser():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['enable', 'disable'])
+    parser.add_argument('action', choices=['on', 'off', 'status', 'enable', 'disable'])
     parser.add_argument('--ip')
-    parser.add_argument('--minutes', type=int, default=30)
+    parser.add_argument('--minutes', type=int, help='Optional positive expiry in minutes; omitted means manual off')
+    return parser
+
+
+def stop_previous_restore():
+    # A stale transient timer/service must not restore a newly enabled manual exception.
+    # Stop before writing state; failure leaves the current configuration untouched.
+    for suffix in ('.timer', '.service'):
+        unit = UNIT + suffix
+        result = subprocess.run(['/usr/bin/systemctl', 'show', unit, '--property=LoadState', '--value'],
+                                check=True, capture_output=True, text=True)
+        if result.stdout.strip() != 'not-found':
+            run('/usr/bin/systemctl', 'stop', unit)
+
+
+def status():
+    if not (STATE / 'active.json').exists():
+        if (RUNTIME / 'client.conf').exists() or 'catchnext_loadtest' in TARGET.read_text():
+            raise RuntimeError('Exemption configuration exists without metadata; manual reconciliation required')
+        print('OFF: no exemption is configured.')
+        return
+    metadata = json.loads((STATE / 'active.json').read_text())
+    if digest(TARGET.read_bytes()) != metadata['modified']:
+        raise RuntimeError('Configuration changed; run off to remove the rule and reconcile if required')
+    if not (RUNTIME / 'client.conf').exists():
+        print('OFF on disk: runtime rule absent (for example after reboot); run off before on again.')
+        return
+    mode = ('legacy expiry; inspect systemd timer' if 'minutes' not in metadata else
+            'manual off' if metadata['minutes'] is None else str(metadata['minutes']) + '-minute expiry')
+    print(f"ON configured: IP {metadata.get('ip', '<legacy>')}, {mode}. Verify the live response header.")
+
+
+def main():
+    parser = argument_parser()
     args = parser.parse_args()
     if os.geteuid() != 0:
         parser.error('Run with sudo; do not provide passwords to the agent')
@@ -124,30 +166,43 @@ def main():
 
 
 def apply(args, parser):
-    if args.action == 'disable':
+    if args.action in ('off', 'disable', 'status'):
+        if args.ip is not None or args.minutes is not None:
+            parser.error('--ip and --minutes are only valid with on/enable')
+        if args.action == 'status':
+            status()
+            return
         restore()
         return
-    if not args.ip or not 1 <= args.minutes <= 60:
-        parser.error('--ip and a duration of 1-60 minutes are required')
+    if not args.ip or (args.minutes is not None and args.minutes < 1):
+        parser.error('--ip is required; optional --minutes must be positive')
+    runtime_rule(args.ip)
     if (STATE / 'active.json').exists():
-        parser.error('An exemption is already active; disable it before starting another')
+        metadata = json.loads((STATE / 'active.json').read_text())
+        rule = RUNTIME / 'client.conf'
+        if (metadata.get('ip') == args.ip and metadata.get('minutes') == args.minutes
+                and rule.exists() and rule.read_text() == runtime_rule(args.ip)
+                and digest(TARGET.read_bytes()) == metadata['modified']):
+            print('Already on with the same settings; expiry, if any, was not extended.')
+            return
+        parser.error('An exemption is already active or needs cleanup; run off before changing settings')
     original = TARGET.read_bytes()
     modified = transform(original.decode(), args.ip).encode()
-    RUNTIME.mkdir(mode=0o700, exist_ok=True)
-    if RUNTIME.is_symlink() or RUNTIME.stat().st_uid != 0:
-        raise RuntimeError('Runtime directory must be root-owned and not a symlink')
-    os.chmod(RUNTIME, 0o700)
+    root_directory(RUNTIME)
     if list(RUNTIME.glob('*.conf')):
         parser.error('Unexpected runtime rules exist; refusing to broaden an exemption')
+    stop_previous_restore()
     write_atomic(STATE / 'original.conf', original)
     restore_script = STATE / 'restore.py'
     shutil.copyfile(Path(__file__).resolve(), restore_script)
     os.chmod(restore_script, 0o600)
-    write_atomic(STATE / 'active.json', json.dumps({'original': digest(original), 'modified': digest(modified)}).encode())
+    write_atomic(STATE / 'active.json', json.dumps({'original': digest(original), 'modified': digest(modified),
+                                                 'ip': args.ip, 'minutes': args.minutes}).encode())
     try:
-        # Schedule first: an interrupted enable still has a bounded lifetime.
-        run('/usr/bin/systemd-run', '--collect', '--unit=' + UNIT, '--on-active=' + str(args.minutes) + 'm',
-            '/usr/bin/python3', str(restore_script), 'disable')
+        if args.minutes is not None:
+            # Optional expiry is scheduled before activating the exception.
+            run('/usr/bin/systemd-run', '--collect', '--unit=' + UNIT, '--on-active=' + str(args.minutes) + 'm',
+                '/usr/bin/python3', str(restore_script), 'disable')
         write_atomic(RUNTIME / 'client.conf', runtime_rule(args.ip).encode())
         write_atomic(TARGET, modified)
         run('/usr/sbin/nginx', '-t')
@@ -160,7 +215,8 @@ def apply(args, parser):
         (STATE / 'active.json').unlink(missing_ok=True)
         subprocess.run(['/usr/bin/systemctl', 'stop', UNIT + '.timer'], check=False)
         raise
-    print(f'Enabled for exact LAN IP {args.ip} for {args.minutes} minutes. OAuth limit is unchanged.')
+    duration = 'until explicit off or server reboot' if args.minutes is None else f'for {args.minutes} minutes'
+    print(f'Enabled for exact LAN IP {args.ip} {duration}. OAuth limit is unchanged.')
     print('Verify X-Catchnext-Loadtest-Exempt: 1 from the development PC before generating load.')
     print('Do not deploy or edit Nginx while this temporary configuration is active.')
 

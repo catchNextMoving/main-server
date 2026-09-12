@@ -4,14 +4,186 @@ import unittest
 import os
 import subprocess
 import tempfile
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 import json
 import time
+from contextlib import contextmanager, ExitStack
+from io import StringIO
 
 NGINX_IMAGE = 'nginx:1.28.3-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236'
 spec = importlib.util.spec_from_file_location('exemption', Path(__file__).parents[1] / 'nginx-exemption.py')
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
+
+
+class ManualToggleTest(unittest.TestCase):
+    @contextmanager
+    def operator(self):
+        with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+            root = Path(directory)
+            state, runtime, target = root / 'state', root / 'runtime', root / 'nginx.conf'
+            state.mkdir()
+            target.write_text(ExemptionTest.source)
+            for key, value in [('STATE', state), ('RUNTIME', runtime), ('TARGET', target)]:
+                stack.enter_context(patch.object(module, key, value))
+            # Unit tests must run without root on Linux too; test the ownership guard separately.
+            stack.enter_context(patch.object(module, 'root_directory',
+                                              side_effect=lambda path: path.mkdir(mode=0o700, exist_ok=True)))
+            stack.enter_context(patch.object(module.subprocess, 'run', return_value=
+                subprocess.CompletedProcess([], 0, stdout='not-found\n')))
+            calls = stack.enter_context(patch.object(module, 'run'))
+            output = stack.enter_context(patch('sys.stdout', new_callable=StringIO))
+            stack.enter_context(patch('sys.stderr', new_callable=StringIO))
+            yield state, runtime, target, calls, output
+
+    def apply(self, *args):
+        parser = module.argument_parser()
+        module.apply(parser.parse_args(args), parser)
+
+    def test_default_on_is_manual_and_off_is_repeatable(self):
+        with self.operator() as (state, runtime, target, calls, output):
+            self.apply('on', '--ip', '172.30.1.9')
+            self.assertIsNone(json.loads((state / 'active.json').read_text())['minutes'])
+            self.assertTrue((runtime / 'client.conf').exists())
+            self.assertFalse(any(c.args[0] == '/usr/bin/systemd-run' for c in calls.call_args_list))
+            self.assertIn('until explicit off or server reboot', output.getvalue())
+            self.apply('off')
+            self.apply('off')
+            self.assertFalse((state / 'active.json').exists())
+            self.assertFalse((runtime / 'client.conf').exists())
+            self.assertEqual(target.read_text(), ExemptionTest.source)
+
+    def test_enable_disable_aliases_and_long_optional_expiry(self):
+        with self.operator() as (state, runtime, target, calls, output):
+            self.apply('enable', '--ip', '172.30.1.9', '--minutes', '120')
+            calls.assert_any_call('/usr/bin/systemd-run', '--collect', '--unit=' + module.UNIT,
+                                 '--on-active=120m', '/usr/bin/python3', str(state / 'restore.py'), 'disable')
+            self.assertEqual(json.loads((state / 'active.json').read_text())['minutes'], 120)
+            self.apply('disable')
+            self.assertEqual(target.read_text(), ExemptionTest.source)
+
+    def test_same_on_does_not_reschedule_or_reload(self):
+        with self.operator() as (state, runtime, target, calls, output):
+            self.apply('on', '--ip', '172.30.1.9', '--minutes', '90')
+            before = (state / 'active.json').read_bytes()
+            calls.reset_mock()
+            self.apply('on', '--ip', '172.30.1.9', '--minutes', '90')
+            calls.assert_not_called()
+            self.assertEqual((state / 'active.json').read_bytes(), before)
+
+    def test_explicit_off_required_to_change_ip_or_timer_mode(self):
+        with self.operator() as (state, runtime, target, calls, output):
+            self.apply('on', '--ip', '172.30.1.9', '--minutes', '30')
+            before = target.read_bytes()
+            for args in [('on', '--ip', '172.30.1.9'), ('on', '--ip', '172.30.1.10')]:
+                with self.subTest(args=args), self.assertRaises(SystemExit):
+                    self.apply(*args)
+                self.assertEqual(target.read_bytes(), before)
+            self.apply('off')
+            self.apply('on', '--ip', '172.30.1.9')
+            self.assertIsNone(json.loads((state / 'active.json').read_text())['minutes'])
+
+    def test_invalid_arguments_make_no_configuration_changes(self):
+        with self.operator() as (state, runtime, target, calls, output):
+            for args in [('on',), ('on', '--ip', '172.30.1.9', '--minutes', '0'),
+                         ('on', '--ip', '172.30.1.9', '--minutes', '-1'),
+                         ('off', '--minutes', '30'), ('status', '--ip', '172.30.1.9')]:
+                with self.subTest(args=args), self.assertRaises(SystemExit):
+                    self.apply(*args)
+                self.assertFalse((state / 'active.json').exists())
+                self.assertEqual(target.read_text(), ExemptionTest.source)
+            calls.assert_not_called()
+
+    def test_manual_enable_failure_restores_baseline(self):
+        for failed_command in ('/usr/sbin/nginx', '/usr/bin/systemctl'):
+            with self.subTest(failed_command=failed_command), self.operator() as (state, runtime, target, calls, output):
+                failed = False
+
+                def fail_once(*args):
+                    nonlocal failed
+                    if not failed and args[0] == failed_command:
+                        failed = True
+                        raise RuntimeError('simulated activation failure')
+
+                calls.side_effect = fail_once
+                with self.assertRaisesRegex(RuntimeError, 'simulated'):
+                    self.apply('on', '--ip', '172.30.1.9')
+                self.assertEqual(target.read_text(), ExemptionTest.source)
+                self.assertFalse((runtime / 'client.conf').exists())
+                self.assertFalse((state / 'active.json').exists())
+
+    def test_optional_timer_failure_does_not_leave_exception(self):
+        with self.operator() as (state, runtime, target, calls, output):
+            def fail_timer(*args):
+                if args[0] == '/usr/bin/systemd-run':
+                    raise RuntimeError('timer failed')
+
+            calls.side_effect = fail_timer
+            with self.assertRaisesRegex(RuntimeError, 'timer failed'):
+                self.apply('on', '--ip', '172.30.1.9', '--minutes', '120')
+            self.assertEqual(target.read_text(), ExemptionTest.source)
+            self.assertFalse((runtime / 'client.conf').exists())
+            self.assertFalse((state / 'active.json').exists())
+
+    def test_stale_restore_units_are_stopped_before_new_state(self):
+        with self.operator() as (state, runtime, target, calls, output):
+            with patch.object(module.subprocess, 'run', return_value=
+                              subprocess.CompletedProcess([], 0, stdout='loaded\n')):
+                self.apply('on', '--ip', '172.30.1.9')
+            self.assertEqual(calls.call_args_list[0].args, ('/usr/bin/systemctl', 'stop', module.UNIT + '.timer'))
+            self.assertEqual(calls.call_args_list[1].args, ('/usr/bin/systemctl', 'stop', module.UNIT + '.service'))
+
+    def test_cannot_stop_old_timer_refuses_manual_enable(self):
+        with self.operator() as (state, runtime, target, calls, output):
+            with patch.object(module.subprocess, 'run', return_value=
+                              subprocess.CompletedProcess([], 0, stdout='loaded\n')):
+                calls.side_effect = RuntimeError('cannot stop stale timer')
+                with self.assertRaisesRegex(RuntimeError, 'stale timer'):
+                    self.apply('on', '--ip', '172.30.1.9')
+            self.assertFalse((state / 'active.json').exists())
+            self.assertEqual(target.read_text(), ExemptionTest.source)
+
+    def test_status_reports_reboot_and_off_cleans_metadata(self):
+        with self.operator() as (state, runtime, target, calls, output):
+            self.apply('status')
+            self.assertIn('OFF:', output.getvalue())
+            self.apply('on', '--ip', '172.30.1.9')
+            self.apply('status')
+            self.assertIn('ON configured:', output.getvalue())
+            (runtime / 'client.conf').unlink()
+            self.apply('status')
+            self.assertIn('runtime rule absent', output.getvalue())
+            with self.assertRaises(SystemExit):
+                self.apply('on', '--ip', '172.30.1.9')
+            self.apply('off')
+            self.assertFalse((state / 'active.json').exists())
+
+    def test_missing_metadata_is_not_reported_as_already_off(self):
+        with self.operator() as (state, runtime, target, calls, output):
+            target.write_text(module.transform(ExemptionTest.source, '172.30.1.9'))
+            for action in ('off', 'status'):
+                with self.subTest(action=action), self.assertRaisesRegex(RuntimeError, 'without metadata'):
+                    self.apply(action)
+
+    def test_root_directory_rejects_nonroot_owner_and_symlinks(self):
+        for symlink, owner in [(True, 0), (False, 1000)]:
+            directory = Mock()
+            directory.is_symlink.return_value = symlink
+            directory.stat.return_value.st_uid = owner
+            with self.subTest(symlink=symlink, owner=owner), patch.object(module.os, 'chmod') as chmod:
+                with self.assertRaisesRegex(RuntimeError, 'root-owned'):
+                    module.root_directory(directory)
+                chmod.assert_not_called()
+
+    def test_status_does_not_mislabel_old_timer_as_manual(self):
+        with self.operator() as (state, runtime, target, calls, output):
+            self.apply('on', '--ip', '172.30.1.9', '--minutes', '30')
+            metadata = json.loads((state / 'active.json').read_text())
+            del metadata['minutes']
+            del metadata['ip']
+            (state / 'active.json').write_text(json.dumps(metadata))
+            self.apply('status')
+            self.assertIn('legacy expiry', output.getvalue())
 
 
 class ExemptionTest(unittest.TestCase):
@@ -28,6 +200,8 @@ class ExemptionTest(unittest.TestCase):
         self.assertNotIn('geo $catchnext_loadtest_client', result)
         self.assertIn('set $catchnext_loadtest_client 0;', result)
         self.assertIn('default $binary_remote_addr;', result)
+        self.assertNotIn('{{', result)
+        self.assertNotIn('}}', result)
         self.assertIn('limit_req_zone $oauth zone=oauth:10m rate=10r/m;', result)
         self.assertIn('X-Catchnext-Loadtest-Exempt', result)
         self.assertIn(module.ORIGINAL, result)
