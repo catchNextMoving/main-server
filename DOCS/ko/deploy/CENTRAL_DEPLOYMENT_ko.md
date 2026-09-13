@@ -91,6 +91,14 @@ proxy_set_header X-Forwarded-Host $host;
 특히 `X-Forwarded-Proto`가 누락되면 Google OAuth callback이 `http`로 생성될 수 있다. API 운영 설정의
 `server.forward-headers-strategy=framework`와 함께 적용한다.
 
+API의 JSON gzip 압축은 내장 Tomcat이 처리한다. 중앙 프록시는 요청 `Accept-Encoding`과 응답
+`Content-Encoding`, `Vary`를 보존하고, 이미 gzip인 본문을 중복 압축하거나 인코딩 헤더만 제거하지 않는다.
+`proxy_set_header Accept-Encoding ""`처럼 upstream 협상을 막는 설정을 두지 않는다.
+SSE는 `text/event-stream`으로 API 압축 대상에서 제외하며 `Cache-Control: no-cache, no-transform`과
+`X-Accel-Buffering: no`를 유지한다. 상세 전송 계약과 로컬 검증 범위는
+[마켓 데이터 API](../market/front/market-data-api_ko.md#http-응답-압축)를 따른다.
+이 저장소의 로컬 검증은 중앙 Nginx 경유 동작을 입증하지 않으므로 실제 프록시 전달은 배포 시 별도 확인한다.
+
 ## 모니터링 연결
 
 애플리케이션 메트릭 인증·JSON 로그와 공용 대시보드/알림 원본의 환경 주입 계약은
