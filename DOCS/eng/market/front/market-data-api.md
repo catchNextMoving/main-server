@@ -30,6 +30,38 @@ GET /api/v1/market/**
 
 This path is allowed without authentication in `SecurityConfig`.
 
+## HTTP Response Compression
+
+JSON from `GET /api/v1/market/candles` and `GET /api/v1/market/candles/latest` can be
+transmitted as gzip by Spring Boot's embedded Tomcat connector. Query SQL, JSON fields,
+numeric precision, time units, and ordering remain unchanged.
+
+- The API's common `application.properties` sets `server.compression.enabled=true`,
+  `server.compression.mime-types=application/json`, and `server.compression.min-response-size=2KB`.
+  This is a MIME policy, so other `application/json` responses, including the catalog, also qualify.
+- When the client accepts gzip, eligible responses carry `Content-Encoding: gzip` and
+  `Vary: Accept-Encoding`; `Content-Type` remains `application/json`.
+  Requests without `Accept-Encoding`, or with `identity`, an unsupported encoding, or `gzip;q=0`,
+  receive uncompressed JSON.
+- The 2KB threshold applies to a known `Content-Length`. Responses without a predetermined length,
+  such as MVC JSON, may be compressed even when small. The application does not buffer the whole
+  body just to measure its length.
+- `text/event-stream` is excluded from the MIME list. Search SSE retains
+  `Cache-Control: no-cache, no-transform`, `X-Accel-Buffering: no`, and event flushing.
+  Binary responses such as images are also excluded.
+- Browsers handle encoding negotiation and decompression, so existing `fetch` and JSON parsing
+  need no frontend change, manual `Accept-Encoding` header, or gzip library.
+  Raw HTTP clients must decode according to `Content-Encoding` or request `identity`.
+
+The central proxy must preserve the request's `Accept-Encoding` and the response's
+`Content-Encoding` and `Vary`. It must not clear upstream encoding negotiation or strip the
+encoding header from a compressed body. Central Nginx configuration belongs to the separate
+deployment repository; this implementation does not change the running proxy. Verify delivery
+through that proxy separately at deployment time.
+
+Configuration references: [Spring Boot server properties](https://docs.spring.io/spring-boot/appendix/application-properties/),
+[Tomcat HTTP connector](https://tomcat.apache.org/tomcat-11.0-doc/config/http.html).
+
 ## API 1. Market Catalog
 
 ```text
@@ -269,9 +301,21 @@ MARKET_CANDLE_RANGE_TOO_LARGE
 
 ## Verification
 
-The following commands pass:
+Run the compression contract checks with a real local Tomcat and real controllers, without external DB or Redis:
 
 ```text
-.\gradlew.bat :weasel-api:test --tests wcwdfu.weasel.market.MarketDataQueryServiceTest
-.\gradlew.bat assemble -x test
+.\gradlew.bat :weasel-api:test --tests wcwdfu.weasel.market.api.MarketCandleCompressionTest --tests wcwdfu.weasel.market.api.MarketControllerCatalogContractTest --tests wcwdfu.weasel.market.MarketDataQueryServiceTest
 ```
+
+The compression test loads the shipped common API configuration and substitutes only the query and
+SSE subscription services. Fixtures with 380 candles (ordinary queries), 1,000 candles (additional
+queries), and 5,000 candles (large-response diagnostics) cover both endpoints, gzip negotiation,
+byte-for-byte equality after decompression, JSON data and numeric precision, `Vary`, and compatibility
+with uncompressed requests. Query ranges and limits are checked against fixture sizes; browser-style
+encoding lists, gzip quality values, empty results, and single-candle responses are also covered.
+The real SSE controller must deliver an event larger than 4KB without
+compression before the stream completes. The 5,000-candle fixture is not a suggested ordinary page size.
+
+These are local transport-contract checks, not production DB, central Nginx, browser E2E, or load tests.
+Production CPU cost, latency, maximum throughput, and the degree of network bottleneck improvement
+remain unmeasured.
