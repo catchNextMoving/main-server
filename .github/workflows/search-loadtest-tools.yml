@@ -4,10 +4,22 @@ on:
   pull_request:
     branches: [develop, main]
     paths:
-      - 'tools/loadtest/**'
-      - 'weasel-api/**'
-      - 'weasel-core/**'
+      - 'tools/loadtest/cleanup_threads.py'
+      - 'tools/loadtest/tests/test_cleanup_threads.py'
+      - 'tools/loadtest/tests/fixture_integration.py'
+      - 'tools/loadtest/tests/test_tool_ownership.py'
+      - 'weasel-api/src/loadTest/**'
+      - 'weasel-api/src/test/java/wcwdfu/weasel/loadtest/**'
+      - 'weasel-api/src/main/java/wcwdfu/weasel/loadtest/**'
+      - 'weasel-core/src/main/resources/db/migration/**'
       - 'build.gradle'
+      - 'settings.gradle'
+      - 'gradle.properties'
+      - 'gradle/**'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - 'weasel-api/build.gradle'
+      - 'weasel-core/build.gradle'
       - '.github/workflows/search-loadtest-tools.yml'
 
 permissions:
@@ -34,24 +46,9 @@ jobs:
           with zipfile.ZipFile('weasel-api/build/libs/weasel-api.jar') as archive:
               assert not any('wcwdfu/weasel/loadtest/' in name for name in archive.namelist())
           PY
-      - name: 계정 및 검색 부하 도구 단위 검사
-        run: python3 -m unittest discover -s tools/loadtest/tests -p 'test_*.py'
+      - name: 계정 정리 도구 단위 검사
+        run: |
+          python3 -m unittest discover -s tools/loadtest/tests -p 'test_cleanup_threads.py'
+          python3 -m unittest discover -s tools/loadtest/tests -p 'test_tool_ownership.py'
       - name: 일회성 DB와 Redis에서 계정 생성 및 삭제 검증
         run: python3 tools/loadtest/tests/fixture_integration.py
-  sse-harness:
-    name: SSE 발생기와 최종 상태 검증
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24'
-      - name: 고정 SSE 발생기 빌드
-        run: python3 tools/loadtest/build-sse-k6.py --os linux
-      - name: 이벤트 상관관계 검사
-        run: node --test tools/loadtest/tests/search-contract.test.mjs
-      - name: 실제 발생기로 로컬 SSE 모의 서버 검사
-        env:
-          K6_BIN: ${{ github.workspace }}/build/loadtest-tools/k6-sse
-        run: python3 -m unittest discover -s tools/loadtest/tests -p 'test_search_load.py' -v

@@ -4,6 +4,16 @@ The main-server load generator owns synthetic search requests, SSE verification,
 Host Nginx exemption operations remain in the central deployment repository.
 The generator runs on the development PC; this image-selection change does not require an API redeployment.
 
+PR automation is scoped to related paths on `develop` and `main`:
+
+- `search-sse-tools.yml` checks the generator builder/patch, search and image scripts, their tests,
+  and line-ending attributes. It runs the builder tests and the real generator against a loopback API.
+- `search-loadtest-tools.yml` checks account/cleanup tools, their tests, DB migrations, and shared/API/core
+  Gradle build settings. It verifies production JAR isolation and disposable DB/Redis cleanup behavior.
+- Each workflow also runs when its own YAML changes. General API/core Java changes,
+  `application.properties`, and documentation alone do not start either tool workflow.
+  Existing PR CI continues to cover application unit and integration tests.
+
 Use either `LOAD_TEST_IMAGE` for one local image or `LOAD_TEST_IMAGES` for a JSON array of
 1–64 ordered local JPEG/PNG paths. Setting both is an error. Files are read before requests start;
 empty files, unsupported extensions, and duplicate paths are rejected.

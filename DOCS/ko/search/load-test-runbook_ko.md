@@ -168,6 +168,15 @@ PK 시퀀스는 정리 대상이 아니다. 테스트 행 삭제의 일반 인�
 
 ## 로컬 회귀 검사와 운영 실행 전 점검
 
+PR 자동 검사는 `develop`·`main` 대상에서 관련 경로가 바뀔 때만 실행한다.
+
+- `search-loadtest-tools.yml`: 계정 발급·정리 도구와 해당 테스트, DB migration, API/core 및 공통 Gradle
+  빌드 설정이 대상이다. 운영 JAR의 도구 코드 제외와 일회성 DB/Redis의 계정·검색 정리 계약을 검사한다.
+- `search-sse-tools.yml`: SSE 발생기 빌더·패치, 검색/이미지 입력 스크립트와 해당 테스트,
+  줄바꿈 속성 설정이 대상이다. SSE 빌더 단위 검사와 실제 발생기의 loopback 검사를 수행한다.
+- 각 워크플로는 자신의 YAML 변경에도 실행한다. 일반 API/core Java 코드, `application.properties`,
+  문서만 변경한 PR에는 두 검사 모두 실행하지 않는다. 서비스 코드의 소형·중형 테스트는 기존 PR CI가 담당한다.
+
 SSE 발생기 실제 실행/loopback 모의 API에서 4명 검색, 반복 검색의 연결 유지, Last-Event-ID 재연결과
 snapshot 복구, SSE 완료 누락, 최종 identity 불일치, redirect 차단, 비-SSE 응답 거부 및 handshake 정지의 시간 제한을 검증했다.
 7개 이미지 순환은 VU별 실제 multipart 바이트·파일명·MIME, 7번 다음 1번 복귀와 로그 해시를 함께 검사한다.
