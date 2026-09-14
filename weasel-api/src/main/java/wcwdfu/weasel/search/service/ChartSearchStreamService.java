@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
@@ -26,6 +28,7 @@ import wcwdfu.weasel.search.service.ChartSearchStreamConnectionRegistry.Lease;
 @Service
 public class ChartSearchStreamService {
 
+    private static final Logger log = LoggerFactory.getLogger(ChartSearchStreamService.class);
     private static final String EVENT_NAME = "chart-search";
 
     private final ChartSearchQueryService queryService;
@@ -66,7 +69,7 @@ public class ChartSearchStreamService {
             if (shuttingDown) throw restarting();
         }
         Lease lease = connectionRegistry.acquire(userId, lastEventId);
-        Connection connection = new Connection(new StreamKey(userId, threadId), lease, new SseEmitter(timeoutMillis));
+        Connection connection = new Connection(new StreamKey(userId, threadId), lease, createEmitter());
         connection.emitter.onCompletion(() -> close(connection));
         connection.emitter.onTimeout(() -> close(connection));
         connection.emitter.onError(ignored -> close(connection));
@@ -111,7 +114,7 @@ public class ChartSearchStreamService {
                         .name(EVENT_NAME)
                         .id(connection.lease.eventId())
                         .data(event));
-                } catch (IOException | IllegalStateException exception) {
+                } catch (IOException | RuntimeException exception) {
                     close(connection);
                 }
             }
@@ -144,7 +147,7 @@ public class ChartSearchStreamService {
                 if (!canSend(connection)) return;
                 try {
                     connection.emitter.send(SseEmitter.event().comment("keepalive"));
-                } catch (IOException | IllegalStateException exception) {
+                } catch (IOException | RuntimeException exception) {
                     close(connection);
                 }
             }
@@ -174,7 +177,7 @@ public class ChartSearchStreamService {
                         .id(connection.lease.eventId())
                         .reconnectTime(reconnectMillis)
                         .data(Map.of("retryAfterMillis", reconnectMillis)));
-                } catch (IOException | IllegalStateException ignored) {
+                } catch (IOException | RuntimeException ignored) {
                 } finally {
                     close(connection);
                 }
@@ -192,21 +195,42 @@ public class ChartSearchStreamService {
         synchronized (connection) {
             if (connection.closed) return;
             connection.closed = true;
+            Timer.Sample sample;
             synchronized (lifecycleMonitor) {
                 Map<UUID, Connection> threadConnections = connections.get(connection.key);
                 if (threadConnections != null) {
                     threadConnections.remove(connection.lease.ownerToken(), connection);
                     if (threadConnections.isEmpty()) connections.remove(connection.key);
                 }
-                Timer.Sample sample = streamSamples.remove(connection.emitter);
+                sample = streamSamples.remove(connection.emitter);
+            }
+
+            try {
                 if (sample != null) sample.stop(meterRegistry.timer("weasel.search.sse.duration"));
+            } catch (RuntimeException exception) {
+                log.warn(
+                    "Failed to record chart search SSE duration. userId={}, threadId={}",
+                    connection.key.userId(), connection.key.threadId(), exception
+                );
             }
             try {
                 connection.emitter.complete();
-            } finally {
+            } catch (RuntimeException exception) {
+                log.debug(
+                    "Chart search SSE emitter was already unavailable while closing. userId={}, threadId={}",
+                    connection.key.userId(), connection.key.threadId(), exception
+                );
+            }
+            try {
                 connectionRegistry.release(connection.lease);
+            } catch (RuntimeException exception) {
+                log.warn("Failed to release chart search SSE lease. userId={}", connection.key.userId(), exception);
             }
         }
+    }
+
+    SseEmitter createEmitter() {
+        return new SseEmitter(timeoutMillis);
     }
 
     private void closeSupersededConnections(Connection replacement) {

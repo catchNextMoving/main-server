@@ -248,6 +248,7 @@ Failed:
 Public `FAILED` error codes are limited to:
 
 ```text
+SEARCH_CAPACITY_EXCEEDED
 SEARCH_ENGINE_UNAVAILABLE
 SEARCH_ENGINE_TIMEOUT
 IMAGE_ANALYSIS_FAILED
@@ -257,6 +258,7 @@ UNKNOWN_SEARCH_ERROR
 ```
 
 Failed responses do not carry a user-facing `message` or `errorMessage`. The frontend translates `errorCode` with the current locale and falls back to `UNKNOWN_SEARCH_ERROR` for missing or unknown codes.
+For `SEARCH_CAPACITY_EXCEEDED`, tell the user that search traffic is high and to try again shortly. Do not automatically resubmit the image search.
 
 ## Display Rules
 ```text

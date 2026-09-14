@@ -12,7 +12,11 @@ class ToolOwnershipTest(unittest.TestCase):
         self.assertNotIn('RUN_NGINX_DOCKER', workflow)
         self.assertNotIn('Nginx', workflow)
         self.assertIn('fixture_integration.py', workflow)
-        self.assertIn('test_search_load.py', workflow)
+        self.assertNotIn('build-sse-k6.py', workflow)
+        sse_workflow = (root / '.github/workflows/search-sse-tools.yml').read_text(encoding='utf-8')
+        self.assertIn('test_search_load.py', sse_workflow)
+        self.assertIn('test_sse_builder.py', sse_workflow)
+        self.assertNotIn('fixture_integration.py', sse_workflow)
 
 
 if __name__ == '__main__':

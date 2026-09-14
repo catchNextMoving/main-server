@@ -15,12 +15,12 @@
 `src/loadTest`는 일반 API JAR에 포함되지 않으며 공개 로그인 우회 API도 추가하지 않는다.
 발급 CLI는 서버에서 기존 DB/세션 환경변수를 사용한다. 비밀 값을 출력하거나 채팅에 붙이지 않는다.
 
-2026-09-12 검증 범위:
+2026-09-12 최초 계정 인증 사전 점검의 검증 범위:
 
 - 독립 Docker DB/Redis: 계정 4개 생성, 파일 모드 0600, 중복 발급 거부, 활동 FK가 있는 계정 삭제 거부와 전체 트랜잭션 롤백, 미사용 계정 삭제 통과.
 - 실제 운영 DB/Redis: `preflight-20260912-a` 계정 4개를 생성하고 개발 PC k6 2.2.0으로 서로 다른 userId/sub, ADMIN/FREE 인증 확인. 16/16 검사 통과.
 - 해당 계정/지갑 삭제와 세션 폐기 후 같은 쿠키로 재인증 불가 확인. 4/4 검사 통과. 비밀 manifest 복사본은 삭제했다.
-- 검색은 실행하지 않았다. 이 결과는 검색 처리량, SSE 부하, 검색 데이터 정리 또는 신규 실행기 운영 배포의 증거가 아니다.
+- 이 계정 인증 사전 점검에서는 검색을 실행하지 않았다. 인증 점검 결과만으로 검색 처리량, SSE 부하, 검색 데이터 정리 또는 실행기 운영 배포를 입증하지 않는다.
 
 ## 계정 발급과 인증 사전 점검
 
@@ -93,6 +93,31 @@ $env:LOAD_TEST_MAX_SEARCHES='4'
 ./build/loadtest-tools/k6-sse.exe run tools/loadtest/search-load.js
 ```
 
+여러 이미지를 순서대로 사용하려면 단일 `LOAD_TEST_IMAGE` 대신 `LOAD_TEST_IMAGES`에
+로컬 경로 배열을 JSON으로 지정한다. 두 설정을 동시에 지정하면 실행을 거부한다.
+
+```powershell
+Remove-Item Env:LOAD_TEST_IMAGE -ErrorAction SilentlyContinue
+$env:LOAD_TEST_IMAGES = @(
+  'C:/project/catchnextmoving/analyze/testImg/testImg1.jpg'
+  'C:/project/catchnextmoving/analyze/testImg/testImg2.png'
+  'C:/project/catchnextmoving/analyze/testImg/testImg3.jpg'
+  'C:/project/catchnextmoving/analyze/testImg/test4.jpg'
+  'C:/project/catchnextmoving/analyze/testImg/test5.jpg'
+  'C:/project/catchnextmoving/analyze/testImg/test6.jpg'
+  'C:/project/catchnextmoving/analyze/testImg/testImg7.jpg'
+) | ConvertTo-Json -Compress
+```
+
+`closed`에서 각 VU는 배열의 첫 이미지부터 시작해 검색을 제출할 때마다 다음 이미지로 넘어가고,
+마지막 다음에는 처음으로 돌아간다. VU 간 제출 시각을 동기화하지 않으며 기존 완료 후 1초 간격을 유지한다.
+`smoke`는 각 VU가 첫 이미지로 한 번만 검색하므로 전체 이미지 순환 점검은 아니다.
+`arrival`은 전체 scenario iteration 번호로 이미지를 순환한다.
+입력은 1~64개의 JPEG/PNG 경로이며 요청 전에 모두 읽는다. 실제 파일명과 MIME으로 업로드하고,
+각 `search_record`에 `imageName`, 1부터 시작하는 `imageIndex`, 실제 바이트의 `imageSha256`을 기록한다.
+기존 보고서에 이어서 결과를 기록하되, 실행 조건과 개별 요청 이미지 정보는 로그에 남긴다.
+발생기 코드는 개발 PC에서 실행하므로 이 이미지 선택 변경만을 위해 운영 API를 재배포할 필요는 없다.
+
 운영 요청 전에 이미지와 요청 수 상한을 승인된 실험 조건으로 확정한다. `LOAD_TEST_MOCK=yes`는
 고정된 loopback 모의 서버에만 연결하는 테스트 설정이며 운영 실행에는 설정하지 않는다.
 일반 HTTP 요청도 직접 LAN 경로로 보내도록 발생기 프로세스의 HTTP_PROXY/HTTPS_PROXY/ALL_PROXY를 제거한다.
@@ -141,16 +166,27 @@ audit는 데이터 변경 없이 삭제 예정 행 수를 출력한다. purge는
 `purge-empty`는 계속 미사용 계정 전용이다. 시장 데이터, HNSW 인덱스, 운영 전체 테이블,
 PK 시퀀스는 정리 대상이 아니다. 테스트 행 삭제의 일반 인덱스 반영은 PostgreSQL이 처리한다.
 
-## 로컬 증거와 본 검색 부하를 시작하기 전 남은 조건
+## 로컬 회귀 검사와 운영 실행 전 점검
+
+PR 자동 검사는 `develop`·`main` 대상에서 관련 경로가 바뀔 때만 실행한다.
+
+- `search-loadtest-tools.yml`: 계정 발급·정리 도구와 해당 테스트, DB migration, API/core 및 공통 Gradle
+  빌드 설정이 대상이다. 운영 JAR의 도구 코드 제외와 일회성 DB/Redis의 계정·검색 정리 계약을 검사한다.
+- `search-sse-tools.yml`: SSE 발생기 빌더·패치, 검색/이미지 입력 스크립트와 해당 테스트,
+  줄바꿈 속성 설정이 대상이다. SSE 빌더 단위 검사와 실제 발생기의 loopback 검사를 수행한다.
+- 각 워크플로는 자신의 YAML 변경에도 실행한다. 일반 API/core Java 코드, `application.properties`,
+  문서만 변경한 PR에는 두 검사 모두 실행하지 않는다. 서비스 코드의 소형·중형 테스트는 기존 PR CI가 담당한다.
 
 SSE 발생기 실제 실행/loopback 모의 API에서 4명 검색, 반복 검색의 연결 유지, Last-Event-ID 재연결과
 snapshot 복구, SSE 완료 누락, 최종 identity 불일치, redirect 차단, 비-SSE 응답 거부 및 handshake 정지의 시간 제한을 검증했다.
+7개 이미지 순환은 VU별 실제 multipart 바이트·파일명·MIME, 7번 다음 1번 복귀와 로그 해시를 함께 검사한다.
 별도의 Docker DB/Redis에서 활성 상태/잔여 파일 거부, 다른 도메인 FK 실패 시 전체 롤백 및 테스트 외 계정/이력 보존을 검증했다.
-실제 검색 및 운영 파일/DB 정리는 아직 수행하지 않았다.
+이 로컬 회귀 검사는 운영 검색 품질·수용량이나 실제 운영 데이터 정리를 대신 입증하지 않는다.
+7개 이미지 입력의 운영 결과는 실제 실행 후 기존 실험 보고서에 기록한다.
 
-1. 실행기 변경의 PR/리뷰/사용자 머지 및 정상 릴리스. 실제 `executor_pool_core_threads`, `executor_pool_max_threads`가 각각 4인지 확인.
-2. SSE 발생기와 검색 정리 도구의 변경 리뷰 및 실제 운영 경로 사전 점검.
-3. 운영 메트릭 수집과 중단 기준을 baseline에 맞게 확정. 외부 AI 호출이 있는 경로는 요청 수/비용 상한도 정한다.
-4. 새 계정/세션 발급 후 Nginx 예외 적용·확인. 4명부터 측정한다.
+1. 대상 배포 버전과 실제 `executor_pool_core_threads`, `executor_pool_max_threads`, OCR 풀/스레드 설정을 확인한다.
+2. 사용할 발생기 버전·이미지 배열·검색 옵션·사용자 수·요청 상한과 정리 도구를 확인한다.
+3. 운영 메트릭 수집과 중단 기준을 확정한다. 외부 AI 호출이 있는 경로는 요청 수/비용 상한도 정한다.
+4. 새 계정/세션 발급 후 Nginx 예외를 적용·확인하고 승인된 사용자 수로 측정한다.
 
 운영 전체 TRUNCATE, PK 시퀀스 초기화, 시장 데이터/HNSW 인덱스 삭제는 하지 않는다.

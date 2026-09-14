@@ -385,6 +385,8 @@ Retry-After: 45
 대기 시간은 현재 점유의 가장 빠른 만료 시점 기준이며 연결이 계속 갱신되면 더 기다려야 할 수 있다.
 계정의 다른 탭을 닫으면 해당 자리를 다시 사용할 수 있다. 끊긴 연결은 완료·오류 감지 시 반납하고,
 API 프로세스가 갑자기 사라져 감지·반납하지 못한 점유도 마지막 갱신부터 기본 60초 후 만료된다.
+오래된 emitter 하나의 전송·종료가 실패해도 해당 로컬 연결 제거, 지속 시간 기록, 점유 반납을 수행한
+뒤 같은 Redis 이벤트를 받아야 하는 다른 구독으로 전달을 계속한다.
 
 Redis 오류 시 `503 SSE_CONNECTION_REGISTRY_UNAVAILABLE`, 종료 중 또는 초기 소유권 상실 시
 `503 SSE_CONNECTION_UNAVAILABLE`을 반환하며 두 응답도 `details.retryAfterSeconds`와
@@ -498,7 +500,7 @@ SSE 재연결 실패, 새로고침, 또는 특정 요청의 최종 상태 확인
 }
 ```
 
-`FAILED`는 프론트에서 공개 `errorCode`를 현재 언어로 번역한다. 지원 코드는 `SEARCH_ENGINE_UNAVAILABLE`, `SEARCH_ENGINE_TIMEOUT`, `IMAGE_ANALYSIS_FAILED`, `PATTERN_EXTRACTION_FAILED`, `INVALID_REQUEST`, `UNKNOWN_SEARCH_ERROR`다. 코드가 없거나 알 수 없으면 `UNKNOWN_SEARCH_ERROR`로 처리하고 백엔드 진단 문장은 렌더링하지 않는다.
+`FAILED`는 프론트에서 공개 `errorCode`를 현재 언어로 번역한다. 지원 코드는 `SEARCH_CAPACITY_EXCEEDED`, `SEARCH_ENGINE_UNAVAILABLE`, `SEARCH_ENGINE_TIMEOUT`, `IMAGE_ANALYSIS_FAILED`, `PATTERN_EXTRACTION_FAILED`, `INVALID_REQUEST`, `UNKNOWN_SEARCH_ERROR`다. 코드가 없거나 알 수 없으면 `UNKNOWN_SEARCH_ERROR`로 처리하고 백엔드 진단 문장은 렌더링하지 않는다. `SEARCH_CAPACITY_EXCEEDED`는 현재 검색 요청이 많으므로 잠시 후 다시 시도해 달라고 안내하되 검색을 자동 재제출하지 않는다.
 
 ## 프론트 규칙
 ```text

@@ -365,9 +365,10 @@ GET /api/v1/chart-search/requests/{requestId}
 }
 ```
 
-`FAILED`의 공개 오류 코드는 아래 6개로 고정한다.
+`FAILED`의 공개 오류 코드는 아래 7개로 고정한다.
 
 ```text
+SEARCH_CAPACITY_EXCEEDED
 SEARCH_ENGINE_UNAVAILABLE
 SEARCH_ENGINE_TIMEOUT
 IMAGE_ANALYSIS_FAILED
@@ -377,6 +378,7 @@ UNKNOWN_SEARCH_ERROR
 ```
 
 실패 응답은 사용자용 `message`나 `errorMessage`를 전달하지 않는다. 프론트는 `errorCode`를 현재 언어의 i18n 문구로 변환하고, 알 수 없거나 누락된 코드는 `UNKNOWN_SEARCH_ERROR`로 처리한다.
+`SEARCH_CAPACITY_EXCEEDED`는 현재 검색 요청이 많으므로 잠시 후 다시 시도해 달라는 안내를 표시하고 이미지 검색을 자동으로 다시 제출하지 않는다.
 
 ## 상태별 표시 규칙
 
