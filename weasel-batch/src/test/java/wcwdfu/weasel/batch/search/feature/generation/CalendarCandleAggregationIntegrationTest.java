@@ -1,6 +1,10 @@
 package wcwdfu.weasel.batch.search.feature.generation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -175,9 +179,13 @@ class CalendarCandleAggregationIntegrationTest {
     void searchWindowsUseWeeklyCandlesOnlyAfterTheyAreComplete() {
         addDays("2024-01-01", 83);
         aggregate("2024-01-01", "2024-03-24", "1w");
+        var writer = mock(ChartWindowFeatureWriter.class);
+        when(writer.inspectRange(anyInt(), anyLong(), anyString(), anyString(), any(), anyList()))
+            .thenReturn(new ChartWindowFeatureWriter.RangeState(false, true));
+        var writeCoordinator = mock(ChartWindowFeatureWriteCoordinator.class);
+        when(writeCoordinator.replaceAllMeasured(anyList())).thenReturn(ChartWindowFeatureWriteResult.EMPTY);
         var featureService = new ChartWindowFeatureGenerationService(new NamedParameterJdbcTemplate(jdbc),
-            new ChartWindowFeatureCalculator(), mock(ChartWindowFeatureWriter.class),
-            mock(ChartWindowFeatureWriteCoordinator.class));
+            new ChartWindowFeatureCalculator(), writer, writeCoordinator);
         var request = new ChartWindowFeatureGenerationRequest(List.of(MarketType.SPOT), List.of("BTCUSDT"),
             List.of("USDT"), List.of("1w"), List.of(12), 1, "chart-window-v1",
             Instant.parse("2024-03-18T00:00:00Z"), Instant.parse("2024-03-25T00:00:00Z"));
