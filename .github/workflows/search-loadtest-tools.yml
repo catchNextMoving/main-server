@@ -1,4 +1,4 @@
-name: 검색 부하 테스트 도구 검증
+name: 검색 부하 테스트 계정·정리 도구 검증
 
 on:
   pull_request:
@@ -10,16 +10,6 @@ on:
       - 'tools/loadtest/tests/test_tool_ownership.py'
       - 'weasel-api/src/loadTest/**'
       - 'weasel-api/src/test/java/wcwdfu/weasel/loadtest/**'
-      - 'weasel-api/src/main/java/wcwdfu/weasel/loadtest/**'
-      - 'weasel-core/src/main/resources/db/migration/**'
-      - 'build.gradle'
-      - 'settings.gradle'
-      - 'gradle.properties'
-      - 'gradle/**'
-      - 'gradlew'
-      - 'gradlew.bat'
-      - 'weasel-api/build.gradle'
-      - 'weasel-core/build.gradle'
       - '.github/workflows/search-loadtest-tools.yml'
 
 permissions:

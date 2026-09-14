@@ -12,7 +12,6 @@ on:
       - 'tools/loadtest/tests/search-contract.test.mjs'
       - 'tools/loadtest/tests/test_search_load.py'
       - 'tools/loadtest/tests/test_sse_builder.py'
-      - 'tools/loadtest/tests/test_tool_ownership.py'
       - 'tools/loadtest/.gitattributes'
       - '.gitattributes'
       - '.github/workflows/search-sse-tools.yml'
