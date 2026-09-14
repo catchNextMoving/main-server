@@ -32,6 +32,9 @@ class ToolOwnershipTest(unittest.TestCase):
             'weasel-api/src/test/java/wcwdfu/weasel/loadtest/**',
             '.github/workflows/search-loadtest-tools.yml',
         ])
+        sse_workflow = (root / '.github/workflows/search-sse-tools.yml').read_text(encoding='utf-8')
+        sse_paths = re.findall(r"^      - '([^']+)'$", sse_workflow, re.MULTILINE)
+        self.assertNotIn('tools/loadtest/tests/test_tool_ownership.py', sse_paths)
 
 
 if __name__ == '__main__':
