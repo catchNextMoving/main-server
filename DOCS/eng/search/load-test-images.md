@@ -8,8 +8,9 @@ PR automation is scoped to related paths on `develop` and `main`:
 
 - `search-sse-tools.yml` checks the generator builder/patch, search and image scripts, their tests,
   and line-ending attributes. It runs the builder tests and the real generator against a loopback API.
-- `search-loadtest-tools.yml` checks account/cleanup tools, their tests, DB migrations, and shared/API/core
-  Gradle build settings. It verifies production JAR isolation and disposable DB/Redis cleanup behavior.
+- `search-loadtest-tools.yml` checks only the account/cleanup tool sources, scripts, and their tests.
+  It verifies production JAR isolation and disposable DB/Redis cleanup behavior. General DB migrations and
+  Gradle build changes do not start this tool workflow and remain covered by the existing PR CI.
 - Each workflow also runs when its own YAML changes. General API/core Java changes,
   `application.properties`, and documentation alone do not start either tool workflow.
   Existing PR CI continues to cover application unit and integration tests.
