@@ -46,7 +46,7 @@ class ChartSearchJobLauncherTest {
     }
 
     @Test
-    void marksARejectedJobAsFailed() {
+    void marksARejectedJobAsCapacityFailure() {
         TaskExecutor rejectingExecutor = task -> {
             throw new TaskRejectedException("queue full");
         };
@@ -56,8 +56,8 @@ class ChartSearchJobLauncherTest {
 
         verify(jobService).failIfActive(
             100L,
-            ChartSearchErrorCode.UNKNOWN_SEARCH_ERROR,
-            "Search capacity is temporarily full."
+            ChartSearchErrorCode.SEARCH_CAPACITY_EXCEEDED,
+            "Chart search executor capacity is temporarily full."
         );
     }
 

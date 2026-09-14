@@ -50,8 +50,8 @@ public class ChartSearchJobLauncher {
         } catch (TaskRejectedException exception) {
             failSafely(
                 searchRequestId,
-                ChartSearchErrorCode.UNKNOWN_SEARCH_ERROR,
-                "Search capacity is temporarily full.",
+                ChartSearchErrorCode.SEARCH_CAPACITY_EXCEEDED,
+                "Chart search executor capacity is temporarily full.",
                 exception
             );
         }
