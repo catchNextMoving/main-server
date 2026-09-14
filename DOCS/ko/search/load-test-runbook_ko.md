@@ -170,8 +170,9 @@ PK 시퀀스는 정리 대상이 아니다. 테스트 행 삭제의 일반 인�
 
 PR 자동 검사는 `develop`·`main` 대상에서 관련 경로가 바뀔 때만 실행한다.
 
-- `search-loadtest-tools.yml`: 계정 발급·정리 도구와 해당 테스트, DB migration, API/core 및 공통 Gradle
-  빌드 설정이 대상이다. 운영 JAR의 도구 코드 제외와 일회성 DB/Redis의 계정·검색 정리 계약을 검사한다.
+- `search-loadtest-tools.yml`: 계정 발급·정리 도구의 소스·스크립트·해당 테스트만 대상이다.
+  운영 JAR의 도구 코드 제외와 일회성 DB/Redis의 계정·검색 정리 계약을 검사한다. 일반 DB migration과
+  Gradle 빌드 설정 변경은 이 도구 검사를 시작하지 않으며 기존 PR CI가 담당한다.
 - `search-sse-tools.yml`: SSE 발생기 빌더·패치, 검색/이미지 입력 스크립트와 해당 테스트,
   줄바꿈 속성 설정이 대상이다. SSE 빌더 단위 검사와 실제 발생기의 loopback 검사를 수행한다.
 - 각 워크플로는 자신의 YAML 변경에도 실행한다. 일반 API/core Java 코드, `application.properties`,

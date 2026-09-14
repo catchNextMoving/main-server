@@ -1,0 +1,2 @@
+wallSeconds=963.4163403
+DailyMarketDataPipelineResult[runId=412, status=WAITING_SOURCE, expectedSymbolCount=990, completedSymbolCount=974, staleSymbolCount=0, failedSymbolCount=0, retryExhaustedSymbolCount=0, pendingSymbolCount=16, expectedFileCount=2970, readyFileCount=2922, missingFileCount=48, checkErrorFileCount=0, importedFileCount=2922, failedFileCount=0, sourceCandleRowCount=304862, aggregatedRowCount=169802, generatedFeatureCount=25302, affectedFeatureCount=25302, skippedFeatureCount=0]

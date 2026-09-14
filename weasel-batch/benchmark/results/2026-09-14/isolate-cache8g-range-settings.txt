@@ -1,0 +1,12 @@
+workers=8
+pool=10
+rewriteBatchedInserts=true
+target=2026-08-08
+variant=isolate-cache8g-range-w8-20260808-live
+postgres=PostgreSQL 18.3 on x86_64-windows, compiled by msvc-19.44.35225, 64-bit
+sourceBytes=231195186879
+featureWriteConcurrency=8
+sharedBuffers=8GB
+maxWalSize=4GB
+transactionScope=range
+postmasterStarted=2026-09-14 01:08:16.34037+09

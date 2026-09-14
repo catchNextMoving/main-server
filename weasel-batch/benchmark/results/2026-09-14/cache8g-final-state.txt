@@ -1,0 +1,27 @@
+BEGIN
+        name        | setting | unit | pending_restart
+--------------------+---------+------+-----------------
+ max_wal_size       | 4096    | MB   | f
+ shared_buffers     | 1048576 | 8kB  | f
+ synchronous_commit | on      |      | f
+ work_mem           | 4096    | kB   | f
+(4 rows)
+
+ hnsw_indexes | invalid_indexes |         definitions_md5
+--------------+-----------------+----------------------------------
+          172 |               0 | 84386cf78043e82b83f3859537991ed4
+(1 row)
+
+ id  | target_day |     status     | count
+-----+------------+----------------+-------
+ 411 | 2026-08-06 | COMPLETED      |   974
+ 411 | 2026-08-06 | WAITING_SOURCE |    16
+ 412 | 2026-08-07 | COMPLETED      |   974
+ 412 | 2026-08-07 | WAITING_SOURCE |    16
+(4 rows)
+
+ wait_event_type | wait_event | count
+-----------------+------------+-------
+(0 rows)
+
+COMMIT

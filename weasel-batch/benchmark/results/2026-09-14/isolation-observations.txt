@@ -1,0 +1,57 @@
+BEGIN
+          observed_at          |           started
+-------------------------------+------------------------------
+ 2026-09-14 02:24:47.051001+09 | 2026-09-14 01:08:16.34037+09
+(1 row)
+
+ id  | target_day |       status        | count
+-----+------------+---------------------+-------
+ 413 | 2026-08-08 | COMPLETED           |   196
+ 413 | 2026-08-08 | GENERATING_FEATURES |     8
+ 413 | 2026-08-08 | READY               |   770
+ 413 | 2026-08-08 | WAITING_SOURCE      |    16
+(4 rows)
+
+ state  | wait_event_type |  wait_event  | count
+--------+-----------------+--------------+-------
+ active | IO              | DataFileRead |     8
+ idle   | Client          | ClientRead   |     2
+(2 rows)
+
+ numbackends | xact_commit | xact_rollback | blks_read |  blks_hit  | temp_files | temp_bytes | deadlocks | blk_read_time | blk_write_time | stats_reset
+-------------+-------------+---------------+-----------+------------+------------+------------+-----------+---------------+----------------+-------------
+          11 |      692448 |           142 | 709604484 | 1010339971 |         89 | 4038426624 |         0 |  26649909.853 |     738123.356 |
+(1 row)
+
+COMMIT
+
+BEGIN
+          observed_at          |            started
+-------------------------------+-------------------------------
+ 2026-09-14 02:39:35.586006+09 | 2026-09-14 02:37:36.026182+09
+(1 row)
+
+ id  | target_day |       status        | count
+-----+------------+---------------------+-------
+ 413 | 2026-08-08 | COMPLETED           |   974
+ 413 | 2026-08-08 | WAITING_SOURCE      |    16
+ 414 | 2026-08-09 | COMPLETED           |   106
+ 414 | 2026-08-09 | GENERATING_FEATURES |     7
+ 414 | 2026-08-09 | INGESTING           |     1
+ 414 | 2026-08-09 | READY               |   860
+ 414 | 2026-08-09 | WAITING_SOURCE      |    16
+(7 rows)
+
+ state  | wait_event_type |  wait_event  | count
+--------+-----------------+--------------+-------
+ active | IO              | DataFileRead |     6
+ active |                 |              |     1
+ idle   | Client          | ClientRead   |     3
+(3 rows)
+
+ numbackends | xact_commit | xact_rollback | blks_read |  blks_hit  | temp_files | temp_bytes | deadlocks | blk_read_time | blk_write_time | stats_reset
+-------------+-------------+---------------+-----------+------------+------------+------------+-----------+---------------+----------------+-------------
+          11 |      789664 |           142 | 759730548 | 1106637881 |         99 | 4510187520 |         0 |  30695712.088 |     766761.803 |
+(1 row)
+
+COMMIT

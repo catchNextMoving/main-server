@@ -1,0 +1,735 @@
+[
+  {
+    "label": "기존 설정·범위별 8/4",
+    "wall": 547.3058382,
+    "counts": {
+      "runId": 409,
+      "expectedSymbolCount": 990,
+      "completedSymbolCount": 974,
+      "staleSymbolCount": 0,
+      "failedSymbolCount": 0,
+      "retryExhaustedSymbolCount": 0,
+      "pendingSymbolCount": 16,
+      "expectedFileCount": 2970,
+      "readyFileCount": 2922,
+      "missingFileCount": 48,
+      "checkErrorFileCount": 0,
+      "importedFileCount": 2922,
+      "failedFileCount": 0,
+      "sourceCandleRowCount": 304862,
+      "aggregatedRowCount": 169802,
+      "generatedFeatureCount": 25429,
+      "affectedFeatureCount": 25429,
+      "skippedFeatureCount": 0
+    },
+    "timings": {
+      "BinanceKlineCandleValidator.validate": {
+        "calls": 2922,
+        "inclusive": 0.050672,
+        "exclusive": 0.050672
+      },
+      "BinanceKlineCandleWriter.countBySourceFileId": {
+        "calls": 2922,
+        "inclusive": 0.740189,
+        "exclusive": 0.740189
+      },
+      "BinanceKlineCandleWriter.upsertAll": {
+        "calls": 2922,
+        "inclusive": 8.89764,
+        "exclusive": 8.89764
+      },
+      "BinanceKlineIngestionService.ingest": {
+        "calls": 2922,
+        "inclusive": 501.809297,
+        "exclusive": 8.454072
+      },
+      "BinanceKlineZipParser.parse": {
+        "calls": 2922,
+        "inclusive": 17.082973,
+        "exclusive": 17.082973
+      },
+      "BinancePublicDataClient.checkDailyKlineFile": {
+        "calls": 2970,
+        "inclusive": 168.347187,
+        "exclusive": 168.347187
+      },
+      "BinanceZipDownloader.download": {
+        "calls": 2922,
+        "inclusive": 466.583751,
+        "exclusive": 466.583751
+      },
+      "ChartWindowFeatureCalculator.calculate": {
+        "calls": 25429,
+        "inclusive": 1.421699,
+        "exclusive": 1.421699
+      },
+      "ChartWindowFeatureGenerationService.generate": {
+        "calls": 974,
+        "inclusive": 3676.015629,
+        "exclusive": 23.432059
+      },
+      "ChartWindowFeatureWriter.containsExactly": {
+        "calls": 34167,
+        "inclusive": 138.070597,
+        "exclusive": 138.070597
+      },
+      "ChartWindowFeatureWriter.replaceAll": {
+        "calls": 11951,
+        "inclusive": 3513.091274,
+        "exclusive": 3513.091274
+      },
+      "DailyKlineSourceManifestService.getOrCreate": {
+        "calls": 1,
+        "inclusive": 1.106271,
+        "exclusive": 1.106271
+      },
+      "DailyKlineSourceReadinessService.check": {
+        "calls": 1,
+        "inclusive": 15.949251,
+        "exclusive": 14.84298
+      },
+      "DailyMarketDataPipelineService.run": {
+        "calls": 1,
+        "inclusive": 547.304893,
+        "exclusive": 0.084345
+      },
+      "DailyMarketDataSymbolRunStateService.claim": {
+        "calls": 974,
+        "inclusive": 0.709161,
+        "exclusive": 0.709161
+      },
+      "DailyMarketDataSymbolRunStateService.completeAggregation": {
+        "calls": 974,
+        "inclusive": 0.726375,
+        "exclusive": 0.726375
+      },
+      "DailyMarketDataSymbolRunStateService.completeFeatures": {
+        "calls": 974,
+        "inclusive": 0.944301,
+        "exclusive": 0.944301
+      },
+      "DailyMarketDataSymbolRunStateService.completeIngestion": {
+        "calls": 974,
+        "inclusive": 0.545241,
+        "exclusive": 0.545241
+      },
+      "DailySymbolPipelineExecutor.executeAll": {
+        "calls": 1,
+        "inclusive": 531.271297,
+        "exclusive": 531.271297
+      },
+      "KlineCandleAggregationService.aggregate": {
+        "calls": 2922,
+        "inclusive": 38.788752,
+        "exclusive": 38.788752
+      }
+    },
+    "settings": {
+      "workers": "8",
+      "pool": "10",
+      "rewriteBatchedInserts": "true",
+      "target": "2026-08-04",
+      "variant": "optimized",
+      "postgres": "PostgreSQL 18.3 on x86_64-windows, compiled by msvc-19.44.35225, 64-bit",
+      "sourceBytes": "230282917567"
+    },
+    "change_pct_vs_0804": 0.0,
+    "change_pct_vs_0805": 4.573336522295035
+  },
+  {
+    "label": "기존 설정·범위별 8/5",
+    "wall": 523.3703508,
+    "counts": {
+      "runId": 410,
+      "expectedSymbolCount": 990,
+      "completedSymbolCount": 974,
+      "staleSymbolCount": 0,
+      "failedSymbolCount": 0,
+      "retryExhaustedSymbolCount": 0,
+      "pendingSymbolCount": 16,
+      "expectedFileCount": 2970,
+      "readyFileCount": 2922,
+      "missingFileCount": 48,
+      "checkErrorFileCount": 0,
+      "importedFileCount": 2922,
+      "failedFileCount": 0,
+      "sourceCandleRowCount": 304862,
+      "aggregatedRowCount": 169787,
+      "generatedFeatureCount": 25400,
+      "affectedFeatureCount": 25400,
+      "skippedFeatureCount": 0
+    },
+    "timings": {
+      "BinanceKlineCandleValidator.validate": {
+        "calls": 2922,
+        "inclusive": 0.043691,
+        "exclusive": 0.043691
+      },
+      "BinanceKlineCandleWriter.countBySourceFileId": {
+        "calls": 2922,
+        "inclusive": 0.714876,
+        "exclusive": 0.714876
+      },
+      "BinanceKlineCandleWriter.upsertAll": {
+        "calls": 2922,
+        "inclusive": 8.954239,
+        "exclusive": 8.954239
+      },
+      "BinanceKlineIngestionService.ingest": {
+        "calls": 2922,
+        "inclusive": 509.868765,
+        "exclusive": 8.265007
+      },
+      "BinanceKlineZipParser.parse": {
+        "calls": 2922,
+        "inclusive": 17.107344,
+        "exclusive": 17.107344
+      },
+      "BinancePublicDataClient.checkDailyKlineFile": {
+        "calls": 2970,
+        "inclusive": 171.215474,
+        "exclusive": 171.215474
+      },
+      "BinanceZipDownloader.download": {
+        "calls": 2922,
+        "inclusive": 474.783608,
+        "exclusive": 474.783608
+      },
+      "ChartWindowFeatureCalculator.calculate": {
+        "calls": 25400,
+        "inclusive": 1.417929,
+        "exclusive": 1.417929
+      },
+      "ChartWindowFeatureGenerationService.generate": {
+        "calls": 974,
+        "inclusive": 3481.514616,
+        "exclusive": 23.63374
+      },
+      "ChartWindowFeatureWriter.containsExactly": {
+        "calls": 34167,
+        "inclusive": 137.392417,
+        "exclusive": 137.392417
+      },
+      "ChartWindowFeatureWriter.replaceAll": {
+        "calls": 11963,
+        "inclusive": 3319.070531,
+        "exclusive": 3319.070531
+      },
+      "DailyKlineSourceManifestService.getOrCreate": {
+        "calls": 1,
+        "inclusive": 1.168932,
+        "exclusive": 1.168932
+      },
+      "DailyKlineSourceReadinessService.check": {
+        "calls": 1,
+        "inclusive": 16.156601,
+        "exclusive": 14.987669
+      },
+      "DailyMarketDataPipelineService.run": {
+        "calls": 1,
+        "inclusive": 523.369487,
+        "exclusive": 0.086261
+      },
+      "DailyMarketDataSymbolRunStateService.claim": {
+        "calls": 974,
+        "inclusive": 0.737399,
+        "exclusive": 0.737399
+      },
+      "DailyMarketDataSymbolRunStateService.completeAggregation": {
+        "calls": 974,
+        "inclusive": 0.767377,
+        "exclusive": 0.767377
+      },
+      "DailyMarketDataSymbolRunStateService.completeFeatures": {
+        "calls": 974,
+        "inclusive": 0.941639,
+        "exclusive": 0.941639
+      },
+      "DailyMarketDataSymbolRunStateService.completeIngestion": {
+        "calls": 974,
+        "inclusive": 0.539182,
+        "exclusive": 0.539182
+      },
+      "DailySymbolPipelineExecutor.executeAll": {
+        "calls": 1,
+        "inclusive": 507.126625,
+        "exclusive": 507.126625
+      },
+      "KlineCandleAggregationService.aggregate": {
+        "calls": 2922,
+        "inclusive": 39.203456,
+        "exclusive": 39.203456
+      }
+    },
+    "settings": {
+      "workers": "8",
+      "pool": "10",
+      "rewriteBatchedInserts": "true",
+      "target": "2026-08-05",
+      "variant": "optimized-repeat-20260805-live",
+      "postgres": "PostgreSQL 18.3 on x86_64-windows, compiled by msvc-19.44.35225, 64-bit",
+      "sourceBytes": "230500628159"
+    },
+    "change_pct_vs_0804": -4.373329449347729,
+    "change_pct_vs_0805": 0.0
+  },
+  {
+    "label": "확대 설정·종목별 8/6",
+    "wall": 646.8274915,
+    "counts": {
+      "runId": 411,
+      "expectedSymbolCount": 990,
+      "completedSymbolCount": 974,
+      "staleSymbolCount": 0,
+      "failedSymbolCount": 0,
+      "retryExhaustedSymbolCount": 0,
+      "pendingSymbolCount": 16,
+      "expectedFileCount": 2970,
+      "readyFileCount": 2922,
+      "missingFileCount": 48,
+      "checkErrorFileCount": 0,
+      "importedFileCount": 2922,
+      "failedFileCount": 0,
+      "sourceCandleRowCount": 304862,
+      "aggregatedRowCount": 169813,
+      "generatedFeatureCount": 25225,
+      "affectedFeatureCount": 25225,
+      "skippedFeatureCount": 0
+    },
+    "timings": {
+      "BinanceKlineCandleValidator.validate": {
+        "calls": 2922,
+        "inclusive": 0.044866,
+        "exclusive": 0.044866
+      },
+      "BinanceKlineCandleWriter.countBySourceFileId": {
+        "calls": 2922,
+        "inclusive": 0.725466,
+        "exclusive": 0.725466
+      },
+      "BinanceKlineCandleWriter.upsertAll": {
+        "calls": 2922,
+        "inclusive": 9.332974,
+        "exclusive": 9.332974
+      },
+      "BinanceKlineIngestionService.ingest": {
+        "calls": 2922,
+        "inclusive": 533.145449,
+        "exclusive": 11.321658
+      },
+      "BinanceKlineZipParser.parse": {
+        "calls": 2922,
+        "inclusive": 17.216216,
+        "exclusive": 17.216216
+      },
+      "BinancePublicDataClient.checkDailyKlineFile": {
+        "calls": 2970,
+        "inclusive": 161.336333,
+        "exclusive": 161.336333
+      },
+      "BinanceZipDownloader.download": {
+        "calls": 2922,
+        "inclusive": 494.50427,
+        "exclusive": 494.50427
+      },
+      "ChartWindowFeatureCalculator.calculate": {
+        "calls": 25225,
+        "inclusive": 1.269675,
+        "exclusive": 1.269675
+      },
+      "ChartWindowFeatureGenerationService.generate": {
+        "calls": 974,
+        "inclusive": 4452.208706,
+        "exclusive": 20.297431
+      },
+      "ChartWindowFeatureSymbolWriter.replaceAll": {
+        "calls": 974,
+        "inclusive": 4280.08156,
+        "exclusive": 3.466399
+      },
+      "ChartWindowFeatureWriteCoordinator.replaceAll": {
+        "calls": 974,
+        "inclusive": 4280.098582,
+        "exclusive": 0.017022
+      },
+      "ChartWindowFeatureWriter.containsExactly": {
+        "calls": 34167,
+        "inclusive": 150.543019,
+        "exclusive": 150.543019
+      },
+      "ChartWindowFeatureWriter.replaceAll": {
+        "calls": 11745,
+        "inclusive": 4276.615161,
+        "exclusive": 4276.615161
+      },
+      "DailyKlineSourceManifestService.getOrCreate": {
+        "calls": 1,
+        "inclusive": 1.155597,
+        "exclusive": 1.155597
+      },
+      "DailyKlineSourceReadinessService.check": {
+        "calls": 1,
+        "inclusive": 15.357702,
+        "exclusive": 14.202105
+      },
+      "DailyMarketDataPipelineService.run": {
+        "calls": 1,
+        "inclusive": 646.82655,
+        "exclusive": 0.08561
+      },
+      "DailyMarketDataSymbolRunStateService.claim": {
+        "calls": 974,
+        "inclusive": 0.678588,
+        "exclusive": 0.678588
+      },
+      "DailyMarketDataSymbolRunStateService.completeAggregation": {
+        "calls": 974,
+        "inclusive": 0.725497,
+        "exclusive": 0.725497
+      },
+      "DailyMarketDataSymbolRunStateService.completeFeatures": {
+        "calls": 974,
+        "inclusive": 0.879611,
+        "exclusive": 0.879611
+      },
+      "DailyMarketDataSymbolRunStateService.completeIngestion": {
+        "calls": 974,
+        "inclusive": 0.515573,
+        "exclusive": 0.515573
+      },
+      "DailySymbolPipelineExecutor.executeAll": {
+        "calls": 1,
+        "inclusive": 631.383239,
+        "exclusive": 631.383239
+      },
+      "FeatureTransaction.committed": {
+        "calls": 974,
+        "inclusive": 3.331426,
+        "exclusive": 3.331426
+      },
+      "KlineCandleAggregationService.aggregate": {
+        "calls": 2922,
+        "inclusive": 39.73677,
+        "exclusive": 39.73677
+      }
+    },
+    "settings": {
+      "workers": "8",
+      "pool": "10",
+      "rewriteBatchedInserts": "true",
+      "target": "2026-08-06",
+      "variant": "cache8g-symboltx-w8-20260806",
+      "postgres": "PostgreSQL 18.3 on x86_64-windows, compiled by msvc-19.44.35225, 64-bit",
+      "sourceBytes": "230739302079",
+      "featureWriteConcurrency": "8",
+      "sharedBuffers": "8GB",
+      "maxWalSize": "4GB"
+    },
+    "change_pct_vs_0804": 18.18391954803742,
+    "change_pct_vs_0805": 23.5888679042076
+  },
+  {
+    "label": "확대 설정·범위별 8/8",
+    "wall": 712.9769349,
+    "counts": {
+      "runId": 413,
+      "expectedSymbolCount": 990,
+      "completedSymbolCount": 974,
+      "staleSymbolCount": 0,
+      "failedSymbolCount": 0,
+      "retryExhaustedSymbolCount": 0,
+      "pendingSymbolCount": 16,
+      "expectedFileCount": 2970,
+      "readyFileCount": 2922,
+      "missingFileCount": 48,
+      "checkErrorFileCount": 0,
+      "importedFileCount": 2922,
+      "failedFileCount": 0,
+      "sourceCandleRowCount": 304862,
+      "aggregatedRowCount": 169787,
+      "generatedFeatureCount": 25457,
+      "affectedFeatureCount": 25457,
+      "skippedFeatureCount": 0
+    },
+    "timings": {
+      "BinanceKlineCandleValidator.validate": {
+        "calls": 2922,
+        "inclusive": 0.046727,
+        "exclusive": 0.046727
+      },
+      "BinanceKlineCandleWriter.countBySourceFileId": {
+        "calls": 2922,
+        "inclusive": 0.690135,
+        "exclusive": 0.690135
+      },
+      "BinanceKlineCandleWriter.upsertAll": {
+        "calls": 2922,
+        "inclusive": 8.521876,
+        "exclusive": 8.521876
+      },
+      "BinanceKlineIngestionService.ingest": {
+        "calls": 2922,
+        "inclusive": 532.035708,
+        "exclusive": 8.934791
+      },
+      "BinanceKlineZipParser.parse": {
+        "calls": 2922,
+        "inclusive": 15.639364,
+        "exclusive": 15.639364
+      },
+      "BinancePublicDataClient.checkDailyKlineFile": {
+        "calls": 2970,
+        "inclusive": 162.171314,
+        "exclusive": 162.171314
+      },
+      "BinanceZipDownloader.download": {
+        "calls": 2922,
+        "inclusive": 498.202817,
+        "exclusive": 498.202817
+      },
+      "ChartWindowFeatureCalculator.calculate": {
+        "calls": 25457,
+        "inclusive": 1.445469,
+        "exclusive": 1.445469
+      },
+      "ChartWindowFeatureGenerationService.generate": {
+        "calls": 974,
+        "inclusive": 4981.708042,
+        "exclusive": 21.111164
+      },
+      "ChartWindowFeatureWriter.containsExactly": {
+        "calls": 34167,
+        "inclusive": 150.136557,
+        "exclusive": 150.136557
+      },
+      "ChartWindowFeatureWriter.replaceAll": {
+        "calls": 11977,
+        "inclusive": 4809.014853,
+        "exclusive": 4809.014853
+      },
+      "DailyKlineSourceManifestService.getOrCreate": {
+        "calls": 1,
+        "inclusive": 1.097167,
+        "exclusive": 1.097167
+      },
+      "DailyKlineSourceReadinessService.check": {
+        "calls": 1,
+        "inclusive": 15.334177,
+        "exclusive": 14.23701
+      },
+      "DailyMarketDataPipelineService.run": {
+        "calls": 1,
+        "inclusive": 712.976127,
+        "exclusive": 0.079668
+      },
+      "DailyMarketDataSymbolRunStateService.claim": {
+        "calls": 974,
+        "inclusive": 0.704062,
+        "exclusive": 0.704062
+      },
+      "DailyMarketDataSymbolRunStateService.completeAggregation": {
+        "calls": 974,
+        "inclusive": 0.708277,
+        "exclusive": 0.708277
+      },
+      "DailyMarketDataSymbolRunStateService.completeFeatures": {
+        "calls": 974,
+        "inclusive": 0.921675,
+        "exclusive": 0.921675
+      },
+      "DailyMarketDataSymbolRunStateService.completeIngestion": {
+        "calls": 974,
+        "inclusive": 0.506632,
+        "exclusive": 0.506632
+      },
+      "DailySymbolPipelineExecutor.executeAll": {
+        "calls": 1,
+        "inclusive": 697.562281,
+        "exclusive": 697.562281
+      },
+      "FeatureTransaction.committed": {
+        "calls": 11977,
+        "inclusive": 13.965721,
+        "exclusive": 13.965721
+      },
+      "KlineCandleAggregationService.aggregate": {
+        "calls": 2922,
+        "inclusive": 38.992606,
+        "exclusive": 38.992606
+      }
+    },
+    "settings": {
+      "workers": "8",
+      "pool": "10",
+      "rewriteBatchedInserts": "true",
+      "target": "2026-08-08",
+      "variant": "isolate-cache8g-range-w8-20260808-live",
+      "postgres": "PostgreSQL 18.3 on x86_64-windows, compiled by msvc-19.44.35225, 64-bit",
+      "sourceBytes": "231195186879",
+      "featureWriteConcurrency": "8",
+      "sharedBuffers": "8GB",
+      "maxWalSize": "4GB",
+      "transactionScope": "range",
+      "postmasterStarted": "2026-09-14 01:08:16.34037+09"
+    },
+    "change_pct_vs_0804": 30.270295899796217,
+    "change_pct_vs_0805": 36.2279949198834
+  },
+  {
+    "label": "기존 설정·종목별 8/9",
+    "wall": 536.4753539,
+    "counts": {
+      "runId": 414,
+      "expectedSymbolCount": 990,
+      "completedSymbolCount": 974,
+      "staleSymbolCount": 0,
+      "failedSymbolCount": 0,
+      "retryExhaustedSymbolCount": 0,
+      "pendingSymbolCount": 16,
+      "expectedFileCount": 2970,
+      "readyFileCount": 2922,
+      "missingFileCount": 48,
+      "checkErrorFileCount": 0,
+      "importedFileCount": 2922,
+      "failedFileCount": 0,
+      "sourceCandleRowCount": 304862,
+      "aggregatedRowCount": 169813,
+      "generatedFeatureCount": 25915,
+      "affectedFeatureCount": 25915,
+      "skippedFeatureCount": 0
+    },
+    "timings": {
+      "BinanceKlineCandleValidator.validate": {
+        "calls": 2922,
+        "inclusive": 0.055299,
+        "exclusive": 0.055299
+      },
+      "BinanceKlineCandleWriter.countBySourceFileId": {
+        "calls": 2922,
+        "inclusive": 0.771473,
+        "exclusive": 0.771473
+      },
+      "BinanceKlineCandleWriter.upsertAll": {
+        "calls": 2922,
+        "inclusive": 9.15408,
+        "exclusive": 9.15408
+      },
+      "BinanceKlineIngestionService.ingest": {
+        "calls": 2922,
+        "inclusive": 509.768121,
+        "exclusive": 9.43504
+      },
+      "BinanceKlineZipParser.parse": {
+        "calls": 2922,
+        "inclusive": 15.771014,
+        "exclusive": 15.771014
+      },
+      "BinancePublicDataClient.checkDailyKlineFile": {
+        "calls": 2970,
+        "inclusive": 163.541213,
+        "exclusive": 163.541213
+      },
+      "BinanceZipDownloader.download": {
+        "calls": 2922,
+        "inclusive": 474.581215,
+        "exclusive": 474.581215
+      },
+      "ChartWindowFeatureCalculator.calculate": {
+        "calls": 25915,
+        "inclusive": 1.505029,
+        "exclusive": 1.505029
+      },
+      "ChartWindowFeatureGenerationService.generate": {
+        "calls": 974,
+        "inclusive": 3588.950263,
+        "exclusive": 20.917931
+      },
+      "ChartWindowFeatureSymbolWriter.replaceAll": {
+        "calls": 974,
+        "inclusive": 3421.778019,
+        "exclusive": 1.321708
+      },
+      "ChartWindowFeatureWriteCoordinator.replaceAll": {
+        "calls": 974,
+        "inclusive": 3421.796197,
+        "exclusive": 0.018178
+      },
+      "ChartWindowFeatureWriter.containsExactly": {
+        "calls": 34174,
+        "inclusive": 144.731105,
+        "exclusive": 144.731105
+      },
+      "ChartWindowFeatureWriter.replaceAll": {
+        "calls": 12477,
+        "inclusive": 3420.456312,
+        "exclusive": 3420.456312
+      },
+      "DailyKlineSourceManifestService.getOrCreate": {
+        "calls": 1,
+        "inclusive": 1.163437,
+        "exclusive": 1.163437
+      },
+      "DailyKlineSourceReadinessService.check": {
+        "calls": 1,
+        "inclusive": 15.528164,
+        "exclusive": 14.364727
+      },
+      "DailyMarketDataPipelineService.run": {
+        "calls": 1,
+        "inclusive": 536.474487,
+        "exclusive": 0.081731
+      },
+      "DailyMarketDataSymbolRunStateService.claim": {
+        "calls": 974,
+        "inclusive": 0.804318,
+        "exclusive": 0.804318
+      },
+      "DailyMarketDataSymbolRunStateService.completeAggregation": {
+        "calls": 974,
+        "inclusive": 0.82762,
+        "exclusive": 0.82762
+      },
+      "DailyMarketDataSymbolRunStateService.completeFeatures": {
+        "calls": 974,
+        "inclusive": 1.023334,
+        "exclusive": 1.023334
+      },
+      "DailyMarketDataSymbolRunStateService.completeIngestion": {
+        "calls": 974,
+        "inclusive": 0.60551,
+        "exclusive": 0.60551
+      },
+      "DailySymbolPipelineExecutor.executeAll": {
+        "calls": 1,
+        "inclusive": 520.864592,
+        "exclusive": 520.864592
+      },
+      "FeatureTransaction.committed": {
+        "calls": 974,
+        "inclusive": 1.167025,
+        "exclusive": 1.167025
+      },
+      "KlineCandleAggregationService.aggregate": {
+        "calls": 2922,
+        "inclusive": 41.486788,
+        "exclusive": 41.486788
+      }
+    },
+    "settings": {
+      "workers": "8",
+      "pool": "10",
+      "rewriteBatchedInserts": "true",
+      "target": "2026-08-09",
+      "variant": "isolate-cache128m-symbol-w8-20260809",
+      "postgres": "PostgreSQL 18.3 on x86_64-windows, compiled by msvc-19.44.35225, 64-bit",
+      "sourceBytes": "231433672383",
+      "featureWriteConcurrency": "8",
+      "sharedBuffers": "128MB",
+      "maxWalSize": "1GB",
+      "transactionScope": "symbol",
+      "postmasterStarted": "2026-09-14 02:37:36.026182+09"
+    },
+    "change_pct_vs_0804": -1.9788724227060683,
+    "change_pct_vs_0805": 2.503963604351722
+  }
+]

@@ -108,7 +108,8 @@ public class BinanceKlineIngestionService {
                 dataFile.getId(),
                 candles
             );
-            int persistedRowCount = candleWriter.countBySourceFileId(dataFile.getId());
+            int persistedRowCount = candleWriter.countBySourceFileId(
+                dataFile.getId(), request.periodStartTime(), request.periodEndTime());
             if (persistedRowCount != candles.size()) {
                 throw new IllegalStateException(
                     "Persisted Binance candle count does not match the parsed file. parsed=" + candles.size()

@@ -18,6 +18,26 @@ import wcwdfu.weasel.market.symbol.domain.MarketType;
 class DailyMarketDataSymbolRunTest {
 
     @Test
+    void featureDurationsRemainUnknownUntilSuccessfulCompletion() {
+        var run = symbolRun(dailyRun(), "BTCUSDT");
+        var start = Instant.parse("2026-09-14T00:00:00Z");
+        assertThat(run.getFeaturePreparationDurationMs()).isNull();
+        run.recordSourceCheck(3, 1, true, 6, 18, start, null);
+        run.claimPipeline("token", start, start.plusSeconds(600));
+        run.completeIngestion("token", 3, 0, 100, start.plusSeconds(1), start.plusSeconds(600));
+        run.completeAggregation("token", 10, start.plusSeconds(2), start.plusSeconds(600));
+        assertThat(run.getFeatureQueueDurationMs()).isNull();
+        run.completeFeatures("token", 5, 5, 0, start.plusSeconds(5),
+            new wcwdfu.weasel.market.collection.domain.FeatureStageDurations(100, 500, 2000));
+        assertThat(run.getFeaturePreparationDurationMs()).isEqualTo(100);
+        assertThat(run.getFeatureQueueDurationMs()).isEqualTo(500);
+        assertThat(run.getFeatureWriteDurationMs()).isEqualTo(2000);
+        assertThat(run.getStatus()).isEqualTo(DailyMarketDataRunStatus.COMPLETED);
+        assertThatThrownBy(() -> new wcwdfu.weasel.market.collection.domain.FeatureStageDurations(-1, 0, 0))
+            .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void readySymbolAndMissingSymbolAdvanceIndependently() {
         DailyMarketDataRun dailyRun = dailyRun();
         DailyMarketDataSymbolRun ready = symbolRun(dailyRun, "BTCUSDT");

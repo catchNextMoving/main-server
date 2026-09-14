@@ -1,0 +1,52 @@
+{
+  "date": "2026-09-14",
+  "tests": {
+    "weasel-batch:smallTest": {
+      "tests": 197,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "weasel-core:smallTest": {
+      "tests": 79,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "weasel-api:smallTest": {
+      "tests": 26,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "weasel-api:mediumTest": {
+      "tests": 13,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "weasel-batch:mediumTest": {
+      "tests": 3,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "jars": {
+    "weasel-batch": {
+      "sha256": "4ef5c205da66578efb78ca817908fcbf030fd953f5d6470ce6472da791af9fed",
+      "bytes": 53344419,
+      "V38_1": true,
+      "V39": false
+    },
+    "weasel-api": {
+      "sha256": "be101663de9857c3a07b58fd6311e562a7040b86eaefc001cdcbbf1c053ca0b1",
+      "bytes": 83378699,
+      "V38_1": true,
+      "V39": false
+    }
+  },
+  "business_db_migrated": false,
+  "frontend_modified": false,
+  "lease_changes_deferred": true
+}

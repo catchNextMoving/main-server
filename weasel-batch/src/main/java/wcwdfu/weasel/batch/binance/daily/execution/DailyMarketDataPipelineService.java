@@ -4,6 +4,8 @@ import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,6 +23,7 @@ import wcwdfu.weasel.batch.binance.partition.KlineCandlePartitionManager;
 import wcwdfu.weasel.batch.binance.period.BinancePeriodFilter;
 import wcwdfu.weasel.batch.search.feature.ChartWindowFeatureGenerationResult;
 import wcwdfu.weasel.batch.search.feature.generation.ChartWindowFeatureGenerationService;
+import wcwdfu.weasel.batch.search.feature.generation.ChartWindowFeatureBatchSession;
 import wcwdfu.weasel.market.collection.domain.DailyMarketDataRunStatus;
 import wcwdfu.weasel.market.datafile.domain.MarketDataFile;
 import wcwdfu.weasel.market.datafile.domain.MarketDataPeriodType;
@@ -52,9 +55,14 @@ public class DailyMarketDataPipelineService {
         List<DailySymbolPipelineTarget> targets = symbolRunStateService.processableTargets(runId);
         if (!targets.isEmpty()) {
             ensurePartitions(request);
-            symbolPipelineExecutor.executeAll(targets.stream()
-                .<Runnable>map(target -> () -> processSymbol(target, request))
-                .toList());
+            var completions = new ConcurrentLinkedQueue<CompletableFuture<Void>>();
+            try (var batch = featureGenerationService.openBatchSession()) {
+                symbolPipelineExecutor.executeAll(targets.stream()
+                    .<Runnable>map(target -> () -> processSymbol(target, request, batch, completions))
+                    .toList());
+                if (batch != null) batch.flush();
+                CompletableFuture.allOf(completions.toArray(CompletableFuture[]::new)).join();
+            }
         }
         DailyMarketDataPipelineResult result = runStateService.summarizeAndResult(runId);
         log.info(
@@ -78,7 +86,8 @@ public class DailyMarketDataPipelineService {
         return result;
     }
 
-    private void processSymbol(DailySymbolPipelineTarget target, DailyMarketDataPipelineRequest request) {
+    private void processSymbol(DailySymbolPipelineTarget target, DailyMarketDataPipelineRequest request,
+        ChartWindowFeatureBatchSession batch, ConcurrentLinkedQueue<CompletableFuture<Void>> completions) {
         String executionToken = UUID.randomUUID().toString();
         try {
             DailyMarketDataRunStatus stage = symbolRunStateService.claim(
@@ -123,22 +132,40 @@ public class DailyMarketDataPipelineService {
             }
 
             if (stage == DailyMarketDataRunStatus.GENERATING_FEATURES) {
+                if (batch != null) {
+                    completions.add(featureGenerationService.generateDeferred(
+                        request.featureRequest(List.of(target.marketType()), List.of(target.symbol())), batch)
+                        .handle((result, failure) -> {
+                            completeDeferredFeatures(target, request, executionToken, result, failure);
+                            return null;
+                        }));
+                    return;
+                }
                 ChartWindowFeatureGenerationResult featureResult = featureGenerationService.generate(
                     request.featureRequest(List.of(target.marketType()), List.of(target.symbol()))
                 );
                 symbolRunStateService.completeFeatures(target.symbolRunId(), executionToken, featureResult);
             }
         } catch (RuntimeException failure) {
-            symbolRunStateService.failIfOwned(target.symbolRunId(), executionToken, failure);
-            log.warn(
-                "Failed an isolated daily symbol pipeline. targetDay={}, marketType={}, symbol={}, error={}",
-                request.sourceCheckRequest().targetDay(),
-                target.marketType(),
-                target.symbol(),
-                failure.getMessage(),
-                failure
-            );
+            failSymbol(target, request, executionToken, failure);
         }
+    }
+
+    private void completeDeferredFeatures(DailySymbolPipelineTarget target, DailyMarketDataPipelineRequest request,
+        String executionToken, ChartWindowFeatureGenerationResult result, Throwable failure) {
+        try {
+            if (failure != null) throw new IllegalStateException("Grouped feature write failed", failure);
+            symbolRunStateService.completeFeatures(target.symbolRunId(), executionToken, result);
+        } catch (RuntimeException exception) {
+            failSymbol(target, request, executionToken, exception);
+        }
+    }
+
+    private void failSymbol(DailySymbolPipelineTarget target, DailyMarketDataPipelineRequest request,
+        String executionToken, RuntimeException failure) {
+        symbolRunStateService.failIfOwned(target.symbolRunId(), executionToken, failure);
+        log.warn("Failed an isolated daily symbol pipeline. targetDay={}, marketType={}, symbol={}, error={}",
+            request.sourceCheckRequest().targetDay(), target.marketType(), target.symbol(), failure.getMessage(), failure);
     }
 
     private void ensurePartitions(DailyMarketDataPipelineRequest request) {

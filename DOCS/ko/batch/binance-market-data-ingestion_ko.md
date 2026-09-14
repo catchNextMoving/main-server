@@ -363,9 +363,11 @@ stride는 window size 12에서 4, 24에서 8을 사용하고, 48 이상에서는
 
 이 job은 기본적으로 symbol 단위 병렬 처리를 수행한다. 전체 대상 symbol을 먼저 조회한 뒤 bounded worker thread들이 symbol 목록에서 다음 작업을 하나씩 가져간다. worker 하나는 선택한 symbol의 모든 interval/window_size를 순차 처리하며, 요청 기간이 길어도 캔들과 계산 결과는 내부적으로 UTC 월 단위로 제한한다. 별도 queue/status 테이블은 사용하지 않으므로, 같은 범위의 job을 여러 프로세스로 동시에 실행하는 방식은 기본 운영 방식으로 보지 않는다.
 
-`worker-count`는 동시에 처리할 symbol task 수다. 값을 명시하지 않으면 DB connection pool과 HNSW index upsert 부하를 고려해 `CPU 절반, 최대 4, 최소 1`로 결정한다. feature 교체는 월 범위별 transaction으로 commit되므로 실패한 작업은 같은 범위를 재실행해 복구한다.
+`worker-count`는 동시에 처리할 symbol task 수다. 값을 명시하지 않으면 DB connection pool과 HNSW index upsert 부하를 고려해 `CPU 절반, 최대 4, 최소 1`로 결정한다. Feature 교체는 한 종목·UTC 월의 모든 interval/window_size를 한 transaction으로 commit한다. 묶음 저장을 끈 일일 실행은 저장할 Feature가 있는 종목당 한 번 commit한다. 기본 일일 경로는 아래 벡터 저장 설정에 따라 여러 종목을 묶어 commit한다. 긴 독립 생성 요청은 월별로 나누어 메모리와 rollback 범위를 제한한다. 실패한 월의 모든 삭제·삽입은 함께 rollback되며 같은 범위를 재실행해 복구한다.
 
-재실행 시에는 symbol/interval/window_size/월별로 계산한 `(window_start_time, window_end_time)` 목록과 DB 목록이 정확히 같을 때만 해당 묶음을 건너뛴다. 누락되거나 더 남은 row가 하나라도 있으면 해당 범위를 계산 결과로 교체한다. 건너뛴 window 수는 Batch execution context의 `skippedWindowCount`에 기록한다.
+`BINANCE_FEATURE_WRITE_CONCURRENCY`(기본 8, 허용 1~64)는 한 배치 프로세스 내 벡터 저장 동시성만 제한한다. 캔들 조회·벡터 계산을 마친 뒤 슬롯을 기다리고, 슬롯을 얻은 뒤 transaction을 시작하므로 대기 중 DB 연결을 점유하지 않는다. `daily-symbol-worker-count` 또는 `worker-count`와 독립된 설정이며 HNSW 인덱스 정의와 벡터 계산 계약은 유지한다.
+
+재실행 시에는 symbol/interval/window_size/월별로 대상 범위·연속성·stride를 만족하는 `(window_start_time, window_end_time)` 목록을 먼저 만들고 DB 목록과 정확히 같을 때 해당 묶음을 건너뛴다. 벡터와 통계는 키 비교 이후 교체가 필요한 묶음에서만 계산한다. 누락되거나 더 남은 row가 하나라도 있으면 해당 범위를 계산 결과로 교체한다. 건너뛴 window 수는 Batch execution context의 `skippedWindowCount`에 기록한다.
 
 ### ingestSingleKlineFileJob
 특정 ZIP 하나를 수동으로 import한다. 디버깅, 검증, 수동 복구용이다.
@@ -427,3 +429,16 @@ stride는 window size 12에서 4, 24에서 8을 사용하고, 48 이상에서는
 ## 다음 개선
 1. `COIN_M_FUTURES symbols=ALL` 지원
 2. 필요 시 ZIP 내부 CSV row 단위 chunk 처리로 import step 개선
+
+## 벡터 저장 설정
+
+일일 배치는 묶음 저장을 기본 사용하며 저장 동시성은 8이다. 별도 배포 환경변수가 없어도 활성화된다. `BINANCE_FEATURE_GROUPED_INSERTS=false`를 지정하면 기존 종목별 동기 저장으로 복귀한다. 독립 기능 생성·월별 요청은 기존 종목/UTC 월 단위 저장을 유지한다.
+
+- `BINANCE_FEATURE_GROUPED_INSERTS` (기본 `true`): 일일 실행에서 최대 128개 종목을 모아 테이블·봉 주기별 INSERT를 최대 100행씩 묶는다. 수집·계산 워커 외에 별도 저장 워커를 사용하며 저장 상한 `BINANCE_FEATURE_WRITE_CONCURRENCY`는 같은 JVM의 일반 저장과 모든 묶음 세션이 공유한다. 큐는 저장 동시성 × 128 × 2개 요청으로 제한된다. 종목 완료와 실행 요약은 실제 커밋 이후에 기록된다. 묶음 실패 시 포함된 종목은 실패 상태로 재시도한다.
+- `BINANCE_FEATURE_SKIP_EMPTY_DELETES` (기본 `false`, 비활성 유지): 기존 키 조회에서 비어 있던 범위의 DELETE를 생략한다. 기존 데이터가 있는 범위는 종전 삭제·교체 경로를 유지한다. 이번 검증은 다른 작성자가 없는 개발 DB 일일 실행 범위다.
+
+두 HNSW 인덱스의 파라미터와 벡터 계산식·차원·검색 버전은 변경하지 않는다. WAL 압축은 운영 기본 설정을 추가하지 않고 벤치마크 연결의 JDBC `options`로만 선택한다. 측정과 검증 결과는 [저장 옵션 비교](vector-write-options-report_ko.md)에 있다.
+
+배포 전 코드 검수와 V2 마이그레이션 분리, 활성화 설정은 [코드 검수](vector-write-code-review_ko.md)를 참조한다.
+
+관리자 종목 상세는 [벡터 생성·저장 시간](feature-stage-monitoring_ko.md)을 제공한다.

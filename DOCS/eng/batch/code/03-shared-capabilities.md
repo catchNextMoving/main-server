@@ -132,7 +132,7 @@ Exact window-key equality skips calculation; this alone does not guarantee featu
 
 | Class/source | Kind/visibility | Responsibility |
 | --- | --- | --- |
-| [BinanceKlineCandleWriter](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/ingestion/persistence/BinanceKlineCandleWriter.java) | class · public | Batch-upserts candles through JDBC and counts rows by source_file_id. |
+| [BinanceKlineCandleWriter](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/ingestion/persistence/BinanceKlineCandleWriter.java) | class · public | Batch-upserts candles through JDBC and counts rows by source_file_id and the validated UTC period. |
 
 ### batch.binance.ingestion.validation
 
@@ -175,7 +175,14 @@ Exact window-key equality skips calculation; this alone does not guarantee featu
 | [ChartWindowFeatureRow](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/search/feature/generation/ChartWindowFeatureRow.java) | record · package-private | Carries window identity, vector, and summary metrics for storage. |
 | [ChartWindowFeatureSymbol](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/search/feature/generation/ChartWindowFeatureSymbol.java) | record · package-private | Carries feature-target symbol ID and market/symbol identity. |
 | [ChartWindowFeatureTargetRange](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/search/feature/generation/ChartWindowFeatureTargetRange.java) | record · package-private | Carries UTC boundaries used to select target windows. |
+| [ChartWindowFeatureKey](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/search/feature/generation/ChartWindowFeatureKey.java) | record · package-private | Start/end key used to check existing windows before expensive vector calculation. |
 | [ChartWindowFeatureWriter](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/search/feature/generation/ChartWindowFeatureWriter.java) | class · package-private | Compares persisted window keys and transactionally replaces features in the target range. |
+| [ChartWindowFeatureReplacement](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/search/feature/generation/ChartWindowFeatureReplacement.java) | record · package-private | Holds a target range and its calculated replacement rows. |
+| [ChartWindowFeatureSymbolWriter](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/search/feature/generation/ChartWindowFeatureSymbolWriter.java) | class · package-private | Saves all changed ranges for one symbol and UTC month in one transaction. |
+| [ChartWindowFeatureWriteCoordinator](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/search/feature/generation/ChartWindowFeatureWriteCoordinator.java) | class · package-private | Shares a JVM write limit across synchronous writes and all grouped sessions; acquires before transactions and releases after completion or failure. |
+| [ChartWindowFeatureBulkWriter](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/search/feature/generation/ChartWindowFeatureBulkWriter.java) | class · package-private | Default daily transactional writer grouping multiple symbols into table-specific INSERT batches of up to 100 rows. |
+| [ChartWindowFeatureBatchSession](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/search/feature/generation/ChartWindowFeatureBatchSession.java) | class · public | Owns a bounded per-pipeline queue and writer pool; resolves each symbol result only after commit. |
+| [ChartWindowFeatureWriteResult](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/search/feature/generation/ChartWindowFeatureWriteResult.java) | record · package-private | Carries affected rows and per-request queue/write nanoseconds. |
 
 ### batch.search.feature.job
 
@@ -183,3 +190,9 @@ Exact window-key equality skips calculation; this alone does not guarantee featu
 | --- | --- | --- |
 | [ChartWindowFeatureJobConfig](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/search/feature/job/ChartWindowFeatureJobConfig.java) | class · public | Registers the standalone fixed-window feature Job. |
 | [ChartWindowFeatureStepConfig](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/search/feature/job/ChartWindowFeatureStepConfig.java) | class · public | Parses feature input and records service results as Step metrics. |
+
+### batch.jdbc
+
+| Class/source | Kind/visibility | Responsibility |
+| --- | --- | --- |
+| [JdbcBatchResults](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/jdbc/JdbcBatchResults.java) | class · public | Counts successful single-row upserts including SUCCESS_NO_INFO from rewritten pgJDBC batches. |

@@ -1,0 +1,6 @@
+workers=8
+pool=10
+target=2026-08-03
+variant=baseline
+postgres=PostgreSQL 18.3 on x86_64-windows, compiled by msvc-19.44.35225, 64-bit
+sourceBytes=230047831743

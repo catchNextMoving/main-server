@@ -133,6 +133,15 @@ Spring Batch 실행 자체가 `COMPLETED`면 프로세스 종료 코드는 `0`, 
 
 manifest에 명시적으로 포함된 심볼은 파이프라인 실행 중 현재 상태가 비거래로 바뀌었더라도 해당 과거 날짜의 fixed-window를 생성한다. 과거 캔들과 feature는 상장 폐지 시 삭제하지 않는다.
 
+### 저장 비용과 성능 측정
+
+원본 파일의 저장 건수 검증에는 UTC 기간 조건을 함께 적용하여 불필요한 과거 캔들 파티션 조회를 줄인다.
+Feature는 대상 범위·연속성·stride에 맞는 구간 키를 먼저 만들고 기존 키와 비교한다. 키가 같은 묶음은 벡터를 계산하지 않으며, 교체가 필요한 묶음만 벡터와 통계를 계산한다. 거래량 합계·평균·최댓값은 구간당 한 번 계산해 재사용한다.
+
+`BINANCE_JDBC_REWRITE_BATCHED_INSERTS=true`는 배치 서버의 pgJDBC 다중 행 INSERT 재작성을 활성화한다. 기본값은 `true`다. 이 옵션과 무관하게 단일 행 upsert의 `SUCCESS_NO_INFO` 응답은 성공한 1건으로 집계한다. 원본 저장 건수 검증은 유지한다. 일일 Feature 삭제·재저장은 기본적으로 최대 128개 종목 요청을 모아 한 트랜잭션으로 처리하고, 같은 테이블·봉 주기별 INSERT를 최대 100행씩 묶는다. commit 후에 종목 완료 상태를 기록한다. `BINANCE_FEATURE_GROUPED_INSERTS=false`이면 기존 종목별 동기 저장으로 복귀한다. `BINANCE_FEATURE_WRITE_CONCURRENCY`(기본 8, 허용 1~64)는 전체 종목 워커 수와 별개로 벡터 저장 동시성만 제한하며, 슬롯을 기다리는 동안 DB 연결은 점유하지 않는다.
+
+개발 DB에서의 측정 방법과 한계는 [일일 배치 성능 측정](daily-pipeline-performance_ko.md)을 참고한다.
+
 ### 어드민 조회를 위한 상태 계층
 
 배치 상태는 어드민 API에서 그대로 조회할 수 있도록 네 계층으로 저장한다.
@@ -156,7 +165,7 @@ CHECKSUM 검증을 통과한 ZIP에 대해 다음을 추가 확인한다.
 - close time이 open time보다 뒤이고 해당 interval 범위를 넘지 않음
 - 같은 open time의 행이 여러 개면 모든 적재 필드가 완전히 같은 행만 하나로 축약한다. 값이 하나라도 다른 충돌 행은 실패한다.
 - 축약 후 시각이 역순이거나 interval 간격에 맞지 않으면 실패한다. interval에 맞는 순방향 공백은 누락 수와 함께 경고로 기록하고 존재하는 행을 적재한다.
-- upsert 후 `source_file_id`로 다시 센 DB 행 수가 축약 후 행 수와 일치
+- upsert 후 `source_file_id`와 검증에 사용한 UTC 기간 조건으로 다시 센 DB 행 수가 축약 후 행 수와 일치
 
 동일 행을 축약한 파일은 성공 상태를 유지하되 `market_data_file`에 원본 행 수, 적재 행 수,
 `deduplicated_row_count`, `ingestion_warning_message`를 기록한다. 어드민 파일 상세에서도 이 경고를 조회할 수 있다.

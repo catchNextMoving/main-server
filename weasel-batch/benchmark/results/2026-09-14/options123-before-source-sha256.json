@@ -1,0 +1,22 @@
+{
+  "weasel-batch\\src\\main\\java\\wcwdfu\\weasel\\batch\\search\\feature\\generation\\ChartWindowFeatureCalculator.java": "a2fd45cca905f01e39ed47e745315adf96754be8e72db58cf297d63f90e6f96d",
+  "weasel-batch\\src\\main\\java\\wcwdfu\\weasel\\batch\\search\\feature\\generation\\ChartWindowFeatureCandle.java": "df1602a54014a114182b86da37978948c45de18bbf9f16858b0377d13d439933",
+  "weasel-batch\\src\\main\\java\\wcwdfu\\weasel\\batch\\search\\feature\\generation\\ChartWindowFeatureGenerationService.java": "548f713f8f8337e39627c054e2126f82117489c1d126fdec443086f10b3b5f47",
+  "weasel-batch\\src\\main\\java\\wcwdfu\\weasel\\batch\\search\\feature\\generation\\ChartWindowFeatureKey.java": "58dc98727426e5ad19cf3c5be35ea19792b156f1ab662dcc39b8882bca853507",
+  "weasel-batch\\src\\main\\java\\wcwdfu\\weasel\\batch\\search\\feature\\generation\\ChartWindowFeaturePolicy.java": "1fae1d075e75092db23697c95423b14ad1c8fd1e1456b219c6a4298cb49fb49e",
+  "weasel-batch\\src\\main\\java\\wcwdfu\\weasel\\batch\\search\\feature\\generation\\ChartWindowFeatureReplacement.java": "0445c9dd9a5c865b19ed1d20c2a672c15118abd0b1926c2325e5343699a15c28",
+  "weasel-batch\\src\\main\\java\\wcwdfu\\weasel\\batch\\search\\feature\\generation\\ChartWindowFeatureRow.java": "cc92ff146a96da471c6147cd72d39da35c6639c588856024ee55aca68ebeaf6b",
+  "weasel-batch\\src\\main\\java\\wcwdfu\\weasel\\batch\\search\\feature\\generation\\ChartWindowFeatureSymbol.java": "b736f0f95fae1bd61ae36bfc5d20b6f7f1ab3fe72dc92d4c63c8b21e8d39ce47",
+  "weasel-batch\\src\\main\\java\\wcwdfu\\weasel\\batch\\search\\feature\\generation\\ChartWindowFeatureSymbolWriter.java": "9cc812665bde9f6af9a8b15c724205dfe70c3eeaf55277d8ac54b81845e0204b",
+  "weasel-batch\\src\\main\\java\\wcwdfu\\weasel\\batch\\search\\feature\\generation\\ChartWindowFeatureTargetRange.java": "df1c0b78f9eeb189456c92b5fb06376748bb8ca8686e73cbdcff5a53e12d3a34",
+  "weasel-batch\\src\\main\\java\\wcwdfu\\weasel\\batch\\search\\feature\\generation\\ChartWindowFeatureWriteCoordinator.java": "e04f1de3abdafb9351d5d9da78078dc781118deb8b37200b57ccfdc06fc4ba30",
+  "weasel-batch\\src\\main\\java\\wcwdfu\\weasel\\batch\\search\\feature\\generation\\ChartWindowFeatureWriter.java": "b8305956ed32910260a06456412899ed44bdf4776276f2076c41b64f8c70edc3",
+  "weasel-batch\\src\\main\\java\\wcwdfu\\weasel\\batch\\binance\\daily\\execution\\DailyMarketDataFileService.java": "a74056a21c02988fb1e4b8952f5475482b7ff797707c8866b1d982c9394c8363",
+  "weasel-batch\\src\\main\\java\\wcwdfu\\weasel\\batch\\binance\\daily\\execution\\DailyMarketDataPipelineService.java": "5440dd6d64f4d0eb599d1b98950e88d700060b26e459e69bb0ed40ca719f3736",
+  "weasel-batch\\src\\main\\java\\wcwdfu\\weasel\\batch\\binance\\daily\\execution\\DailyMarketDataRunStateService.java": "6eae8f04d1fc636a8d7b60ba70cb312e59635851af0de1e919f9bf6caf161c41",
+  "weasel-batch\\src\\main\\java\\wcwdfu\\weasel\\batch\\binance\\daily\\execution\\DailyMarketDataSymbolRunStateService.java": "1068e44270def284446be285d82355db66b8a226a3fb9fd59b7f43d3c66a3710",
+  "weasel-batch\\src\\main\\java\\wcwdfu\\weasel\\batch\\binance\\daily\\execution\\DailyPipelineFiles.java": "74d76813af98f0b04d54987f63c10ca00036f7b372d75c706451e5935b52c3d8",
+  "weasel-batch\\src\\main\\java\\wcwdfu\\weasel\\batch\\binance\\daily\\execution\\DailyPipelineFileSummary.java": "e74cc83e77e2b700f0bd979a6969d0ecf2fbf906b8481bd95d5f54c3ea18200f",
+  "weasel-batch\\src\\main\\java\\wcwdfu\\weasel\\batch\\binance\\daily\\execution\\DailySymbolPipelineExecutor.java": "77043faa8a79ba3fef5f5ff18ab3643539b8f7d62990cd490e2f73fc8cfb92fb",
+  "weasel-batch\\src\\main\\java\\wcwdfu\\weasel\\batch\\binance\\daily\\execution\\DailySymbolPipelineTarget.java": "63ce05bcd15c78f3198aa796cf062178a7ad3d0fb8855408e0440dee0d0fac95"
+}

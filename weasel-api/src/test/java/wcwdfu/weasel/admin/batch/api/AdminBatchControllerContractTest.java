@@ -236,6 +236,30 @@ class AdminBatchControllerContractTest {
     }
 
     @Test
+    void symbolTimelineExposesMeasuredDurationsAndPreservesUnknownValues() throws Exception {
+        var measured = new wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.StageTimeline(
+            null, null, null, null, Instant.parse("2026-09-14T00:00:00Z"),
+            Instant.parse("2026-09-14T00:00:03Z"), 100L, 500L, 2000L);
+        when(queryService.symbolRun(1L)).thenReturn(
+            new wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.DailySymbolRunDetail(null, measured, List.of()));
+        mockMvc.perform(get("/api/v1/admin/batch/binance/symbol-runs/1"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.timeline.featurePreparationDurationMs").value(100))
+            .andExpect(jsonPath("$.timeline.featureQueueDurationMs").value(500))
+            .andExpect(jsonPath("$.timeline.featureWriteDurationMs").value(2000))
+            .andExpect(jsonPath("$.timeline.featureCompletedAt").value("2026-09-14T00:00:03Z"));
+        var unknown = new wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.StageTimeline(
+            null, null, null, null, null, null);
+        when(queryService.symbolRun(2L)).thenReturn(
+            new wcwdfu.weasel.admin.batch.api.response.AdminBatchResponses.DailySymbolRunDetail(null, unknown, List.of()));
+        mockMvc.perform(get("/api/v1/admin/batch/binance/symbol-runs/2"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.timeline.featurePreparationDurationMs").value(org.hamcrest.Matchers.nullValue()))
+            .andExpect(jsonPath("$.timeline.featureQueueDurationMs").value(org.hamcrest.Matchers.nullValue()))
+            .andExpect(jsonPath("$.timeline.featureWriteDurationMs").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
     void currentLifecycleSummaryHasNoNewOrObservedOnField() throws Exception {
         when(lifecycleQueryService.lifecycleSummary("crypto", "BINANCE")).thenReturn(new SymbolLifecycleSummary(
             Instant.parse("2026-08-17T01:00:00Z"), "Asia/Seoul", 10, 3, 2, 1
