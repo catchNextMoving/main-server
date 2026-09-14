@@ -1,0 +1,44 @@
+name: 검색 SSE 도구 검증
+
+on:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - 'tools/loadtest/build-sse-k6.py'
+      - 'tools/loadtest/sse-transport.patch'
+      - 'tools/loadtest/search-load.js'
+      - 'tools/loadtest/search-contract.mjs'
+      - 'tools/loadtest/image-input.mjs'
+      - 'tools/loadtest/tests/search-contract.test.mjs'
+      - 'tools/loadtest/tests/test_search_load.py'
+      - 'tools/loadtest/tests/test_sse_builder.py'
+      - 'tools/loadtest/tests/test_tool_ownership.py'
+      - 'tools/loadtest/.gitattributes'
+      - '.gitattributes'
+      - '.github/workflows/search-sse-tools.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  sse-harness:
+    name: SSE 발생기와 최종 상태 검증
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: SSE 빌더 단위 검사
+        run: |
+          python3 -m unittest discover -s tools/loadtest/tests -p 'test_sse_builder.py'
+          python3 -m unittest discover -s tools/loadtest/tests -p 'test_tool_ownership.py'
+      - name: 고정 SSE 발생기 빌드
+        run: python3 tools/loadtest/build-sse-k6.py --os linux
+      - name: 이벤트 상관관계 검사
+        run: node --test tools/loadtest/tests/search-contract.test.mjs
+      - name: 실제 발생기로 로컬 SSE 모의 서버 검사
+        env:
+          K6_BIN: ${{ github.workspace }}/build/loadtest-tools/k6-sse
+        run: python3 -m unittest discover -s tools/loadtest/tests -p 'test_search_load.py' -v

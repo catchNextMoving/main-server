@@ -1,19 +1,24 @@
 package wcwdfu.weasel.search.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -95,6 +100,53 @@ class ChartSearchStreamServiceTest {
 
         assertThat(bufferedText(emitter)).doesNotContain("event:chart-search");
         verify(registry, times(1)).release(lease);
+    }
+
+    @Test
+    void failedEmitterCleanupDoesNotInterruptDeliveryAndReleasesResourcesOnce() throws IOException {
+        Lease failedLease = new Lease(1L, UUID.randomUUID(), UUID.randomUUID());
+        Lease healthyLease = new Lease(1L, UUID.randomUUID(), UUID.randomUUID());
+        when(registry.acquire(1L, null)).thenReturn(failedLease, healthyLease);
+        SseEmitter failedEmitter = mock(SseEmitter.class);
+        SseEmitter healthyEmitter = mock(SseEmitter.class);
+        AtomicInteger failedSendCount = new AtomicInteger();
+        doAnswer(ignored -> {
+            if (failedSendCount.incrementAndGet() >= 3) throw new IOException("client disconnected");
+            return null;
+        }).when(failedEmitter).send(any(SseEmitter.SseEventBuilder.class));
+        doThrow(new IllegalStateException("AsyncContext already failed")).when(failedEmitter).complete();
+        SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+        AtomicInteger emitterIndex = new AtomicInteger();
+        ChartSearchStreamService isolatedService = new ChartSearchStreamService(
+            queries, publisher, registry, meterRegistry, 1800000, 3000
+        ) {
+            @Override
+            SseEmitter createEmitter() {
+                return emitterIndex.getAndIncrement() == 0 ? failedEmitter : healthyEmitter;
+            }
+        };
+        isolatedService.subscribe("sub", 10L, null);
+        isolatedService.subscribe("sub", 10L, null);
+
+        assertThatCode(() -> isolatedService.deliver(1L, 10L, event())).doesNotThrowAnyException();
+
+        verify(failedEmitter, times(3)).send(any(SseEmitter.SseEventBuilder.class));
+        verify(healthyEmitter, times(3)).send(any(SseEmitter.SseEventBuilder.class));
+        verify(failedEmitter, times(1)).complete();
+        verify(registry, times(1)).release(failedLease);
+        assertThat(meterRegistry.get("weasel.search.sse.connections").gauge().value()).isEqualTo(1);
+        assertThat(meterRegistry.get("weasel.search.sse.duration").timer().count()).isEqualTo(1);
+
+        isolatedService.deliver(1L, 10L, event());
+        isolatedService.closeForShutdown();
+        isolatedService.closeForShutdown();
+
+        verify(failedEmitter, times(3)).send(any(SseEmitter.SseEventBuilder.class));
+        verify(healthyEmitter, times(5)).send(any(SseEmitter.SseEventBuilder.class));
+        verify(healthyEmitter, times(1)).complete();
+        verify(registry, times(1)).release(healthyLease);
+        assertThat(meterRegistry.get("weasel.search.sse.connections").gauge().value()).isZero();
+        assertThat(meterRegistry.get("weasel.search.sse.duration").timer().count()).isEqualTo(2);
     }
 
     @Test

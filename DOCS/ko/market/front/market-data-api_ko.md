@@ -30,6 +30,34 @@ GET /api/v1/market/**
 
 위 경로는 `SecurityConfig`에서 인증 없이 조회 가능하도록 허용한다.
 
+## HTTP 응답 압축
+
+`GET /api/v1/market/candles`와 `GET /api/v1/market/candles/latest`의 JSON은
+Spring Boot 내장 Tomcat 커넥터에서 gzip으로 전송할 수 있다. 조회 SQL, JSON 필드,
+숫자 정밀도, 시간 단위와 정렬 순서는 그대로 유지한다.
+
+- API 공통 `application.properties`에서 `server.compression.enabled=true`,
+  `server.compression.mime-types=application/json`, `server.compression.min-response-size=2KB`를 사용한다.
+  경로별 필터가 아니므로 catalog를 포함한 다른 `application/json` 응답에도 같은 정책이 적용된다.
+- 클라이언트가 `Accept-Encoding: gzip`을 허용하면 적격 응답에 `Content-Encoding: gzip`과
+  `Vary: Accept-Encoding`이 붙는다. `Content-Type`은 `application/json`이다.
+  헤더가 없거나 `identity`, gzip 미지원 인코딩, `gzip;q=0`을 요청하면 비압축 JSON을 반환한다.
+- 2KB 기준은 커넥터가 알고 있는 `Content-Length`에 적용된다. MVC JSON처럼 길이가 미리 정해지지
+  않은 응답은 작은 본문도 압축될 수 있다. 길이를 재려고 애플리케이션에서 본문 전체를 버퍼링하지 않는다.
+- `text/event-stream`은 압축 MIME 목록에 없다. 검색 SSE의 `Cache-Control: no-cache, no-transform`,
+  `X-Accel-Buffering: no`와 이벤트 flush 동작을 유지한다. 이미지 등 바이너리 응답도 대상에서 제외한다.
+- 브라우저가 인코딩 협상과 gzip 해제를 처리하므로 기존 `fetch`/JSON 파싱을 유지한다.
+  프런트엔드에서 `Accept-Encoding`을 직접 설정하거나 gzip 해제 라이브러리를 추가할 필요가 없다.
+  원시 HTTP 클라이언트는 `Content-Encoding`을 보고 압축을 해제하거나 `identity`를 요청한다.
+
+중앙 프록시는 요청의 `Accept-Encoding`과 응답의 `Content-Encoding`, `Vary`를 보존해야 한다.
+빈 `Accept-Encoding`으로 upstream 협상을 막거나 압축 본문에서 인코딩 헤더만 제거하면 안 된다.
+중앙 Nginx 원본은 별도 배포 저장소에서 관리하며, 이 구현은 운영 프록시 설정을 변경하지 않는다.
+프록시를 통한 실제 전달 여부는 배포 시 별도로 확인한다.
+
+설정 근거: [Spring Boot 서버 속성](https://docs.spring.io/spring-boot/appendix/application-properties/),
+[Tomcat HTTP 커넥터](https://tomcat.apache.org/tomcat-11.0-doc/config/http.html).
+
 ## API 1. Catalog 조회
 
 ```text
@@ -269,9 +297,19 @@ MARKET_CANDLE_RANGE_TOO_LARGE
 
 ## 검증
 
-아래 검증은 통과했다.
+외부 DB·Redis 없이 실제 로컬 Tomcat과 실제 컨트롤러를 사용하는 압축 계약 검증:
 
 ```text
-.\gradlew.bat :weasel-api:test --tests wcwdfu.weasel.market.MarketDataQueryServiceTest
-.\gradlew.bat assemble -x test
+.\gradlew.bat :weasel-api:test --tests wcwdfu.weasel.market.api.MarketCandleCompressionTest --tests wcwdfu.weasel.market.api.MarketControllerCatalogContractTest --tests wcwdfu.weasel.market.MarketDataQueryServiceTest
 ```
+
+압축 테스트는 실제 API 공통 설정을 로드하고 조회 서비스와 SSE 구독 서비스만 대체한다.
+380봉(일반 조회), 1,000봉(추가 조회), 5,000봉(대량 응답 진단) fixture로 두 경로의 gzip 협상,
+압축 해제 후 비압축 본문과의 바이트 동일성, JSON 데이터·숫자 정밀도, `Vary`, 비압축 요청 호환성을 검증한다.
+조회 범위와 limit은 fixture 크기에 맞춰 검사하며, 브라우저 형태의 복수 인코딩·gzip 가중치 협상과
+빈 결과·1봉 응답의 호환성도 검증한다.
+실제 SSE 컨트롤러의 4KB 이상 이벤트가 스트림 완료 전 비압축으로 전달되는지도 검증한다.
+5,000봉을 일반 페이지 크기로 제안하는 것은 아니다.
+
+이 검증은 전송 계약에 대한 로컬 증거이며 운영 DB 조회, 중앙 Nginx 경유, 브라우저 E2E 또는 부하 측정이 아니다.
+운영 CPU 비용, 지연 시간, 최대 처리량과 네트워크 병목 개선 정도는 측정하지 않았다.

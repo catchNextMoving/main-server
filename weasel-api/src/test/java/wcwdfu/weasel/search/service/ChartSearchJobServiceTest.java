@@ -116,21 +116,32 @@ class ChartSearchJobServiceTest {
     }
 
     @Test
-    void failIfActiveReleasesTheLeaseAndDeletesTheAnalysisImage() {
+    void capacityFailureReleasesResourcesAndPublishesItsPublicCode() {
         ChartSearchRequest request = pendingRequestWithAnalysisImage();
         when(searchRequestRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(request));
 
         boolean failed = service.failIfActive(
             100L,
-            ChartSearchErrorCode.UNKNOWN_SEARCH_ERROR,
-            "queue full"
+            ChartSearchErrorCode.SEARCH_CAPACITY_EXCEEDED,
+            "Chart search executor capacity is temporarily full."
         );
 
         assertThat(failed).isTrue();
         assertThat(request.getStatus()).isEqualTo(ChartSearchRequestStatus.FAILED);
+        assertThat(request.getErrorCode()).isEqualTo("SEARCH_CAPACITY_EXCEEDED");
+        assertThat(request.getAssistantMessage().getContentJson())
+            .containsEntry("status", "FAILED")
+            .containsEntry("errorCode", "SEARCH_CAPACITY_EXCEEDED")
+            .containsEntry("message", null)
+            .doesNotContainKey("errorMessage");
         assertThat(request.getLeaseExpiresAt()).isNull();
         assertThat(request.getAnalysisImageJson()).containsKey("deletedAt");
         verify(attachmentStorage).delete("LOCAL", "analysis-images/test/analysis.jpg");
+        ArgumentCaptor<ChartSearchStreamEvent> event = ArgumentCaptor.forClass(ChartSearchStreamEvent.class);
+        verify(streamService).publish(eq(1L), eq(10L), event.capture());
+        assertThat(event.getValue().status()).isEqualTo("FAILED");
+        assertThat(event.getValue().assistantContentJson())
+            .containsEntry("errorCode", "SEARCH_CAPACITY_EXCEEDED");
     }
 
     @Test

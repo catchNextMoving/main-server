@@ -1,6 +1,7 @@
 package wcwdfu.weasel.search.domain;
 
 public enum ChartSearchErrorCode {
+    SEARCH_CAPACITY_EXCEEDED,
     SEARCH_ENGINE_UNAVAILABLE,
     SEARCH_ENGINE_TIMEOUT,
     IMAGE_ANALYSIS_FAILED,

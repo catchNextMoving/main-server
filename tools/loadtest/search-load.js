@@ -2,11 +2,17 @@ import http from 'k6/http';
 import sse from 'k6/x/sse';
 import { sleep } from 'k6';
 import exec from 'k6/execution';
+import { sha256 } from 'k6/crypto';
 import { Counter, Rate, Trend } from 'k6/metrics';
 import { multipartText, matchEvent, verifyStatus, validateManifest, terminalStates, successfulResult } from './search-contract.mjs';
+import { parseImages, imageForRequest } from './image-input.mjs';
 
 const manifest = JSON.parse(open(__ENV.LOAD_TEST_MANIFEST));
-const image = open(__ENV.LOAD_TEST_IMAGE, 'b');
+const images = parseImages(__ENV.LOAD_TEST_IMAGE, __ENV.LOAD_TEST_IMAGES).map(input => {
+  const data = open(input.path, 'b');
+  if (!data.byteLength) throw new Error('Image file is empty: ' + input.name);
+  return { ...input, data, sha256: sha256(data, 'hex') };
+});
 const users = Number(__ENV.LOAD_TEST_USERS || 4);
 const mode = __ENV.LOAD_TEST_MODE || 'smoke';
 const durationSeconds = Number(__ENV.LOAD_TEST_SECONDS || 120);
@@ -107,7 +113,10 @@ export default function () {
   let streamAttempts = 0, measurementEnd = null;
 
   function submit(client) {
-    active = { startedAt: Date.now(), messageId: null, requestId: null, event: null, observedAt: null };
+    // Each closed-session VU starts at image 1. Arrival iterations rotate globally.
+    const image = imageForRequest(images, mode === 'arrival' ? exec.scenario.iterationInTest : records.length);
+    active = { startedAt: Date.now(), messageId: null, requestId: null, event: null, observedAt: null,
+      imageName: image.name, imageIndex: image.index, imageSha256: image.sha256 };
     records.push(active); // Ambiguous submissions are retained, never retried.
     client.setTimeout(timeoutSeconds * 1000);
     attempts.add(1);
@@ -117,7 +126,7 @@ export default function () {
         searchProfile: 'fixed_window', timeframeMode: 'ANY_TIMEFRAME', symbolMode: 'ANY_SYMBOL',
         assetScope: 'ANY_ASSET_CLASS', instrumentTypeScope: 'ANY', productFormScope: 'ANY',
       } }), 'settings.json', 'application/json'),
-      images: http.file(image, 'fixture.png', 'image/png'),
+      images: http.file(image.data, image.name, image.contentType),
     }, params('search_submit', true));
     admission.add(Date.now() - active.startedAt);
     active.messageId = decode(submitted).id;
@@ -233,6 +242,7 @@ export default function () {
     else fatal = fatal || new Error(reason || 'SSE completion and final status do not agree');
     console.log(JSON.stringify({ type: 'search_record', runId: manifest.runId, userId: account.userId,
       threadId, messageId: record.messageId, requestId: record.requestId, startedAt: record.startedAt,
+      imageName: record.imageName, imageIndex: record.imageIndex, imageSha256: record.imageSha256,
       observedAt: record.observedAt, source: record.source, sseStatus: record.event?.status,
       status: status?.status, createdAt: status?.createdAt, completedAt: status?.completedAt, success }));
   }

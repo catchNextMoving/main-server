@@ -111,7 +111,7 @@ Idempotency-Key: chart-search:{requestId}:results
 }
 ```
 
-Spring은 대문자 machine code를 파싱하고 `SEARCH_ENGINE_UNAVAILABLE`, `SEARCH_ENGINE_TIMEOUT`, `IMAGE_ANALYSIS_FAILED`, `PATTERN_EXTRACTION_FAILED`, `INVALID_REQUEST`, `UNKNOWN_SEARCH_ERROR` 중 하나의 공개 도메인 코드로 변환한다. 원본 machine code와 진단 메시지는 내부 장애 분석용으로만 유지하고 사용자 응답에는 노출하지 않는다.
+Spring은 대문자 machine code를 파싱하고 `SEARCH_ENGINE_UNAVAILABLE`, `SEARCH_ENGINE_TIMEOUT`, `IMAGE_ANALYSIS_FAILED`, `PATTERN_EXTRACTION_FAILED`, `INVALID_REQUEST`, `UNKNOWN_SEARCH_ERROR` 중 하나의 공개 도메인 코드로 변환한다. 메인서버 실행기 대기열 포화는 별도 공개 코드 `SEARCH_CAPACITY_EXCEEDED`로 변환한다. 원본 machine code와 진단 메시지는 내부 장애 분석용으로만 유지하고 사용자 응답에는 노출하지 않는다.
 
 ## Redis 역할 분리
 

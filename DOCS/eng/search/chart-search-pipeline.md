@@ -101,9 +101,11 @@ of two active searches.
 
 These defaults are a load-testing starting point, not a throughput or latency guarantee.
 Check search-engine and database capacity before increasing workers. On saturation,
-the existing launcher terminates the job as `FAILED / UNKNOWN_SEARCH_ERROR`; it does
+the launcher terminates the job as `FAILED / SEARCH_CAPACITY_EXCEEDED`; it does
 not run the work on the submitting thread or silently discard it. HTTP admission
-success must not be counted as completed-search success.
+success must not be counted as completed-search success. The public code is persisted
+and delivered through SSE, polling, and reconnect snapshots so the frontend can show
+a localized high-traffic retry-later message without rendering internal diagnostics.
 
 Compare `executor_active_threads`, `executor_queued_tasks`, completed searches per
 second, queue wait, and search-engine stage latency. Queue size divided by completion

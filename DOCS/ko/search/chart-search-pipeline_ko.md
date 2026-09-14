@@ -63,8 +63,10 @@ SSE 완료가 없으면 최종 상태 API가 성공이어도 실패다. 검색 �
 
 기본값은 부하 실험의 출발점이며 처리량이나 응답시간 보장이 아니다. 검색 엔진과 DB의
 수용량을 확인하지 않고 스레드를 늘리지 않는다. 대기열이 가득 차면 기존 launcher가
-`FAILED / UNKNOWN_SEARCH_ERROR`로 종료하며, 요청 스레드에서 대신 실행하거나 조용히 버리지 않는다.
-검색 접수 HTTP 성공만으로 검색 성공을 집계하지 않는다.
+`FAILED / SEARCH_CAPACITY_EXCEEDED`로 종료하며, 요청 스레드에서 대신 실행하거나 조용히 버리지 않는다.
+공개 코드는 DB에 저장하고 SSE, polling, 재연결 snapshot에 동일하게 전달하므로 프론트는 내부 진단
+문장을 노출하지 않고 현재 언어의 요청 과다·잠시 후 재시도 안내를 표시한다. 검색 접수 HTTP 성공만으로
+검색 성공을 집계하지 않는다.
 
 튜닝할 때 `executor_active_threads`, `executor_queued_tasks`, 검색 완료 처리량, 큐 대기시간과
 검색 엔진 단계별 지연을 함께 비교한다. `대기열 크기 / 완료 처리량`은 포화 상태의 대기시간을
@@ -444,9 +446,10 @@ query/appliedOptions/warnings/missingFields
 top-N 후보별 row는 MVP에서 만들지 않는다.
 
 ## 에러와 확인 필요 상태
-메인 서버가 프론트에 제공하는 `FAILED` 공개 오류 코드는 아래 6개다.
+메인 서버가 프론트에 제공하는 `FAILED` 공개 오류 코드는 아래 7개다.
 
 ```text
+SEARCH_CAPACITY_EXCEEDED
 SEARCH_ENGINE_UNAVAILABLE
 SEARCH_ENGINE_TIMEOUT
 IMAGE_ANALYSIS_FAILED
@@ -455,7 +458,7 @@ INVALID_REQUEST
 UNKNOWN_SEARCH_ERROR
 ```
 
-현재 메인 서버는 일반 실패를 `FAILED`로 처리하고 검색엔진 서버의 내부 코드를 공개 코드로 변환한다. 사용자용 문장은 응답에 포함하지 않으며 프론트가 현재 언어로 번역한다. 검색엔진 서버가 `needs_clarification`을 반환하면 `NEEDS_INPUT`으로 저장한다.
+현재 메인 서버는 일반 실패를 `FAILED`로 처리하고 검색엔진 서버의 내부 코드 또는 자체 실행기 포화를 공개 코드로 변환한다. 사용자용 문장은 응답에 포함하지 않으며 프론트가 현재 언어로 번역한다. 검색엔진 서버가 `needs_clarification`을 반환하면 `NEEDS_INPUT`으로 저장한다.
 
 ## 현재 구현 상태
 구현됨:
