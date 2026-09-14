@@ -477,7 +477,7 @@ Failed:
 }
 ```
 
-For `FAILED`, translate the public `errorCode` in the frontend. Supported codes are `SEARCH_ENGINE_UNAVAILABLE`, `SEARCH_ENGINE_TIMEOUT`, `IMAGE_ANALYSIS_FAILED`, `PATTERN_EXTRACTION_FAILED`, `INVALID_REQUEST`, and `UNKNOWN_SEARCH_ERROR`. Treat missing or unknown codes as `UNKNOWN_SEARCH_ERROR`; do not render backend diagnostic text.
+For `FAILED`, translate the public `errorCode` in the frontend. Supported codes are `SEARCH_CAPACITY_EXCEEDED`, `SEARCH_ENGINE_UNAVAILABLE`, `SEARCH_ENGINE_TIMEOUT`, `IMAGE_ANALYSIS_FAILED`, `PATTERN_EXTRACTION_FAILED`, `INVALID_REQUEST`, and `UNKNOWN_SEARCH_ERROR`. Treat missing or unknown codes as `UNKNOWN_SEARCH_ERROR`; do not render backend diagnostic text. `SEARCH_CAPACITY_EXCEEDED` should ask the user to try again shortly without automatically resubmitting the search.
 
 ## Frontend Rules
 ```text

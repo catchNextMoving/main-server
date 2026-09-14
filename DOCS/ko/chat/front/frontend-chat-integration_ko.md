@@ -500,7 +500,7 @@ SSE 재연결 실패, 새로고침, 또는 특정 요청의 최종 상태 확인
 }
 ```
 
-`FAILED`는 프론트에서 공개 `errorCode`를 현재 언어로 번역한다. 지원 코드는 `SEARCH_ENGINE_UNAVAILABLE`, `SEARCH_ENGINE_TIMEOUT`, `IMAGE_ANALYSIS_FAILED`, `PATTERN_EXTRACTION_FAILED`, `INVALID_REQUEST`, `UNKNOWN_SEARCH_ERROR`다. 코드가 없거나 알 수 없으면 `UNKNOWN_SEARCH_ERROR`로 처리하고 백엔드 진단 문장은 렌더링하지 않는다.
+`FAILED`는 프론트에서 공개 `errorCode`를 현재 언어로 번역한다. 지원 코드는 `SEARCH_CAPACITY_EXCEEDED`, `SEARCH_ENGINE_UNAVAILABLE`, `SEARCH_ENGINE_TIMEOUT`, `IMAGE_ANALYSIS_FAILED`, `PATTERN_EXTRACTION_FAILED`, `INVALID_REQUEST`, `UNKNOWN_SEARCH_ERROR`다. 코드가 없거나 알 수 없으면 `UNKNOWN_SEARCH_ERROR`로 처리하고 백엔드 진단 문장은 렌더링하지 않는다. `SEARCH_CAPACITY_EXCEEDED`는 현재 검색 요청이 많으므로 잠시 후 다시 시도해 달라고 안내하되 검색을 자동 재제출하지 않는다.
 
 ## 프론트 규칙
 ```text
