@@ -46,6 +46,7 @@ class ChartWindowFeatureCalculator {
         double priceChangePct = lastClose.subtract(firstClose)
             .divide(firstClose, MathContext.DECIMAL64)
             .doubleValue();
+        VolumeStatistics volume = volumeStatistics(candles);
 
         return new ChartWindowFeatureRow(
             symbol.id(),
@@ -60,11 +61,11 @@ class ChartWindowFeatureCalculator {
             vectorLiteral(embedding),
             finite(priceChangePct),
             volatility(logCloses),
-            avgQuoteVolume(candles),
-            maxQuoteVolume(candles),
-            totalQuoteVolume(candles),
-            volumeSpikeRatio(candles),
-            volumeTrendSlope(candles)
+            volume.average(),
+            volume.maximum(),
+            volume.total(),
+            volumeSpikeRatio(volume),
+            volumeTrendSlope(candles, volume.average().doubleValue())
         );
     }
 
@@ -106,38 +107,30 @@ class ChartWindowFeatureCalculator {
         return finite(Math.sqrt(variance));
     }
 
-    private BigDecimal avgQuoteVolume(List<ChartWindowFeatureCandle> candles) {
-        return totalQuoteVolume(candles).divide(BigDecimal.valueOf(candles.size()), MathContext.DECIMAL64);
-    }
-
-    private BigDecimal maxQuoteVolume(List<ChartWindowFeatureCandle> candles) {
-        return candles.stream()
-            .map(this::quoteVolume)
-            .max(BigDecimal::compareTo)
-            .orElse(BigDecimal.ZERO);
-    }
-
-    private BigDecimal totalQuoteVolume(List<ChartWindowFeatureCandle> candles) {
+    private VolumeStatistics volumeStatistics(List<ChartWindowFeatureCandle> candles) {
         BigDecimal total = BigDecimal.ZERO;
+        BigDecimal maximum = quoteVolume(candles.getFirst());
         for (ChartWindowFeatureCandle candle : candles) {
-            total = total.add(quoteVolume(candle));
+            BigDecimal value = quoteVolume(candle);
+            total = total.add(value);
+            if (value.compareTo(maximum) > 0) maximum = value;
         }
-        return total;
+        return new VolumeStatistics(total, maximum,
+            total.divide(BigDecimal.valueOf(candles.size()), MathContext.DECIMAL64));
     }
 
-    private double volumeSpikeRatio(List<ChartWindowFeatureCandle> candles) {
-        double avg = avgQuoteVolume(candles).doubleValue();
+    private double volumeSpikeRatio(VolumeStatistics volume) {
+        double avg = volume.average().doubleValue();
         if (avg <= 0.0) {
             return 0.0;
         }
-        return finite(maxQuoteVolume(candles).doubleValue() / avg);
+        return finite(volume.maximum().doubleValue() / avg);
     }
 
-    private double volumeTrendSlope(List<ChartWindowFeatureCandle> candles) {
+    private double volumeTrendSlope(List<ChartWindowFeatureCandle> candles, double avg) {
         if (candles.size() < 2) {
             return 0.0;
         }
-        double avg = avgQuoteVolume(candles).doubleValue();
         if (avg <= 0.0) {
             return 0.0;
         }
@@ -195,5 +188,8 @@ class ChartWindowFeatureCalculator {
         double upperWickRatio,
         double lowerWickRatio
     ) {
+    }
+
+    private record VolumeStatistics(BigDecimal total, BigDecimal maximum, BigDecimal average) {
     }
 }

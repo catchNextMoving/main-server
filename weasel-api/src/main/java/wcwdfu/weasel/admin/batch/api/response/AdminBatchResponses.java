@@ -346,8 +346,17 @@ public final class AdminBatchResponses {
         Instant aggregationStartedAt,
         Instant aggregationCompletedAt,
         Instant featureStartedAt,
-        Instant featureCompletedAt
+        Instant featureCompletedAt,
+        Long featurePreparationDurationMs,
+        Long featureQueueDurationMs,
+        Long featureWriteDurationMs
     ) {
+        public StageTimeline(Instant ingestionStartedAt, Instant ingestionCompletedAt,
+            Instant aggregationStartedAt, Instant aggregationCompletedAt,
+            Instant featureStartedAt, Instant featureCompletedAt) {
+            this(ingestionStartedAt, ingestionCompletedAt, aggregationStartedAt, aggregationCompletedAt,
+                featureStartedAt, featureCompletedAt, null, null, null);
+        }
     }
 
     public record ExpectedFile(

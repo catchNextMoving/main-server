@@ -3,6 +3,7 @@ package wcwdfu.weasel.batch.binance.ingestion.persistence;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.BatchPreparedStatementSetter;
@@ -10,6 +11,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import wcwdfu.weasel.batch.binance.ingestion.parsing.ParsedKlineCandle;
+import wcwdfu.weasel.batch.jdbc.JdbcBatchResults;
 
 @Component
 @RequiredArgsConstructor
@@ -99,20 +101,16 @@ public class BinanceKlineCandleWriter {
             }
         });
 
-        int affectedRows = 0;
-        for (int result : results) {
-            if (result > 0) {
-                affectedRows += result;
-            }
-        }
-        return affectedRows;
+        return JdbcBatchResults.countSingleRowUpserts(results);
     }
 
-    public int countBySourceFileId(Long sourceFileId) {
+    public int countBySourceFileId(Long sourceFileId, Instant periodStart, Instant periodEnd) {
         Integer count = jdbcTemplate.queryForObject(
-            "select count(*) from kline_candle where source_file_id = ?",
+            "select count(*) from kline_candle where source_file_id = ? and open_time >= ? and open_time < ?",
             Integer.class,
-            sourceFileId
+            sourceFileId,
+            Timestamp.from(periodStart),
+            Timestamp.from(periodEnd)
         );
         return count == null ? 0 : count;
     }

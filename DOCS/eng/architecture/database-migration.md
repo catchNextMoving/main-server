@@ -72,6 +72,6 @@ and application data and the physical schema were not changed. After aligning th
 at V19, the new V20 removes only the candle lookup index duplicated by the primary key. Candle rows and the
 primary key remain unchanged.
 
-The current latest migration is V38. It stores the account tier at search admission in `chart_search_request.account_tier`.
+V38 is the search account-tier migration. It stores the account tier at search admission in `chart_search_request.account_tier`.
 Existing searches and inserts from older servers default to `FREE`; only `FREE` / `PAID` are allowed.
-Future schema changes must start at V39 instead of editing an applied migration.
+The latest migration in this branch is V38.1, adding three nullable bigint duration columns for daily symbol feature processing. V39 is reserved by the separate search V2 branch. A development database already at V39 requires out-of-order for this local migration invocation only; do not change the global default. Never edit applied migrations. See the [timing contract](../batch/feature-stage-monitoring.md).

@@ -71,6 +71,6 @@ V17~V19를 `repair`하고 구형 V20~V26 이력 7행을 제거했다. 캔들 및
 물리 스키마는 변경하지 않았다. 당시 로컬 DB와 신규 빈 DB를 V19에 맞춘 뒤, 새 V20으로
 기본키 인덱스와 중복된 캔들 lookup 인덱스만 제거한다. 캔들 row나 기본키는 변경하지 않는다.
 
-현재 최신 migration은 V38이다. `chart_search_request.account_tier`에 검색 접수 당시 이용 등급을 저장한다.
+V38은 검색 접수 등급 migration이다. `chart_search_request.account_tier`에 검색 접수 당시 이용 등급을 저장한다.
 기존 검색 기록과 이전 서버의 요청은 `FREE`를 기본값으로 사용하고, `FREE` / `PAID`만 허용한다.
-이후 스키마 변경은 기존 적용 migration을 수정하지 않고 V39부터 추가한다.
+현재 브랜치의 최신 migration은 V38.1이다. 일일 종목 실행의 준비·큐 대기·저장 시간을 nullable bigint 세 컬럼으로 기록한다. V39는 별도 검색 V2 브랜치에 예약되어 있어 V38.1을 사용한다. V39가 이미 적용된 개발 DB는 이 로컬 migration 실행에만 out-of-order 허용이 필요하며, 전역 기본값은 바꾸지 않는다. 기존 적용 migration은 수정하지 않는다. [세부 계약](../batch/feature-stage-monitoring_ko.md)을 참조한다.

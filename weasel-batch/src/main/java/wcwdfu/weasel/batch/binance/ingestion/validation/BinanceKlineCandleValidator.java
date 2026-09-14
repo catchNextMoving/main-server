@@ -2,8 +2,6 @@ package wcwdfu.weasel.batch.binance.ingestion.validation;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -11,7 +9,6 @@ import java.util.Map;
 import org.springframework.stereotype.Component;
 import wcwdfu.weasel.batch.binance.ingestion.BinanceKlineIngestionRequest;
 import wcwdfu.weasel.batch.binance.ingestion.parsing.ParsedKlineCandle;
-import wcwdfu.weasel.market.datafile.domain.MarketDataPeriodType;
 
 @Component
 public class BinanceKlineCandleValidator {
@@ -25,16 +22,8 @@ public class BinanceKlineCandleValidator {
             throw new IllegalStateException("Binance kline file contains no candle rows.");
         }
 
-        LocalDate normalizedPeriodStart = request.periodType() == MarketDataPeriodType.DAILY
-            ? request.periodStart()
-            : request.periodStart().withDayOfMonth(1);
-        Instant periodStart = normalizedPeriodStart.atStartOfDay().toInstant(ZoneOffset.UTC);
-        Instant periodEnd = request.periodType() == MarketDataPeriodType.DAILY
-            ? request.periodStart().plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC)
-            : normalizedPeriodStart
-                .plusMonths(1)
-                .atStartOfDay()
-                .toInstant(ZoneOffset.UTC);
+        Instant periodStart = request.periodStartTime();
+        Instant periodEnd = request.periodEndTime();
         Duration intervalDuration = Duration.ofMinutes(intervalDurationMinutes);
 
         List<Instant> duplicateOpenTimes = new ArrayList<>();

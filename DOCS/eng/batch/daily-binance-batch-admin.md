@@ -188,3 +188,5 @@ do not use this lock.
 - Accept `NOT_TRADING` in current-symbol filters and never present `BREAK`, `HALT`, or `UNKNOWN` as tradable.
 - Use `statusGroup=UNFINISHED`; do not filter only the downloaded page in the browser.
 - Render all error messages as plain text, never as HTML.
+
+See [feature stage timing](feature-stage-monitoring.md) for preparation, queue, and storage durations on symbol detail timelines.

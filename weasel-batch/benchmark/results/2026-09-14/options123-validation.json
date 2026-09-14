@@ -1,0 +1,54 @@
+{
+  "tests": {
+    "smallTest": {
+      "tests": 191,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "mediumTest": {
+      "tests": 2,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "daily_runs": {
+    "option1-grouped": {
+      "tests": 1,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "option2-skipdelete": {
+      "tests": 1,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "option3-walpglz": {
+      "tests": 1,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "all_vectors_verified": 75892,
+  "hnsw_indexes": 172,
+  "hnsw_invalid": 0,
+  "hnsw_definition_md5": "84386cf78043e82b83f3859537991ed4",
+  "final_settings": {
+    "shared_buffers": "128MB",
+    "max_wal_size": "1GB",
+    "wal_compression": "off",
+    "grouped_inserts_default": false,
+    "skip_empty_deletes_default": false,
+    "write_concurrency": 8
+  },
+  "measured_sources_unchanged": true,
+  "calculator_and_policy_unchanged": true,
+  "bootJar": {
+    "bytes": 53337055,
+    "sha256": "13990085803c51434b956c2717bb5d8adba0c787f128b977ea68c022864b895e"
+  }
+}

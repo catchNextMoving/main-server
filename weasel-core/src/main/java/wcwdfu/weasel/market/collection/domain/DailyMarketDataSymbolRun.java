@@ -98,6 +98,15 @@ public class DailyMarketDataSymbolRun {
     @Column(name = "feature_completed_at")
     private Instant featureCompletedAt;
 
+    @Column(name = "feature_preparation_duration_ms")
+    private Long featurePreparationDurationMs;
+
+    @Column(name = "feature_queue_duration_ms")
+    private Long featureQueueDurationMs;
+
+    @Column(name = "feature_write_duration_ms")
+    private Long featureWriteDurationMs;
+
     @Column(name = "completed_at")
     private Instant completedAt;
 
@@ -165,6 +174,12 @@ public class DailyMarketDataSymbolRun {
     public Long getId() {
         return id;
     }
+
+    public Long getFeaturePreparationDurationMs() { return featurePreparationDurationMs; }
+
+    public Long getFeatureQueueDurationMs() { return featureQueueDurationMs; }
+
+    public Long getFeatureWriteDurationMs() { return featureWriteDurationMs; }
 
     public DailyMarketDataRun getDailyRun() {
         return dailyRun;
@@ -504,6 +519,11 @@ public class DailyMarketDataSymbolRun {
         long skippedFeatureCount,
         Instant completedAt
     ) {
+        completeFeatures(executionToken, generatedFeatureCount, affectedFeatureCount, skippedFeatureCount, completedAt, null);
+    }
+
+    public void completeFeatures(String executionToken, long generatedFeatureCount, long affectedFeatureCount,
+        long skippedFeatureCount, Instant completedAt, FeatureStageDurations durations) {
         requireOwnedStage(executionToken, DailyMarketDataRunStatus.GENERATING_FEATURES);
         if (generatedFeatureCount < 0 || affectedFeatureCount < 0 || skippedFeatureCount < 0) {
             throw new IllegalArgumentException("Feature result counts must not be negative.");
@@ -511,6 +531,9 @@ public class DailyMarketDataSymbolRun {
         this.generatedFeatureCount = generatedFeatureCount;
         this.affectedFeatureCount = affectedFeatureCount;
         this.skippedFeatureCount = skippedFeatureCount;
+        featurePreparationDurationMs = durations == null ? null : durations.preparationMs();
+        featureQueueDurationMs = durations == null ? null : durations.queueMs();
+        featureWriteDurationMs = durations == null ? null : durations.writeMs();
         featureCompletedAt = completedAt;
         this.completedAt = completedAt;
         clearPipelineFailure();

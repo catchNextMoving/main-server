@@ -103,7 +103,8 @@ public class DailyMarketDataSymbolRunStateService {
             result.generatedWindowCount(),
             result.affectedRowCount(),
             result.skippedWindowCount(),
-            Instant.now(clock)
+            Instant.now(clock),
+            result.durations()
         );
         symbolRunRepository.saveAndFlush(symbolRun);
     }

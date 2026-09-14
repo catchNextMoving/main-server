@@ -4,6 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -40,7 +45,7 @@ class ChartWindowFeatureGenerationServiceTest {
         ChartWindowFeatureGenerationService service = new ChartWindowFeatureGenerationService(
             jdbcTemplate,
             new ChartWindowFeatureCalculator(),
-            mock(ChartWindowFeatureWriter.class)
+            mock(ChartWindowFeatureWriter.class), mock(ChartWindowFeatureWriteCoordinator.class)
         );
 
         service.generate(new ChartWindowFeatureGenerationRequest(
@@ -82,7 +87,7 @@ class ChartWindowFeatureGenerationServiceTest {
         ChartWindowFeatureGenerationService service = new ChartWindowFeatureGenerationService(
             jdbcTemplate,
             new ChartWindowFeatureCalculator(),
-            writer
+            writer, new ChartWindowFeatureWriteCoordinator(new ChartWindowFeatureSymbolWriter(writer), 8)
         );
 
         ChartWindowFeatureGenerationResult result = service.generate(new ChartWindowFeatureGenerationRequest(
@@ -121,10 +126,11 @@ class ChartWindowFeatureGenerationServiceTest {
             });
 
         CompleteWriter writer = new CompleteWriter();
+        ChartWindowFeatureCalculator calculator = spy(new ChartWindowFeatureCalculator());
         ChartWindowFeatureGenerationService service = new ChartWindowFeatureGenerationService(
             jdbcTemplate,
-            new ChartWindowFeatureCalculator(),
-            writer
+            calculator,
+            writer, new ChartWindowFeatureWriteCoordinator(new ChartWindowFeatureSymbolWriter(writer), 8)
         );
 
         ChartWindowFeatureGenerationResult result = service.generate(new ChartWindowFeatureGenerationRequest(
@@ -144,6 +150,37 @@ class ChartWindowFeatureGenerationServiceTest {
         assertThat(result.affectedRowCount()).isZero();
         assertThat(result.skippedWindowCount()).isEqualTo(1L);
         assertThat(writer.upsertCallCount()).isZero();
+        verifyNoInteractions(calculator);
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void excludesOldSmallWindowsBeforeComputingTheirVectors() {
+        NamedParameterJdbcTemplate jdbcTemplate = mock(NamedParameterJdbcTemplate.class);
+        when(jdbcTemplate.query(anyString(), any(Map.class), any(RowMapper.class))).thenAnswer(invocation -> {
+            String sql = invocation.getArgument(0, String.class);
+            if (sql.contains("from market_symbol")) {
+                return List.of(new ChartWindowFeatureSymbol(1L, "BINANCE", "SPOT", "BTCUSDT"));
+            }
+            if (sql.contains("limit 1")) return List.of(Instant.parse("2024-04-01T00:00:00Z"));
+            return candles(Instant.parse("2024-04-25T01:00:00Z"), 167);
+        });
+        CapturingWriter writer = new CapturingWriter();
+        ChartWindowFeatureCalculator calculator = spy(new ChartWindowFeatureCalculator());
+        var coordinator = spy(new ChartWindowFeatureWriteCoordinator(new ChartWindowFeatureSymbolWriter(writer), 8));
+        var service = new ChartWindowFeatureGenerationService(jdbcTemplate, calculator, writer,
+            coordinator);
+        var result = service.generate(new ChartWindowFeatureGenerationRequest(
+            List.of(), List.of(), List.of(), List.of("1h"), List.of(12, 144), 1, "chart-window-v1",
+            Instant.parse("2024-05-01T00:00:00Z"), Instant.parse("2024-05-02T00:00:00Z")));
+        assertThat(result.generatedWindowCount()).isEqualTo(8);
+        assertThat(writer.rows()).allMatch(row -> row.windowEndTime().isAfter(Instant.parse("2024-05-01T00:00:00Z")));
+        verify(calculator, times(8)).calculate(any(), anyString(), anyInt(), anyString(), any());
+        verify(coordinator, times(1)).replaceAllMeasured(org.mockito.ArgumentMatchers.argThat(plan -> plan.size() == 2));
+        assertThat(result.durations()).isNotNull();
+        assertThat(result.durations().preparationMs()).isNotNegative();
+        assertThat(result.durations().queueMs()).isNotNegative();
+        assertThat(result.durations().writeMs()).isNotNegative();
     }
 
     @Test
@@ -166,7 +203,7 @@ class ChartWindowFeatureGenerationServiceTest {
         ChartWindowFeatureGenerationService service = new ChartWindowFeatureGenerationService(
             jdbcTemplate,
             new ChartWindowFeatureCalculator(),
-            writer
+            writer, new ChartWindowFeatureWriteCoordinator(new ChartWindowFeatureSymbolWriter(writer), 8)
         );
 
         ChartWindowFeatureGenerationResult result = service.generate(new ChartWindowFeatureGenerationRequest(
@@ -213,7 +250,7 @@ class ChartWindowFeatureGenerationServiceTest {
         ChartWindowFeatureGenerationService service = new ChartWindowFeatureGenerationService(
             jdbcTemplate,
             new ChartWindowFeatureCalculator(),
-            writer
+            writer, new ChartWindowFeatureWriteCoordinator(new ChartWindowFeatureSymbolWriter(writer), 8)
         );
 
         ChartWindowFeatureGenerationResult result = service.generate(new ChartWindowFeatureGenerationRequest(
@@ -263,7 +300,7 @@ class ChartWindowFeatureGenerationServiceTest {
         ChartWindowFeatureGenerationService service = new ChartWindowFeatureGenerationService(
             jdbcTemplate,
             new ChartWindowFeatureCalculator(),
-            writer
+            writer, new ChartWindowFeatureWriteCoordinator(new ChartWindowFeatureSymbolWriter(writer), 8)
         );
 
         ChartWindowFeatureGenerationResult result = service.generate(new ChartWindowFeatureGenerationRequest(
@@ -308,7 +345,7 @@ class ChartWindowFeatureGenerationServiceTest {
         ChartWindowFeatureGenerationService service = new ChartWindowFeatureGenerationService(
             jdbcTemplate,
             new ChartWindowFeatureCalculator(),
-            writer
+            writer, new ChartWindowFeatureWriteCoordinator(new ChartWindowFeatureSymbolWriter(writer), 8)
         );
 
         ChartWindowFeatureGenerationResult result = service.generate(new ChartWindowFeatureGenerationRequest(
@@ -345,7 +382,7 @@ class ChartWindowFeatureGenerationServiceTest {
         ChartWindowFeatureGenerationService service = new ChartWindowFeatureGenerationService(
             jdbcTemplate,
             new ChartWindowFeatureCalculator(),
-            writer
+            writer, new ChartWindowFeatureWriteCoordinator(new ChartWindowFeatureSymbolWriter(writer), 8)
         );
 
         ChartWindowFeatureGenerationResult result = service.generate(new ChartWindowFeatureGenerationRequest(
@@ -378,7 +415,7 @@ class ChartWindowFeatureGenerationServiceTest {
         ChartWindowFeatureGenerationService service = new ChartWindowFeatureGenerationService(
             jdbcTemplate,
             new ChartWindowFeatureCalculator(),
-            writer
+            writer, new ChartWindowFeatureWriteCoordinator(new ChartWindowFeatureSymbolWriter(writer), 8)
         );
 
         ChartWindowFeatureGenerationResult result = service.generate(new ChartWindowFeatureGenerationRequest(
@@ -416,7 +453,7 @@ class ChartWindowFeatureGenerationServiceTest {
         ChartWindowFeatureGenerationService service = new ChartWindowFeatureGenerationService(
             jdbcTemplate,
             new ChartWindowFeatureCalculator(),
-            writer
+            writer, new ChartWindowFeatureWriteCoordinator(new ChartWindowFeatureSymbolWriter(writer), 8)
         );
 
         service.generate(new ChartWindowFeatureGenerationRequest(
@@ -503,15 +540,15 @@ class ChartWindowFeatureGenerationServiceTest {
         }
 
         @Override
-        boolean containsExactly(
+        RangeState inspectRange(
             int windowSize,
             long marketSymbolId,
             String interval,
             String featureVersion,
             ChartWindowFeatureTargetRange targetRange,
-            List<ChartWindowFeatureRow> expectedRows
+            List<ChartWindowFeatureKey> expectedRows
         ) {
-            return false;
+            return new RangeState(false, false);
         }
 
         List<ChartWindowFeatureRow> rows() {
@@ -561,15 +598,15 @@ class ChartWindowFeatureGenerationServiceTest {
         }
 
         @Override
-        boolean containsExactly(
+        RangeState inspectRange(
             int windowSize,
             long marketSymbolId,
             String interval,
             String featureVersion,
             ChartWindowFeatureTargetRange targetRange,
-            List<ChartWindowFeatureRow> expectedRows
+            List<ChartWindowFeatureKey> expectedRows
         ) {
-            return false;
+            return new RangeState(false, false);
         }
     }
 
@@ -595,15 +632,15 @@ class ChartWindowFeatureGenerationServiceTest {
         }
 
         @Override
-        boolean containsExactly(
+        RangeState inspectRange(
             int windowSize,
             long marketSymbolId,
             String interval,
             String featureVersion,
             ChartWindowFeatureTargetRange targetRange,
-            List<ChartWindowFeatureRow> expectedRows
+            List<ChartWindowFeatureKey> expectedRows
         ) {
-            return true;
+            return new RangeState(true, false);
         }
 
         int upsertCallCount() {

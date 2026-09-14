@@ -176,7 +176,8 @@ class CalendarCandleAggregationIntegrationTest {
         addDays("2024-01-01", 83);
         aggregate("2024-01-01", "2024-03-24", "1w");
         var featureService = new ChartWindowFeatureGenerationService(new NamedParameterJdbcTemplate(jdbc),
-            new ChartWindowFeatureCalculator(), mock(ChartWindowFeatureWriter.class));
+            new ChartWindowFeatureCalculator(), mock(ChartWindowFeatureWriter.class),
+            mock(ChartWindowFeatureWriteCoordinator.class));
         var request = new ChartWindowFeatureGenerationRequest(List.of(MarketType.SPOT), List.of("BTCUSDT"),
             List.of("USDT"), List.of("1w"), List.of(12), 1, "chart-window-v1",
             Instant.parse("2024-03-18T00:00:00Z"), Instant.parse("2024-03-25T00:00:00Z"));

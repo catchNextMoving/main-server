@@ -1,0 +1,13 @@
+BEGIN
+SET
+ id  | target_day |     status     | count
+-----+------------+----------------+-------
+ 410 | 2026-08-05 | COMPLETED      |   974
+ 410 | 2026-08-05 | WAITING_SOURCE |    16
+(2 rows)
+
+ wait_event_type | wait_event | query | count
+-----------------+------------+-------+-------
+(0 rows)
+
+COMMIT

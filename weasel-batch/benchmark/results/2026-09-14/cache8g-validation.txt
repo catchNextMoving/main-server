@@ -1,0 +1,16 @@
+smallTests=186
+smallFailures=0
+smallSkipped=0
+mediumTests=2
+mediumFailures=0
+mediumSkipped=0
+dailyBenchmarksPassed=2
+readOnlyVectorVerificationPassed=true
+storedVectorsVerified=840
+storedVectorRowsAug06=25225
+storedVectorRowsAug07=25302
+sourceHashesMatchMeasuredCode=true
+bootJarBytes=53323440
+hnswIndexes=172
+invalidHnswIndexes=0
+hnswDefinitionsMd5=84386cf78043e82b83f3859537991ed4

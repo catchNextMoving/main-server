@@ -1,0 +1,27 @@
+BEGIN
+        name        | setting | unit
+--------------------+---------+------
+ max_wal_size       | 1024    | MB
+ shared_buffers     | 16384   | 8kB
+ synchronous_commit | on      |
+ wal_compression    | off     |
+(4 rows)
+
+ timezone | count
+----------+-------
+(0 rows)
+
+ target_day | status
+------------+--------
+(0 rows)
+
+ hnsw_indexes | invalid |         definitions_md5
+--------------+---------+----------------------------------
+          172 |       0 | 84386cf78043e82b83f3859537991ed4
+(1 row)
+
+ application_name | state
+------------------+-------
+(0 rows)
+
+COMMIT

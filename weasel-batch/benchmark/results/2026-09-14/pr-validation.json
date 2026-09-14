@@ -1,0 +1,49 @@
+{
+  "base_commit": "20c8493deb13bf11fc19694e49e7070e3af94650",
+  "tests": {
+    "weasel-api:smallTest": {
+      "tests": 321,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "weasel-batch:smallTest": {
+      "tests": 197,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "weasel-core:smallTest": {
+      "tests": 79,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "weasel-api:mediumTest": {
+      "tests": 13,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "weasel-batch:mediumTest": {
+      "tests": 3,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "jars": {
+    "weasel-api": {
+      "bytes": 83379494,
+      "sha256": "1dee42038653117ef11cb3f5c362c6c13f1ec3900bc4ba52214bf5f38dcb623f"
+    },
+    "weasel-batch": {
+      "bytes": 53344461,
+      "sha256": "b7997eea8221702d85c37bf5a55f4335495ce2a0336806ec215db5d02961f389"
+    }
+  },
+  "migration": "38.1",
+  "includes_search_v2": false,
+  "new_daily_benchmark_run": false,
+  "business_db_migrated": false
+}

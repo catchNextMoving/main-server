@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="wcwdfu.weasel.batch.search.feature.generation.ChartWindowFeatureBaselineVerificationTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-09-13T17:48:27.877Z" hostname="DESKTOP-32RFD4K" time="20.197">
+  <properties/>
+  <testcase name="optimizedCalculationMatchesStoredBaselineVectorsAndAllStatistics()" classname="wcwdfu.weasel.batch.search.feature.generation.ChartWindowFeatureBaselineVerificationTest" time="14.921"/>
+  <system-out><![CDATA[02:48:28.004 [Test worker] INFO org.springframework.test.context.support.AnnotationConfigContextLoaderUtils -- Could not detect default configuration classes for test class [wcwdfu.weasel.batch.search.feature.generation.ChartWindowFeatureBaselineVerificationTest]: ChartWindowFeatureBaselineVerificationTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+02:48:28.113 [Test worker] INFO org.springframework.boot.test.context.SpringBootTestContextBootstrapper -- Found @SpringBootConfiguration wcwdfu.weasel.batch.WeaselBatchApplication for test class wcwdfu.weasel.batch.search.feature.generation.ChartWindowFeatureBaselineVerificationTest
+02:48:28.171 [Test worker] INFO org.springframework.test.context.support.AnnotationConfigContextLoaderUtils -- Could not detect default configuration classes for test class [wcwdfu.weasel.batch.search.feature.generation.ChartWindowFeatureBaselineVerificationTest]: ChartWindowFeatureBaselineVerificationTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+02:48:28.172 [Test worker] INFO org.springframework.boot.test.context.SpringBootTestContextBootstrapper -- Found @SpringBootConfiguration wcwdfu.weasel.batch.WeaselBatchApplication for test class wcwdfu.weasel.batch.search.feature.generation.ChartWindowFeatureBaselineVerificationTest
+
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+
+ :: Spring Boot ::                (v4.0.6)
+
+2026-09-14T02:48:28.445+09:00  INFO 13160 --- [weasel-batch] [    Test worker] m.p.springdotenv.DotenvPropertySource    : Initialized Dotenv with DotenvConfig[enabled=true, directory=.., filename=.env, ignoreIfMalformed=false, ignoreIfMissing=true, exportToSystemProperties=false]
+2026-09-14T02:48:28.463+09:00  INFO 13160 --- [weasel-batch] [    Test worker] artWindowFeatureBaselineVerificationTest : Starting ChartWindowFeatureBaselineVerificationTest using Java 21.0.12 with PID 13160 (started by user in C:\project\catchnextmoving\backend\weasel\build\worktrees\daily-pipeline-throughput\weasel-batch)
+2026-09-14T02:48:28.464+09:00  INFO 13160 --- [weasel-batch] [    Test worker] artWindowFeatureBaselineVerificationTest : No active profile set, falling back to 1 default profile: "local"
+2026-09-14T02:48:28.787+09:00  INFO 13160 --- [weasel-batch] [    Test worker] .s.d.r.c.RepositoryConfigurationDelegate : Bootstrapping Spring Data JPA repositories in DEFAULT mode.
+2026-09-14T02:48:28.910+09:00  INFO 13160 --- [weasel-batch] [    Test worker] .s.d.r.c.RepositoryConfigurationDelegate : Finished Spring Data repository scanning in 116 ms. Found 41 JPA repository interfaces.
+2026-09-14T02:48:29.525+09:00  INFO 13160 --- [weasel-batch] [    Test worker] org.hibernate.orm.jpa                    : HHH008540: Processing PersistenceUnitInfo [name: default]
+2026-09-14T02:48:29.595+09:00  INFO 13160 --- [weasel-batch] [    Test worker] org.hibernate.orm.core                   : HHH000001: Hibernate ORM core version 7.2.12.Final
+2026-09-14T02:48:29.996+09:00  INFO 13160 --- [weasel-batch] [    Test worker] o.s.o.j.p.SpringPersistenceUnitInfo      : No LoadTimeWeaver setup: ignoring JPA class transformer
+2026-09-14T02:48:30.025+09:00  INFO 13160 --- [weasel-batch] [    Test worker] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Starting...
+2026-09-14T02:48:30.165+09:00  INFO 13160 --- [weasel-batch] [    Test worker] com.zaxxer.hikari.pool.HikariPool        : HikariPool-1 - Added connection org.postgresql.jdbc.PgConnection@38874eb5
+2026-09-14T02:48:30.166+09:00  INFO 13160 --- [weasel-batch] [    Test worker] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Start completed.
+2026-09-14T02:48:30.221+09:00  INFO 13160 --- [weasel-batch] [    Test worker] org.hibernate.orm.connections.pooling    : HHH10001005: Database info:
+	Database JDBC URL [jdbc:postgresql://localhost:5432/weasel]
+	Database driver: PostgreSQL JDBC Driver
+	Database dialect: PostgreSQLDialect
+	Database version: 18.3
+	Default catalog/schema: weasel/public
+	Autocommit mode: undefined/unknown
+	Isolation level: READ_COMMITTED [default READ_COMMITTED]
+	JDBC fetch size: none
+	Pool: DataSourceConnectionProvider
+	Minimum pool size: undefined/unknown
+	Maximum pool size: undefined/unknown
+2026-09-14T02:48:31.430+09:00  INFO 13160 --- [weasel-batch] [    Test worker] org.hibernate.orm.core                   : HHH000489: No JTA platform available (set 'hibernate.transaction.jta.platform' to enable JTA platform integration)
+2026-09-14T02:48:31.440+09:00  INFO 13160 --- [weasel-batch] [    Test worker] j.LocalContainerEntityManagerFactoryBean : Initialized JPA EntityManagerFactory for persistence unit 'default'
+2026-09-14T02:48:31.516+09:00  INFO 13160 --- [weasel-batch] [    Test worker] o.s.d.j.r.query.QueryEnhancerFactories   : Hibernate is in classpath; If applicable, HQL parser will be used.
+2026-09-14T02:48:33.145+09:00  INFO 13160 --- [weasel-batch] [    Test worker] artWindowFeatureBaselineVerificationTest : Started ChartWindowFeatureBaselineVerificationTest in 4.93 seconds (process running for 6.086)
+BASELINE_FEATURES_VERIFIED=860
+]]></system-out>
+  <system-err><![CDATA[Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+WARNING: A Java agent has been loaded dynamically (C:\Users\user\.gradle\caches\modules-2\files-2.1\net.bytebuddy\byte-buddy-agent\1.17.8\f09415827a71be7ed621c7bd02550678f28bc81c\byte-buddy-agent-1.17.8.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+]]></system-err>
+</testsuite>

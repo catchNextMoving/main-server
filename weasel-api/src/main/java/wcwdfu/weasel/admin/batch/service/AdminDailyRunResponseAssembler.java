@@ -99,7 +99,10 @@ public class AdminDailyRunResponseAssembler {
             symbolRun.getAggregationStartedAt(),
             symbolRun.getAggregationCompletedAt(),
             symbolRun.getFeatureStartedAt(),
-            symbolRun.getFeatureCompletedAt()
+            symbolRun.getFeatureCompletedAt(),
+            symbolRun.getFeaturePreparationDurationMs(),
+            symbolRun.getFeatureQueueDurationMs(),
+            symbolRun.getFeatureWriteDurationMs()
         );
     }
 

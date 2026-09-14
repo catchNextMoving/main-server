@@ -11,7 +11,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -19,6 +21,9 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.function.ToLongFunction;
+import java.util.function.Supplier;
+import wcwdfu.weasel.market.collection.domain.FeatureStageDurations;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -33,29 +38,73 @@ public class ChartWindowFeatureGenerationService {
     private final NamedParameterJdbcTemplate jdbcTemplate;
     private final ChartWindowFeatureCalculator calculator;
     private final ChartWindowFeatureWriter writer;
+    private final ChartWindowFeatureWriteCoordinator writeCoordinator;
+
+    public ChartWindowFeatureBatchSession openBatchSession() {
+        return writeCoordinator.openBatchSession();
+    }
+
+    public CompletableFuture<ChartWindowFeatureGenerationResult> generateDeferred(
+        ChartWindowFeatureGenerationRequest request, ChartWindowFeatureBatchSession batch) {
+        long startedAt = System.nanoTime();
+        Objects.requireNonNull(batch, "Deferred generation requires a batch session");
+        List<ChartWindowFeatureSymbol> symbols = findSymbols(request);
+        if (symbols.isEmpty()) return CompletableFuture.completedFuture(new ChartWindowFeatureGenerationResult(0, 0, 0, 0));
+        if (symbols.size() != 1) throw new IllegalArgumentException("Deferred generation requires one daily symbol");
+        return generateMeasured(symbols.getFirst(), request, batch, startedAt);
+    }
+
+    private CompletableFuture<ChartWindowFeatureGenerationResult> generateMeasured(
+        ChartWindowFeatureSymbol symbol, ChartWindowFeatureGenerationRequest request,
+        ChartWindowFeatureBatchSession batch, long startedAt) {
+        var preparation = new PreparationTimer(startedAt);
+        var writes = new ArrayList<CompletableFuture<ChartWindowFeatureWriteResult>>();
+        SymbolGenerationResult result = generateSymbol(symbol, request, replacements -> {
+            writes.add(preparation.excludingWrite(() -> batch == null
+                ? CompletableFuture.completedFuture(writeCoordinator.replaceAllMeasured(replacements))
+                : batch.submitMeasured(replacements)));
+            return 0L;
+        });
+        long preparationMs = TimeUnit.NANOSECONDS.toMillis(preparation.elapsedNanos());
+        return CompletableFuture.allOf(writes.toArray(CompletableFuture[]::new)).thenApply(ignored -> {
+            var completed = writes.stream().map(CompletableFuture::join).toList();
+            return new ChartWindowFeatureGenerationResult(1, result.generatedWindowCount(),
+                completed.stream().mapToLong(ChartWindowFeatureWriteResult::affectedRows).sum(),
+                result.skippedWindowCount(), new FeatureStageDurations(preparationMs,
+                    TimeUnit.NANOSECONDS.toMillis(completed.stream().mapToLong(ChartWindowFeatureWriteResult::queueNanos).sum()),
+                    TimeUnit.NANOSECONDS.toMillis(completed.stream().mapToLong(ChartWindowFeatureWriteResult::writeNanos).sum())));
+        });
+    }
+
+    private static final class PreparationTimer {
+        private long resumedAt;
+        private long elapsed;
+
+        private PreparationTimer(long startedAt) { resumedAt = startedAt; }
+
+        private <T> T excludingWrite(Supplier<T> write) {
+            elapsed += System.nanoTime() - resumedAt;
+            try { return write.get(); }
+            finally { resumedAt = System.nanoTime(); }
+        }
+
+        private long elapsedNanos() { return elapsed + System.nanoTime() - resumedAt; }
+    }
 
     public ChartWindowFeatureGenerationResult generate(ChartWindowFeatureGenerationRequest request) {
+        long startedAt = System.nanoTime();
         List<ChartWindowFeatureSymbol> symbols = findSymbols(request);
         if (symbols.isEmpty()) {
             return new ChartWindowFeatureGenerationResult(0, 0L, 0L, 0L);
         }
         if (symbols.size() == 1) {
             ChartWindowFeatureSymbol symbol = symbols.get(0);
-            SymbolGenerationResult result;
             try {
-                result = generateSymbol(symbol, request);
+                return generateMeasured(symbol, request, null, startedAt).join();
             } catch (RuntimeException exception) {
                 throw new IllegalStateException(
-                    "Failed to generate chart window features for symbol: " + symbol.symbol(),
-                    exception
-                );
+                    "Failed to generate chart window features for symbol: " + symbol.symbol(), exception);
             }
-            return new ChartWindowFeatureGenerationResult(
-                1,
-                result.generatedWindowCount(),
-                result.affectedRowCount(),
-                result.skippedWindowCount()
-            );
         }
 
         LongAdder generatedWindowCount = new LongAdder();
@@ -106,18 +155,25 @@ public class ChartWindowFeatureGenerationService {
         ChartWindowFeatureSymbol symbol,
         ChartWindowFeatureGenerationRequest request
     ) {
+        return generateSymbol(symbol, request, writeCoordinator::replaceAll);
+    }
+
+    private SymbolGenerationResult generateSymbol(ChartWindowFeatureSymbol symbol,
+        ChartWindowFeatureGenerationRequest request,
+        ToLongFunction<List<ChartWindowFeatureReplacement>> write) {
         long generatedWindowCount = 0L;
         long affectedRowCount = 0L;
         long skippedWindowCount = 0L;
+        Map<String, Instant> anchors = new HashMap<>();
         for (String interval : request.intervals()) {
-            if (!supports(symbol, interval, request.windowSizes())) {
-                continue;
-            }
-            Instant anchorOpenTime = findFirstCandleOpenTime(symbol.id(), interval);
-            if (anchorOpenTime == null) {
-                continue;
-            }
-            for (ChartWindowFeatureTargetRange targetRange : splitByUtcMonth(request.startTime(), request.endTime())) {
+            if (supports(symbol, interval, request.windowSizes())) anchors.put(interval, findFirstCandleOpenTime(symbol.id(), interval));
+        }
+        // Keep historical requests bounded to one UTC month while grouping all daily writes for a symbol.
+        for (ChartWindowFeatureTargetRange targetRange : splitByUtcMonth(request.startTime(), request.endTime())) {
+            List<ChartWindowFeatureReplacement> replacements = new ArrayList<>();
+            for (String interval : request.intervals()) {
+                Instant anchorOpenTime = anchors.get(interval);
+                if (anchorOpenTime == null) continue;
                 List<ChartWindowFeatureCandle> candles = findCandles(
                     symbol.id(),
                     interval,
@@ -128,39 +184,44 @@ public class ChartWindowFeatureGenerationService {
                     if (!ChartWindowFeaturePolicy.supports(interval, windowSize)) {
                         continue;
                     }
-                    List<ChartWindowFeatureRow> rows = buildRows(
-                        symbol,
+                    List<CandidateWindow> windows = selectWindows(
                         interval,
                         windowSize,
-                        request.featureVersion(),
                         candles,
                         anchorOpenTime,
                         targetRange.startTime(),
                         targetRange.endTime(),
                         targetRange.includeLeadingOverlap()
                     );
-                    if (writer.containsExactly(
+                    var existing = writer.inspectRange(
                         windowSize,
                         symbol.id(),
                         interval,
                         request.featureVersion(),
                         targetRange,
-                        rows
-                    )) {
-                        skippedWindowCount += rows.size();
+                        windows.stream().map(CandidateWindow::key).toList()
+                    );
+                    if (existing.matches()) {
+                        skippedWindowCount += windows.size();
                         continue;
                     }
+                    List<ChartWindowFeatureRow> rows = windows.stream()
+                        .map(window -> calculator.calculate(symbol, interval, windowSize, request.featureVersion(),
+                            candles.subList(window.startIndex(), window.startIndex() + windowSize)))
+                        .toList();
                     generatedWindowCount += rows.size();
-                    affectedRowCount += writer.replaceAll(
+                    replacements.add(new ChartWindowFeatureReplacement(
                         windowSize,
                         symbol.id(),
                         interval,
                         request.featureVersion(),
                         targetRange,
-                        rows
-                    );
+                        rows,
+                        existing.empty()
+                    ));
                 }
             }
+            affectedRowCount += write.applyAsLong(replacements);
         }
         return new SymbolGenerationResult(generatedWindowCount, affectedRowCount, skippedWindowCount);
     }
@@ -303,11 +364,9 @@ public class ChartWindowFeatureGenerationService {
         return openTimes.get(0);
     }
 
-    private List<ChartWindowFeatureRow> buildRows(
-        ChartWindowFeatureSymbol symbol,
+    private List<CandidateWindow> selectWindows(
         String interval,
         int windowSize,
-        String featureVersion,
         List<ChartWindowFeatureCandle> candles,
         Instant anchorOpenTime,
         Instant targetStartTime,
@@ -318,27 +377,21 @@ public class ChartWindowFeatureGenerationService {
             return List.of();
         }
         int stride = ChartWindowFeaturePolicy.stride(windowSize);
-        List<ChartWindowFeatureRow> rows = new ArrayList<>();
+        List<CandidateWindow> windows = new ArrayList<>();
         for (int start = 0; start + windowSize <= candles.size(); start++) {
             if (!isStrideAligned(anchorOpenTime, candles.get(start).openTime(), interval, stride)) {
                 continue;
             }
+            ChartWindowFeatureKey key = new ChartWindowFeatureKey(
+                candles.get(start).openTime(), candles.get(start + windowSize - 1).closeTime());
+            if (!belongsToTarget(key, targetStartTime, targetEndTime, includeLeadingOverlap)) continue;
             List<ChartWindowFeatureCandle> windowCandles = candles.subList(start, start + windowSize);
             if (!hasContinuousOpenTimes(windowCandles, interval)) {
                 continue;
             }
-            ChartWindowFeatureRow row = calculator.calculate(
-                symbol,
-                interval,
-                windowSize,
-                featureVersion,
-                windowCandles
-            );
-            if (belongsToTarget(row, targetStartTime, targetEndTime, includeLeadingOverlap)) {
-                rows.add(row);
-            }
+            windows.add(new CandidateWindow(start, key));
         }
-        return rows;
+        return windows;
     }
 
     private Instant readStartTime(String interval, List<Integer> windowSizes, Instant targetStartTime) {
@@ -392,7 +445,7 @@ public class ChartWindowFeatureGenerationService {
     }
 
     private boolean belongsToTarget(
-        ChartWindowFeatureRow row,
+        ChartWindowFeatureKey row,
         Instant targetStartTime,
         Instant targetEndTime,
         boolean includeLeadingOverlap
@@ -437,6 +490,9 @@ public class ChartWindowFeatureGenerationService {
         long affectedRowCount,
         long skippedWindowCount
     ) {
+    }
+
+    private record CandidateWindow(int startIndex, ChartWindowFeatureKey key) {
     }
 
     private static final class SymbolRowMapper implements RowMapper<ChartWindowFeatureSymbol> {

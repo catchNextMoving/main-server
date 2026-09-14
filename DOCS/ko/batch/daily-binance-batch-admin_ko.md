@@ -275,3 +275,5 @@ worker는 이 lock의 대상이 아니다.
 - 별도의 UTC 대상일 이벤트 영역은 event summary와 event list를 사용하고 현재 상태 건수와 합산하지 않는다.
 - 미완료 심볼 탭은 `statusGroup=UNFINISHED`를 사용하며 내려받은 현재 페이지만 다시 필터링하지 않는다.
 - 오류 메시지는 HTML로 해석하지 않고 일반 텍스트로 렌더링한다.
+
+벡터 단계의 준비·저장 대기·저장 시간은 [벡터 생성·저장 시간 계약](feature-stage-monitoring_ko.md)을 따른다.

@@ -156,7 +156,7 @@ Single-file flow:
 2. Verify the official checksum and mark market_data_file as DOWNLOADED
 3. Parse and validate CSV
 4. Collapse only identical candle rows that share an open time; reject conflicting duplicates
-5. Upsert candles with JDBC batch
+5. Upsert candles with JDBC batch and verify the row count by source_file_id and the validated UTC period
 6. Mark as IMPORTED on success or FAILED on error and preserve source/imported/deduplicated row counts
 ```
 
@@ -274,7 +274,9 @@ Single-month example:
 
 Incremental generation expands each internal candle read range on both sides by the largest selected window size for that interval, while never reading past the overall request end. It still only writes windows owned by the requested target period, and window starts are filtered by the fixed stride grid for that symbol and interval. This prevents boundary windows from being missed when new candles are appended month-by-month or day-by-day.
 
-Long requests are processed as UTC-month ranges so candle and feature lists stay bounded. On rerun, a symbol/interval/window-size/month group is skipped only when its ordered `(window_start_time, window_end_time)` keys exactly match the newly calculated keys; otherwise that range is replaced transactionally.
+Long requests are processed as UTC-month ranges so candle and feature lists stay bounded. For each symbol/interval/window-size/month group, range, continuity and stride checks produce window keys before vector calculation. A group whose ordered `(window_start_time, window_end_time)` keys match the persisted keys is skipped without computing vectors. All changed groups for one symbol and UTC month are calculated first, then replaced in one transaction. With grouped writes disabled, a daily run commits once per symbol with changed features; the default grouped daily path commits across multiple symbols as described below. Failure rolls back every delete and insert for that symbol/month; earlier months remain committed and can be skipped on retry. Volume total, average and maximum are computed once per window and reused.
+
+`BINANCE_FEATURE_WRITE_CONCURRENCY` (default 8, range 1..64) limits only concurrent feature writes within one batch process, independently of `daily-symbol-worker-count` or `worker-count`. Workers acquire a permit after reads/calculation but before starting a transaction, so waiting workers hold no DB connection. HNSW index definitions and feature formulas are unchanged.
 
 Explicit extended-window example:
 
@@ -346,3 +348,22 @@ Class responsibilities and source links are maintained in [daily execution](code
 ## Next Improvements
 1. Add `COIN_M_FUTURES symbols=ALL` support.
 2. If needed, move ZIP CSV import to row-level chunk processing.
+
+## Daily pipeline performance
+
+Candle count verification includes the validated UTC period so PostgreSQL can prune unrelated time partitions. `BINANCE_JDBC_REWRITE_BATCHED_INSERTS=true` opts the batch server into pgJDBC multi-row INSERT rewriting (default: `true`). Successful single-row upserts reported as `SUCCESS_NO_INFO` count as one row, preserving metrics with either driver setting. Candle transaction boundaries and result formulas are unchanged; standalone feature replacement commits once per symbol/UTC month, while daily pipelines use grouped writes by default.
+
+See [daily pipeline performance](daily-pipeline-performance.md) for the opt-in local benchmark and interpretation limits.
+
+## Vector write settings
+
+Daily pipelines use grouped writes by default with write concurrency 8, without an extra deployment environment setting. `BINANCE_FEATURE_GROUPED_INSERTS=false` restores synchronous per-symbol writes. Standalone generation and historical requests retain symbol/UTC-month transactions.
+
+- `BINANCE_FEATURE_GROUPED_INSERTS` (default `true`): collects up to 128 daily symbol requests and groups INSERTs by table/interval into chunks of up to 100 rows. A separate writer pool runs alongside ingestion/calculation workers, sharing the `BINANCE_FEATURE_WRITE_CONCURRENCY` limit with synchronous writes and all sessions in the same JVM. The queue admits at most writer concurrency × 128 × 2 requests. Symbol completion and final summaries wait for actual commits; a failed group makes its symbols retryable failures.
+- `BINANCE_FEATURE_SKIP_EMPTY_DELETES` (default `false`, keep disabled): skips DELETE for ranges found empty by the existing-key query. Existing ranges retain replacement semantics. The development daily trial ran without other writers.
+
+Neither HNSW index parameters nor vector formulas, dimensions or search versions change. WAL compression is selected only through benchmark connection JDBC `options`, not a new production default. See [write-option results](vector-write-options-report.md).
+
+See the [code review](vector-write-code-review.md) for V2 migration separation, lifecycle fixes, and activation settings.
+
+Admin symbol detail exposes [feature stage timing](feature-stage-monitoring.md).
