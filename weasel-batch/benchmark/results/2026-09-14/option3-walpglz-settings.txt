@@ -1,0 +1,15 @@
+workers=8
+pool=10
+rewriteBatchedInserts=true
+target=2026-08-12
+variant=option3-walpglz-20260812
+postgres=PostgreSQL 18.3 on x86_64-windows, compiled by msvc-19.44.35225, 64-bit
+sourceBytes=232164808383
+featureWriteConcurrency=8
+sharedBuffers=128MB
+maxWalSize=1GB
+transactionScope=symbol
+postmasterStarted=2026-09-14 02:37:36.026182+09
+walCompression=pglz
+groupedInserts=false
+skipEmptyDeletes=false

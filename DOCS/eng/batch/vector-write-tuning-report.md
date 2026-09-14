@@ -115,5 +115,4 @@ No additional input dates beyond the requested two were ingested.
 
 [Raw evidence](../../../weasel-batch/benchmark/results/2026-09-14/) includes settings, timings, results, DB state,
 memory samples, source hashes and data fingerprints. Logs remain under `build/benchmark/cache8g-symboltx-w8-20260806/`
-and `cache8g-symboltx-w4-20260807/`. Code and documentation remain uncommitted on the task branch; no deployment,
-push or pull request was performed.
+and `cache8g-symboltx-w4-20260807/`. These experiments do not establish production deployment performance.

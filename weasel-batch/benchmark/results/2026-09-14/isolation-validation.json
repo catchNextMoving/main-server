@@ -1,0 +1,34 @@
+{
+  "committing_benchmarks": {
+    "isolate-cache8g-range": {
+      "tests": "1",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    "isolate-cache128m-symbol": {
+      "tests": "1",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    }
+  },
+  "stored_vector_verification": {
+    "0808": 860,
+    "0809": 960
+  },
+  "source_unchanged_after_symbol_run": true,
+  "generation_restored_byte_for_byte": true,
+  "hnsw_indexes": 172,
+  "invalid_hnsw_indexes": 0,
+  "hnsw_definition_md5": "84386cf78043e82b83f3859537991ed4",
+  "shared_buffers": "128MB",
+  "max_wal_size": "1GB",
+  "workers": 8,
+  "feature_write_concurrency": 8,
+  "bootJar": {
+    "result": "BUILD SUCCESSFUL, UP-TO-DATE",
+    "bytes": 53323440,
+    "sha256": "5dd66f5984f81863314c26f87c14d9588a1cb33c1303744429b1ba88b3cd3fd9"
+  }
+}

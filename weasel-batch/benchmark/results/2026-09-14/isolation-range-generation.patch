@@ -1,0 +1,43 @@
+--- symbol/ChartWindowFeatureGenerationService.java
++++ range/ChartWindowFeatureGenerationService.java
+@@ -110,16 +110,11 @@
+         long generatedWindowCount = 0L;
+         long affectedRowCount = 0L;
+         long skippedWindowCount = 0L;
+-        Map<String, Instant> anchors = new HashMap<>();
+         for (String interval : request.intervals()) {
+-            if (supports(symbol, interval, request.windowSizes())) anchors.put(interval, findFirstCandleOpenTime(symbol.id(), interval));
+-        }
+-        // Keep historical requests bounded to one UTC month while grouping all daily writes for a symbol.
+-        for (ChartWindowFeatureTargetRange targetRange : splitByUtcMonth(request.startTime(), request.endTime())) {
+-            List<ChartWindowFeatureReplacement> replacements = new ArrayList<>();
+-            for (String interval : request.intervals()) {
+-                Instant anchorOpenTime = anchors.get(interval);
+-                if (anchorOpenTime == null) continue;
++            if (!supports(symbol, interval, request.windowSizes())) continue;
++            Instant anchorOpenTime = findFirstCandleOpenTime(symbol.id(), interval);
++            if (anchorOpenTime == null) continue;
++            for (ChartWindowFeatureTargetRange targetRange : splitByUtcMonth(request.startTime(), request.endTime())) {
+                 List<ChartWindowFeatureCandle> candles = findCandles(
+                     symbol.id(),
+                     interval,
+@@ -155,17 +150,16 @@
+                             candles.subList(window.startIndex(), window.startIndex() + windowSize)))
+                         .toList();
+                     generatedWindowCount += rows.size();
+-                    replacements.add(new ChartWindowFeatureReplacement(
++                    affectedRowCount += writer.replaceAll(
+                         windowSize,
+                         symbol.id(),
+                         interval,
+                         request.featureVersion(),
+                         targetRange,
+                         rows
+-                    ));
++                    );
+                 }
+             }
+-            affectedRowCount += writeCoordinator.replaceAll(replacements);
+         }
+         return new SymbolGenerationResult(generatedWindowCount, affectedRowCount, skippedWindowCount);
+     }

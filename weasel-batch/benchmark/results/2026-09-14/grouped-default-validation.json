@@ -1,0 +1,14 @@
+{
+  "date": "2026-09-14",
+  "grouped_default": true,
+  "explicit_false_supported": true,
+  "tests": {
+    "tests": 195,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "jar_sha256": "3e84402180a3b4b3a660cd3c090595fb1ab27e7ae14b8f2e40c07eaa1e9d7f00",
+  "jar_default_verified": true,
+  "deployment_performed": false
+}

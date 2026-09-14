@@ -1,0 +1,29 @@
+BEGIN
+        name        | setting | unit |       source       | pending_restart
+--------------------+---------+------+--------------------+-----------------
+ max_wal_size       | 4096    | MB   | configuration file | f
+ shared_buffers     | 1048576 | 8kB  | configuration file | f
+ synchronous_commit | on      |      | default            | f
+ work_mem           | 4096    | kB   | default            | f
+(4 rows)
+
+   pg_postmaster_start_time
+------------------------------
+ 2026-09-14 01:08:16.34037+09
+(1 row)
+
+  utc_day   | count
+------------+--------
+ 2026-08-08 | 304862
+(1 row)
+
+ id  | target_day |     status
+-----+------------+----------------
+ 413 | 2026-08-08 | WAITING_SOURCE
+(1 row)
+
+ application_name | state | wait_event_type | wait_event
+------------------+-------+-----------------+------------
+(0 rows)
+
+COMMIT

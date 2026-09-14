@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="wcwdfu.weasel.batch.benchmark.DailyPipelineBenchmarkTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-09-13T19:00:45.481Z" hostname="DESKTOP-32RFD4K" time="740.034">
+  <properties/>
+  <testcase name="measureUnprocessedDayOnLocalDevelopmentDatabase()" classname="wcwdfu.weasel.batch.benchmark.DailyPipelineBenchmarkTest" time="732.557"/>
+  <system-out><![CDATA[04:00:45.757 [Test worker] INFO org.springframework.boot.test.context.SpringBootTestContextBootstrapper -- Found @SpringBootConfiguration wcwdfu.weasel.batch.WeaselBatchApplication for test class wcwdfu.weasel.batch.benchmark.DailyPipelineBenchmarkTest
+04:00:45.834 [Test worker] INFO org.springframework.boot.test.context.SpringBootTestContextBootstrapper -- Found @SpringBootConfiguration wcwdfu.weasel.batch.WeaselBatchApplication for test class wcwdfu.weasel.batch.benchmark.DailyPipelineBenchmarkTest
+
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+
+ :: Spring Boot ::                (v4.0.6)
+
+2026-09-14T04:00:46.185+09:00  INFO 23004 --- [weasel-batch] [    Test worker] m.p.springdotenv.DotenvPropertySource    : Initialized Dotenv with DotenvConfig[enabled=true, directory=.., filename=.env, ignoreIfMalformed=false, ignoreIfMissing=true, exportToSystemProperties=false]
+2026-09-14T04:00:46.208+09:00  INFO 23004 --- [weasel-batch] [    Test worker] w.w.b.b.DailyPipelineBenchmarkTest       : Starting DailyPipelineBenchmarkTest using Java 21.0.12 with PID 23004 (started by user in C:\project\catchnextmoving\backend\weasel\build\worktrees\daily-pipeline-throughput\weasel-batch)
+2026-09-14T04:00:46.209+09:00  INFO 23004 --- [weasel-batch] [    Test worker] w.w.b.b.DailyPipelineBenchmarkTest       : No active profile set, falling back to 1 default profile: "local"
+2026-09-14T04:00:46.616+09:00  INFO 23004 --- [weasel-batch] [    Test worker] .s.d.r.c.RepositoryConfigurationDelegate : Bootstrapping Spring Data JPA repositories in DEFAULT mode.
+2026-09-14T04:00:46.773+09:00  INFO 23004 --- [weasel-batch] [    Test worker] .s.d.r.c.RepositoryConfigurationDelegate : Finished Spring Data repository scanning in 146 ms. Found 41 JPA repository interfaces.
+2026-09-14T04:00:47.645+09:00  INFO 23004 --- [weasel-batch] [    Test worker] org.hibernate.orm.jpa                    : HHH008540: Processing PersistenceUnitInfo [name: default]
+2026-09-14T04:00:47.753+09:00  INFO 23004 --- [weasel-batch] [    Test worker] org.hibernate.orm.core                   : HHH000001: Hibernate ORM core version 7.2.12.Final
+2026-09-14T04:00:48.342+09:00  INFO 23004 --- [weasel-batch] [    Test worker] o.s.o.j.p.SpringPersistenceUnitInfo      : No LoadTimeWeaver setup: ignoring JPA class transformer
+2026-09-14T04:00:48.384+09:00  INFO 23004 --- [weasel-batch] [    Test worker] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Starting...
+2026-09-14T04:00:48.574+09:00  INFO 23004 --- [weasel-batch] [    Test worker] com.zaxxer.hikari.pool.HikariPool        : HikariPool-1 - Added connection org.postgresql.jdbc.PgConnection@3e18e693
+2026-09-14T04:00:48.577+09:00  INFO 23004 --- [weasel-batch] [    Test worker] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Start completed.
+2026-09-14T04:00:48.668+09:00  INFO 23004 --- [weasel-batch] [    Test worker] org.hibernate.orm.connections.pooling    : HHH10001005: Database info:
+	Database JDBC URL [jdbc:postgresql://localhost:5432/weasel?options=-c+wal_compression%3Dpglz]
+	Database driver: PostgreSQL JDBC Driver
+	Database dialect: PostgreSQLDialect
+	Database version: 18.3
+	Default catalog/schema: weasel/public
+	Autocommit mode: undefined/unknown
+	Isolation level: READ_COMMITTED [default READ_COMMITTED]
+	JDBC fetch size: none
+	Pool: DataSourceConnectionProvider
+	Minimum pool size: undefined/unknown
+	Maximum pool size: undefined/unknown
+2026-09-14T04:00:50.463+09:00  INFO 23004 --- [weasel-batch] [    Test worker] org.hibernate.orm.core                   : HHH000489: No JTA platform available (set 'hibernate.transaction.jta.platform' to enable JTA platform integration)
+2026-09-14T04:00:50.475+09:00  INFO 23004 --- [weasel-batch] [    Test worker] j.LocalContainerEntityManagerFactoryBean : Initialized JPA EntityManagerFactory for persistence unit 'default'
+2026-09-14T04:00:50.619+09:00  INFO 23004 --- [weasel-batch] [    Test worker] o.s.d.j.r.query.QueryEnhancerFactories   : Hibernate is in classpath; If applicable, HQL parser will be used.
+2026-09-14T04:00:52.945+09:00  INFO 23004 --- [weasel-batch] [    Test worker] w.w.b.b.DailyPipelineBenchmarkTest       : Started DailyPipelineBenchmarkTest in 7.06 seconds (process running for 8.45)
+2026-09-14T04:01:10.959+09:00  INFO 23004 --- [weasel-batch] [    Test worker] b.b.d.p.DailyKlineSourceReadinessService : Checked Binance daily kline source readiness. targetDay=2026-08-12, scopeKey=BINANCE|SPOT,USD_M_FUTURES|ALL|USDT|1d,1h,5m, status=WAITING_SOURCE, attempt=1, delayWarningThreshold=3, staleThreshold=6, expectedFileCount=2973, readyFileCount=2925, missingFileCount=48, checkErrorFileCount=0
+2026-09-14T04:01:11.001+09:00  INFO 23004 --- [weasel-batch] [    Test worker] w.w.b.b.p.KlineCandlePartitionManager    : Completed kline candle partition preparation. startMonth=2026-01, endMonth=2026-08, ensuredMonthCount=8
+2026-09-14T04:12:01.508+09:00  INFO 23004 --- [weasel-batch] [    Test worker] w.b.b.d.e.DailyMarketDataPipelineService : Completed daily market data pipeline pass. runId=417, targetDay=2026-08-12, status=WAITING_SOURCE, processableSymbols=975, completedSymbols=975, staleSymbols=0, failedSymbols=0, retryExhaustedSymbols=0, pendingSymbols=16, expectedFiles=2973, importedFiles=2925, aggregatedRows=169987, generatedFeatures=25354, affectedFeatures=25354, skippedFeatures=0
+]]></system-out>
+  <system-err><![CDATA[Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+WARNING: A Java agent has been loaded dynamically (C:\Users\user\.gradle\caches\modules-2\files-2.1\net.bytebuddy\byte-buddy-agent\1.17.8\f09415827a71be7ed621c7bd02550678f28bc81c\byte-buddy-agent-1.17.8.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+]]></system-err>
+</testsuite>
