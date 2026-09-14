@@ -166,7 +166,7 @@ class BinanceKlineIngestionServiceTest {
         when(candleValidator.validate(any(), anyInt(), eq(List.of(candle))))
             .thenReturn(new BinanceKlineValidationResult(List.of(candle), 0, List.of()));
         when(candleWriter.upsertAll(any(), eq("1h"), any(), eq(List.of(candle)))).thenReturn(1);
-        when(candleWriter.countBySourceFileId(any())).thenReturn(0);
+        when(candleWriter.countBySourceFileId(any(), any(), any())).thenReturn(0);
 
         assertThatThrownBy(() -> service.ingest(dataFile))
             .isInstanceOf(IllegalStateException.class)
@@ -190,7 +190,7 @@ class BinanceKlineIngestionServiceTest {
         when(candleValidator.validate(any(), anyInt(), eq(List.of(candle, candle))))
             .thenReturn(new BinanceKlineValidationResult(List.of(candle), 1, List.of(candle.openTime())));
         when(candleWriter.upsertAll(any(), eq("1h"), any(), eq(List.of(candle)))).thenReturn(1);
-        when(candleWriter.countBySourceFileId(any())).thenReturn(1);
+        when(candleWriter.countBySourceFileId(any(), any(), any())).thenReturn(1);
 
         BinanceKlineIngestionResult result = service.ingest(dataFile);
 
@@ -222,7 +222,7 @@ class BinanceKlineIngestionServiceTest {
         when(candleValidator.validate(any(), anyInt(), eq(List.of(candle))))
             .thenReturn(new BinanceKlineValidationResult(List.of(candle), 0, List.of(), List.of(gap)));
         when(candleWriter.upsertAll(any(), eq("1h"), any(), eq(List.of(candle)))).thenReturn(1);
-        when(candleWriter.countBySourceFileId(any())).thenReturn(1);
+        when(candleWriter.countBySourceFileId(any(), any(), any())).thenReturn(1);
 
         service.ingest(dataFile);
 

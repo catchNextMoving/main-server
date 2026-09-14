@@ -132,7 +132,7 @@ flowchart LR
 
 | 클래스·소스 | 종류·접근 범위 | 책임 |
 | --- | --- | --- |
-| [BinanceKlineCandleWriter](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/ingestion/persistence/BinanceKlineCandleWriter.java) | class · public | 캔들을 JDBC batch upsert하고 source_file_id 기준 저장 건수를 조회한다. |
+| [BinanceKlineCandleWriter](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/ingestion/persistence/BinanceKlineCandleWriter.java) | class · public | 캔들을 JDBC batch upsert하고 source_file_id와 UTC 기간 기준 저장 건수를 조회한다. |
 
 ### batch.binance.ingestion.validation
 
@@ -175,7 +175,14 @@ flowchart LR
 | [ChartWindowFeatureRow](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/search/feature/generation/ChartWindowFeatureRow.java) | record · package-private | 저장할 window 식별자·벡터·요약 지표를 담는다. |
 | [ChartWindowFeatureSymbol](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/search/feature/generation/ChartWindowFeatureSymbol.java) | record · package-private | 특징 대상의 심볼 ID·시장·심볼 정보를 담는다. |
 | [ChartWindowFeatureTargetRange](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/search/feature/generation/ChartWindowFeatureTargetRange.java) | record · package-private | window 포함 여부를 판단할 UTC 시작·종료 경계를 담는다. |
+| [ChartWindowFeatureKey](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/search/feature/generation/ChartWindowFeatureKey.java) | record · package-private | 비싼 벡터 계산 전 기존 구간과 비교하는 시작·종료 시각 키다. |
 | [ChartWindowFeatureWriter](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/search/feature/generation/ChartWindowFeatureWriter.java) | class · package-private | 기존 window 키를 비교하고 해당 범위 특징을 트랜잭션으로 교체한다. |
+| [ChartWindowFeatureReplacement](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/search/feature/generation/ChartWindowFeatureReplacement.java) | record · package-private | 한 범위의 삭제 조건과 계산 완료된 저장 행을 보관한다. |
+| [ChartWindowFeatureSymbolWriter](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/search/feature/generation/ChartWindowFeatureSymbolWriter.java) | class · package-private | 한 종목·UTC 월의 모든 변경 범위를 한 트랜잭션에서 저장한다. |
+| [ChartWindowFeatureWriteCoordinator](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/search/feature/generation/ChartWindowFeatureWriteCoordinator.java) | class · package-private | 일반 저장과 모든 묶음 세션에 공통 JVM 저장 상한을 적용하며 트랜잭션 전 슬롯을 획득하고 완료·실패 후 반환한다. |
+| [ChartWindowFeatureBulkWriter](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/search/feature/generation/ChartWindowFeatureBulkWriter.java) | class · package-private | 일일 기본 저장 경로에서 여러 종목의 범위를 한 트랜잭션에서 삭제하고 테이블별 INSERT를 최대 100행씩 묶는다. |
+| [ChartWindowFeatureBatchSession](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/search/feature/generation/ChartWindowFeatureBatchSession.java) | class · public | 일일 실행별 유한 큐와 저장 워커를 소유하며 커밋 이후에만 각 종목 결과를 완료한다. |
+| [ChartWindowFeatureWriteResult](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/search/feature/generation/ChartWindowFeatureWriteResult.java) | record · package-private | 요청별 영향 행 수와 저장 대기·저장 나노초를 전달한다. |
 
 ### batch.search.feature.job
 
@@ -183,3 +190,9 @@ flowchart LR
 | --- | --- | --- |
 | [ChartWindowFeatureJobConfig](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/search/feature/job/ChartWindowFeatureJobConfig.java) | class · public | 독립 fixed-window 특징 생성 Job을 등록한다. |
 | [ChartWindowFeatureStepConfig](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/search/feature/job/ChartWindowFeatureStepConfig.java) | class · public | 특징 생성 요청을 해석하고 서비스 결과를 Step 지표로 저장한다. |
+
+### batch.jdbc
+
+| 클래스·소스 | 종류·접근 범위 | 책임 |
+| --- | --- | --- |
+| [JdbcBatchResults](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/jdbc/JdbcBatchResults.java) | class · public | pgJDBC 재작성 배치의 SUCCESS_NO_INFO를 포함해 단일 행 upsert 성공 건수를 집계한다. |

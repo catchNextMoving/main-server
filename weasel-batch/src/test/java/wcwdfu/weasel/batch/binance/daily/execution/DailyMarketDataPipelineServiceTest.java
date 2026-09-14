@@ -68,6 +68,62 @@ class DailyMarketDataPipelineServiceTest {
     }
 
     @Test
+    void deferredSymbolIsCompletedOnlyAfterItsWriteFutureCommits() {
+        assertDeferredCompletion(false);
+    }
+
+    @Test
+    void rolledBackGroupMarksItsSymbolFailedInsteadOfCompleted() {
+        assertDeferredCompletion(true);
+    }
+
+    private void assertDeferredCompletion(boolean fail) {
+        assertDeferredCompletion(fail, false);
+    }
+
+    @Test
+    void committedWriteWithFailedCompletionStateIsRecordedAsFailedAndStillSummarized() {
+        assertDeferredCompletion(false, true);
+    }
+
+    private void assertDeferredCompletion(boolean fail, boolean stateFailure) {
+        var request = request();
+        var batch = mock(wcwdfu.weasel.batch.search.feature.generation.ChartWindowFeatureBatchSession.class);
+        var pending = new java.util.concurrent.CompletableFuture<ChartWindowFeatureGenerationResult>();
+        var feature = new ChartWindowFeatureGenerationResult(1, 12, 12, 0);
+        when(readinessService.check(request.sourceCheckRequest())).thenReturn(new DailyKlineSourceCheckResult(
+            1L, DailyMarketDataRunStatus.READY, 1, 6, 1, 1, 1, 0, 0, List.of(), List.of()));
+        when(symbolStateService.processableTargets(1L)).thenReturn(List.of(new DailySymbolPipelineTarget(100L, MarketType.SPOT, "BTCUSDT")));
+        when(symbolStateService.claim(eq(100L), any(), any())).thenReturn(DailyMarketDataRunStatus.GENERATING_FEATURES);
+        when(fileService.registerExpectedFiles(100L)).thenReturn(new DailyPipelineFiles(List.of(), List.of("BTCUSDT")));
+        when(featureService.openBatchSession()).thenReturn(batch);
+        when(featureService.generateDeferred(any(), eq(batch))).thenReturn(pending);
+        if (stateFailure) {
+            org.mockito.Mockito.doThrow(new IllegalStateException("State update failed"))
+                .when(symbolStateService).completeFeatures(eq(100L), any(), eq(feature));
+        }
+        when(stateService.summarizeAndResult(1L)).thenReturn(mock(DailyMarketDataPipelineResult.class));
+        doAnswer(call -> {
+            verify(symbolStateService, never()).completeFeatures(anyLong(), any(), any());
+            if (fail) pending.completeExceptionally(new IllegalStateException("rollback"));
+            else pending.complete(feature);
+            return null;
+        }).when(batch).flush();
+        service.run(request);
+        var order = inOrder(batch, symbolStateService, stateService);
+        order.verify(batch).flush();
+        if (fail) {
+            order.verify(symbolStateService).failIfOwned(eq(100L), any(), any());
+            verify(symbolStateService, never()).completeFeatures(anyLong(), any(), any());
+        } else {
+            order.verify(symbolStateService).completeFeatures(eq(100L), any(), eq(feature));
+            if (stateFailure) order.verify(symbolStateService).failIfOwned(eq(100L), any(), any());
+        }
+        order.verify(stateService).summarizeAndResult(1L);
+        verify(batch).close();
+    }
+
+    @Test
     void readySymbolShouldCompleteWhileAnotherSymbolIsStillWaiting() {
         DailyMarketDataPipelineRequest request = request();
         DailyPipelineFiles files = new DailyPipelineFiles(List.of(10L, 11L), List.of("BTCUSDT"));

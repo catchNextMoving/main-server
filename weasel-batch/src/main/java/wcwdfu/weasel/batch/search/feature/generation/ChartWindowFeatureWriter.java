@@ -3,13 +3,13 @@ package wcwdfu.weasel.batch.search.feature.generation;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Timestamp;
-import java.time.Instant;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.BatchPreparedStatementSetter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import wcwdfu.weasel.batch.jdbc.JdbcBatchResults;
 
 @Component
 @RequiredArgsConstructor
@@ -17,17 +17,17 @@ class ChartWindowFeatureWriter {
 
     private final JdbcTemplate jdbcTemplate;
 
-    boolean containsExactly(
+    RangeState inspectRange(
         int windowSize,
         long marketSymbolId,
         String interval,
         String featureVersion,
         ChartWindowFeatureTargetRange targetRange,
-        List<ChartWindowFeatureRow> expectedRows
+        List<ChartWindowFeatureKey> expectedKeys
     ) {
-        List<WindowKey> existingKeys = jdbcTemplate.query(
+        List<ChartWindowFeatureKey> existingKeys = jdbcTemplate.query(
             selectWindowKeysSql(windowSize, targetRange.includeLeadingOverlap()),
-            (rs, rowNum) -> new WindowKey(
+            (rs, rowNum) -> new ChartWindowFeatureKey(
                 rs.getTimestamp("window_start_time").toInstant(),
                 rs.getTimestamp("window_end_time").toInstant()
             ),
@@ -38,19 +38,10 @@ class ChartWindowFeatureWriter {
             Timestamp.from(targetRange.endTime()),
             Timestamp.from(targetRange.requestEndTime())
         );
-        if (existingKeys.size() != expectedRows.size()) {
-            return false;
-        }
-        for (int index = 0; index < existingKeys.size(); index++) {
-            WindowKey existingKey = existingKeys.get(index);
-            ChartWindowFeatureRow expectedRow = expectedRows.get(index);
-            if (!existingKey.startTime().equals(expectedRow.windowStartTime())
-                || !existingKey.endTime().equals(expectedRow.windowEndTime())) {
-                return false;
-            }
-        }
-        return true;
+        return new RangeState(existingKeys.equals(expectedKeys), existingKeys.isEmpty());
     }
+
+    record RangeState(boolean matches, boolean empty) { }
 
     @Transactional
     int replaceAll(
@@ -61,7 +52,12 @@ class ChartWindowFeatureWriter {
         ChartWindowFeatureTargetRange targetRange,
         List<ChartWindowFeatureRow> rows
     ) {
-        int deletedRows = jdbcTemplate.update(
+        return deleteRange(windowSize, marketSymbolId, interval, featureVersion, targetRange) + writeAll(windowSize, rows);
+    }
+
+    int deleteRange(int windowSize, long marketSymbolId, String interval, String featureVersion,
+        ChartWindowFeatureTargetRange targetRange) {
+        return jdbcTemplate.update(
             deleteRangeSql(windowSize, targetRange.includeLeadingOverlap()),
             marketSymbolId,
             interval,
@@ -70,10 +66,9 @@ class ChartWindowFeatureWriter {
             Timestamp.from(targetRange.endTime()),
             Timestamp.from(targetRange.requestEndTime())
         );
-        return deletedRows + writeAll(windowSize, rows);
     }
 
-    private int writeAll(int windowSize, List<ChartWindowFeatureRow> rows) {
+    int writeAll(int windowSize, List<ChartWindowFeatureRow> rows) {
         if (rows.isEmpty()) {
             return 0;
         }
@@ -148,13 +143,7 @@ class ChartWindowFeatureWriter {
             }
         });
 
-        int affectedRows = 0;
-        for (int result : results) {
-            if (result > 0) {
-                affectedRows += result;
-            }
-        }
-        return affectedRows;
+        return JdbcBatchResults.countSingleRowUpserts(results);
     }
 
     private String selectWindowKeysSql(int windowSize, boolean includeLeadingOverlap) {
@@ -192,6 +181,4 @@ class ChartWindowFeatureWriter {
         return "window_start_time >= ? and window_start_time < ? and window_end_time <= ?";
     }
 
-    private record WindowKey(Instant startTime, Instant endTime) {
-    }
 }

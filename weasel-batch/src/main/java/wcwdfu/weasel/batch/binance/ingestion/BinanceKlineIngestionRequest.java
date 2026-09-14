@@ -1,6 +1,8 @@
 package wcwdfu.weasel.batch.binance.ingestion;
 
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.Locale;
 import org.springframework.core.env.Environment;
 import wcwdfu.weasel.batch.binance.config.BinanceJobProperties;
@@ -15,6 +17,20 @@ public record BinanceKlineIngestionRequest(
     MarketDataPeriodType periodType,
     LocalDate periodStart
 ) {
+
+    public Instant periodStartTime() {
+        return normalizedPeriodStart().atStartOfDay().toInstant(ZoneOffset.UTC);
+    }
+
+    public Instant periodEndTime() {
+        LocalDate start = normalizedPeriodStart();
+        LocalDate end = periodType == MarketDataPeriodType.DAILY ? start.plusDays(1) : start.plusMonths(1);
+        return end.atStartOfDay().toInstant(ZoneOffset.UTC);
+    }
+
+    private LocalDate normalizedPeriodStart() {
+        return periodType == MarketDataPeriodType.DAILY ? periodStart : periodStart.withDayOfMonth(1);
+    }
 
     public static BinanceKlineIngestionRequest from(Environment environment) {
         return new BinanceKlineIngestionRequest(
