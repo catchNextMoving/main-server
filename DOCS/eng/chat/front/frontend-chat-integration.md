@@ -386,6 +386,8 @@ Retry-After: 45
 The delay reflects the earliest current lease expiry; active subscriptions can renew beyond that time.
 Closing another tab frees its slot when disconnect is detected. Completion, timeout and error release
 ownership; after abrupt API termination, orphaned ownership expires 60 seconds after the last renewal.
+A send or close failure on one stale emitter removes that local connection, records its duration, and
+releases its ownership without interrupting delivery of the same Redis event to other subscriptions.
 
 Redis failure returns `503 SSE_CONNECTION_REGISTRY_UNAVAILABLE`. Shutdown or loss of ownership during
 initialization returns `503 SSE_CONNECTION_UNAVAILABLE`. Both include `Retry-After` and
