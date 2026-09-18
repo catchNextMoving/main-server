@@ -223,11 +223,31 @@ Succeeded:
 }
 ```
 
+Additional input required:
+
+```json
+{
+  "requestId": 100,
+  "status": "NEEDS_INPUT",
+  "stage": "INPUT_PATTERN_READY",
+  "message": null,
+  "inputPattern": {},
+  "resultSet": null,
+  "errorCode": "SEARCH_NEEDS_INPUT",
+  "warnings": [{ "code": "missing_chart_metadata" }],
+  "missingFields": ["symbol", "timeframe"]
+}
+```
+
+`NEEDS_INPUT` does not expose a user-facing `message` or `errorMessage`. The frontend composes localized copy and field labels from `errorCode`, `warnings[].code`, and `missingFields`. Public missing-field codes are limited to `symbol`, `timeframe`, `asset_class`, `instrument_type`, `product_form`, and `image`. During mixed-version deployments Spring normalizes legacy `interval`, camelCase classification fields, and `date_range` aliases to this contract.
+
+Chat history written before this contract may still contain legacy `message`, `errorMessage`, warning messages, or legacy field aliases. When structured codes are present, clients must ignore that legacy copy and render from the normalized codes. Newly written `NEEDS_INPUT` content does not include user-facing copy.
+
 Image replacement required:
 
-HTTP 200 `needs_clarification` with warning code `image_replacement_required` becomes ASSISTANT `contentJson` with `status=NEEDS_INPUT`, `errorCode=IMAGE_REPLACEMENT_REQUIRED`, `missingFields=["image"]`, and `inputPattern=null`, `resultSet=null`. The warning object is preserved in `warnings`; `message` and `errorMessage` carry `차트정보를 인식할 수 없습니다. 다른 이미지를 첨부해 주세요.`. This content is preserved in SSE `assistantContentJson`, polling, reconnect snapshots, and chat history.
+HTTP 200 `needs_clarification` with warning code `image_replacement_required` becomes ASSISTANT `contentJson` with `status=NEEDS_INPUT`, `errorCode=IMAGE_REPLACEMENT_REQUIRED`, `warnings=[{"code":"image_replacement_required"}]`, `missingFields=["image"]`, and `inputPattern=null`, `resultSet=null`. User-facing warning messages are not forwarded. This content is preserved in SSE `assistantContentJson`, polling, reconnect snapshots, and chat history.
 
-`IMAGE_REPLACEMENT_REQUIRED` is outside the `FAILED` code list. The request ends with `completedAt` set; stop loading even though `stage` remains `ANALYZING_IMAGE`. Stop follow-up searches, automatic retries, and polling for this request. Remove the rejected search image and local preview from the associated `userMessageId`. Ask for a new image through the existing message upload API to start a new search; do not reuse the image or checkpoint. Translate the code for `ko`/`en`; suggested English: `We couldn't recognize chart information. Please attach another image.`
+`IMAGE_REPLACEMENT_REQUIRED` is outside the `FAILED` code list. The request ends with `completedAt` set; stop loading even though `stage` remains `ANALYZING_IMAGE`. Stop follow-up searches, automatic retries, and polling for this request. Remove the rejected search image and local preview from the associated `userMessageId`. Ask for a new image through the existing message upload API to start a new search; do not reuse the image or checkpoint. Translate the structured codes with the current locale.
 
 The backend deletes display, preview, and temporary analysis images. Attachment reads immediately return 404 and chat history excludes the rejected attachment. Failed file deletion is retried by cleanup without rerunning the search. Ordinary `SEARCH_NEEDS_INPUT` metadata clarification continues to preserve the display image.
 
@@ -257,7 +277,7 @@ INVALID_REQUEST
 UNKNOWN_SEARCH_ERROR
 ```
 
-Failed responses do not carry a user-facing `message` or `errorMessage`. The frontend translates `errorCode` with the current locale and falls back to `UNKNOWN_SEARCH_ERROR` for missing or unknown codes.
+`FAILED` and `NEEDS_INPUT` responses do not carry a user-facing `message` or `errorMessage`. The frontend translates their structured codes with the current locale and falls back to `UNKNOWN_SEARCH_ERROR` for missing or unknown failure codes.
 For `SEARCH_CAPACITY_EXCEEDED`, tell the user that search traffic is high and to try again shortly. Do not automatically resubmit the image search.
 
 ## Display Rules

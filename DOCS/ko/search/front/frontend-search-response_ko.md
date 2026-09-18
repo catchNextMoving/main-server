@@ -309,15 +309,22 @@ GET /api/v1/chart-search/requests/{requestId}
   "requestId": 100,
   "status": "NEEDS_INPUT",
   "stage": "INPUT_PATTERN_READY",
-  "message": "Search needs additional chart metadata.",
+  "message": null,
   "requestedResultLimit": 20,
   "requestedResultOffset": 0,
   "inputPattern": {},
   "resultSet": null,
   "errorCode": "SEARCH_NEEDS_INPUT",
-  "errorMessage": "Missing chart metadata: symbol, interval"
+  "warnings": [{
+    "code": "missing_chart_metadata"
+  }],
+  "missingFields": ["symbol", "timeframe"]
 }
 ```
+
+`NEEDS_INPUT`은 사용자용 `message`나 `errorMessage`를 전달하지 않는다. 프론트는 `errorCode`, `warnings[].code`, `missingFields`만으로 현재 언어의 문구와 필드명을 구성한다. 공개 누락 필드 코드는 `symbol`, `timeframe`, `asset_class`, `instrument_type`, `product_form`, `image`로 제한한다. 메인서버는 혼합 배포 중 들어오는 기존 `interval`, camelCase 분류 필드, `date_range`를 새 표준 코드로 정규화한다.
+
+이 계약 적용 전에 저장된 대화 이력에는 기존 `message`, `errorMessage`, warning message 또는 구형 필드 별칭이 남아 있을 수 있다. 구조화된 코드가 있으면 프론트는 기존 문구를 무시하고 정규화된 코드로 표시해야 한다. 새로 저장하는 `NEEDS_INPUT` content에는 사용자용 문구를 포함하지 않는다.
 
 이미지 재첨부 필요:
 
@@ -328,16 +335,14 @@ GET /api/v1/chart-search/requests/{requestId}
   "requestId": 100,
   "status": "NEEDS_INPUT",
   "stage": "ANALYZING_IMAGE",
-  "message": "차트정보를 인식할 수 없습니다. 다른 이미지를 첨부해 주세요.",
+  "message": null,
   "requestedResultLimit": 20,
   "requestedResultOffset": 0,
   "inputPattern": null,
   "resultSet": null,
   "errorCode": "IMAGE_REPLACEMENT_REQUIRED",
-  "errorMessage": "차트정보를 인식할 수 없습니다. 다른 이미지를 첨부해 주세요.",
   "warnings": [{
-    "code": "image_replacement_required",
-    "message": "차트정보를 인식할 수 없습니다. 다른 이미지를 첨부해 주세요."
+    "code": "image_replacement_required"
   }],
   "missingFields": ["image"]
 }
@@ -345,7 +350,7 @@ GET /api/v1/chart-search/requests/{requestId}
 
 - `NEEDS_INPUT` + `IMAGE_REPLACEMENT_REQUIRED`는 이미지 재첨부 요청이며 `FAILED` 오류 코드 목록에 포함되지 않는다. 현재 요청은 종료되며 `completedAt`이 설정된다. `stage`가 `ANALYZING_IMAGE`여도 로딩을 종료한다.
 - 후속 검색·자동 재시도·현재 요청의 폴링을 멈추고 새 이미지를 기존 메시지 업로드 API로 전송해 새 검색을 시작한다. 기존 이미지나 체크포인트를 재사용하지 않는다.
-- 해당 `userMessageId`의 거절된 검색 이미지와 로컬 미리보기를 제거하고 `ko`/`en` 재첨부 안내를 표시한다. 영어 권장 문구는 `We couldn't recognize chart information. Please attach another image.`이다.
+- 해당 `userMessageId`의 거절된 검색 이미지와 로컬 미리보기를 제거하고 `errorCode`와 warning code를 현재 언어의 재첨부 안내로 변환한다.
 - 메인서버는 거절된 이미지의 표시본·미리보기·분석 임시본을 삭제한다. 첨부 조회는 즉시 404를 반환하고 대화 이력의 `attachments`에서도 제외한다. 삭제 실패 시 정리 작업에서 파일 삭제만 재시도한다.
 - 일반 메타데이터 보완 요청의 `SEARCH_NEEDS_INPUT` 처리와 표시 이미지 보존 정책은 유지한다.
 
@@ -377,7 +382,7 @@ INVALID_REQUEST
 UNKNOWN_SEARCH_ERROR
 ```
 
-실패 응답은 사용자용 `message`나 `errorMessage`를 전달하지 않는다. 프론트는 `errorCode`를 현재 언어의 i18n 문구로 변환하고, 알 수 없거나 누락된 코드는 `UNKNOWN_SEARCH_ERROR`로 처리한다.
+`FAILED`와 `NEEDS_INPUT` 응답은 사용자용 `message`나 `errorMessage`를 전달하지 않는다. 프론트는 구조화된 코드를 현재 언어의 i18n 문구로 변환하고, 알 수 없거나 누락된 실패 코드는 `UNKNOWN_SEARCH_ERROR`로 처리한다.
 `SEARCH_CAPACITY_EXCEEDED`는 현재 검색 요청이 많으므로 잠시 후 다시 시도해 달라는 안내를 표시하고 이미지 검색을 자동으로 다시 제출하지 않는다.
 
 ## 상태별 표시 규칙
@@ -431,7 +436,7 @@ chartTarget.endTime
 
 ## Warning Code
 
-`warnings`는 Spring이 검색엔진 서버의 warning object에서 `code`만 추출해 내려주는 문자열 코드 목록이다.
+성공 결과의 `resultSet.warnings`는 Spring이 검색엔진 서버 warning에서 추출한 문자열 코드 목록이다. `NEEDS_INPUT`의 최상위 `warnings`는 `{code}` 객체 목록이며 `message`를 포함하지 않는다. 두 경우 모두 문장을 파싱하지 않고 code만 사용한다.
 
 ```text
 low_image_quality

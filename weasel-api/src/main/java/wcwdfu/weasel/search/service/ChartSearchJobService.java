@@ -442,6 +442,7 @@ public class ChartSearchJobService {
         List<String> missingFields
     ) {
         SearchEngineSearchResponse.Warning replacementWarning = imageReplacementWarning(response);
+        List<String> normalizedMissingFields = ChartSearchClarificationContract.normalizeMissingFields(missingFields);
         transactionTemplate.executeWithoutResult(status -> {
             ChartSearchRequest request = searchRequestRepository.findByIdForUpdate(searchRequestId)
                 .orElseThrow(() -> new IllegalArgumentException("Search request was not found."));
@@ -453,41 +454,46 @@ public class ChartSearchJobService {
                 return;
             }
             if (replacementWarning != null) {
-                String message = normalizeBlankToNull(replacementWarning.message());
-                if (message == null) message = "차트정보를 인식할 수 없습니다. 다른 이미지를 첨부해 주세요.";
-                request.requireImageReplacement(message);
+                String diagnosticMessage = normalizeBlankToNull(replacementWarning.message());
+                if (diagnosticMessage == null) diagnosticMessage = "Image replacement is required.";
+                request.requireImageReplacement(diagnosticMessage);
                 Map<String, Object> content = ChartSearchAssistantContent.needsInput(
-                    request, message, request.getErrorCode(), message
+                    request,
+                    request.getErrorCode(),
+                    List.of("image"),
+                    ChartSearchClarificationContract.warningCodes(
+                        response.warnings(),
+                        ChartSearchClarificationContract.IMAGE_REPLACEMENT_REQUIRED
+                    )
                 );
-                content.put("warnings", List.of(Map.of("code", replacementWarning.code(), "message", message)));
-                content.put("missingFields", List.of("image"));
                 ChatMessage assistantMessage = request.getAssistantMessage();
-                assistantMessage.replaceContent(message, content);
-                updateThreadPreview(request.getThread(), message, assistantMessage.getCreatedAt());
+                assistantMessage.replaceContent("", content);
+                updateThreadPreview(request.getThread(), "", assistantMessage.getCreatedAt());
                 publishAfterCommit(request, assistantMessage, content);
                 return;
             }
             request.attachInputPattern(ChartSearchResultPayloadMapper.inputPattern(response));
             request.attachSearchContext(ChartSearchResultPayloadMapper.searchContext(response));
 
-            String errorCode = "SEARCH_NEEDS_INPUT";
-            String errorMessage = "Search needs additional chart metadata.";
-            String missingFieldsMessage = missingFieldsMessage(missingFields);
-            request.markNeedsInput(errorCode, missingFieldsMessage);
+            String errorCode = ChartSearchClarificationContract.SEARCH_NEEDS_INPUT;
+            request.markNeedsInput(errorCode, diagnosticMissingFieldsMessage(normalizedMissingFields));
             Map<String, Object> assistantContentJson = ChartSearchAssistantContent.needsInput(
                 request,
-                errorMessage,
                 errorCode,
-                missingFieldsMessage
+                normalizedMissingFields,
+                ChartSearchClarificationContract.warningCodes(
+                    response.warnings(),
+                    ChartSearchClarificationContract.MISSING_CHART_METADATA
+                )
             );
             ChatMessage assistantMessage = request.getAssistantMessage();
-            assistantMessage.replaceContent(errorMessage, assistantContentJson);
-            updateThreadPreview(request.getThread(), errorMessage, assistantMessage.getCreatedAt());
+            assistantMessage.replaceContent("", assistantContentJson);
+            updateThreadPreview(request.getThread(), "", assistantMessage.getCreatedAt());
             publishAfterCommit(request, assistantMessage, assistantContentJson);
         });
     }
 
-    private String missingFieldsMessage(List<String> missingFields) {
+    private String diagnosticMissingFieldsMessage(List<String> missingFields) {
         if (missingFields == null || missingFields.isEmpty()) {
             return "Missing chart metadata.";
         }
@@ -497,7 +503,8 @@ public class ChartSearchJobService {
     private SearchEngineSearchResponse.Warning imageReplacementWarning(SearchEngineSearchResponse response) {
         if (response.warnings() == null) return null;
         return response.warnings().stream()
-            .filter(warning -> warning != null && "image_replacement_required".equals(warning.code()))
+            .filter(warning -> warning != null
+                && ChartSearchClarificationContract.IMAGE_REPLACEMENT_REQUIRED.equals(warning.code()))
             .findFirst()
             .orElse(null);
     }

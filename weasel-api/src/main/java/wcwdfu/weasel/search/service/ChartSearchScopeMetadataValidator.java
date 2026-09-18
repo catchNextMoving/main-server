@@ -22,13 +22,13 @@ final class ChartSearchScopeMetadataValidator {
         addIfRequiredAndMissing(
             missingFields,
             "SAME_ASSET_CLASS".equals(filters.assetScope()),
-            "assetClass",
+            "asset_class",
             firstNonBlank(inputPattern.assetClass(), sourceChart == null ? null : sourceChart.assetClass())
         );
         addIfRequiredAndMissing(
             missingFields,
             "SAME_INSTRUMENT_TYPE".equals(filters.instrumentTypeScope()),
-            "instrumentType",
+            "instrument_type",
             firstNonBlank(
                 inputPattern.instrumentType(),
                 sourceChart == null ? null : sourceChart.instrumentType()
@@ -37,7 +37,7 @@ final class ChartSearchScopeMetadataValidator {
         addIfRequiredAndMissing(
             missingFields,
             "SAME_PRODUCT_FORM".equals(filters.productFormScope()),
-            "productForm",
+            "product_form",
             firstNonBlank(inputPattern.productForm(), sourceChart == null ? null : sourceChart.productForm())
         );
         return List.copyOf(missingFields);

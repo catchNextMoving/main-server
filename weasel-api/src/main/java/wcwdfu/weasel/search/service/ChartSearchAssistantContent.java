@@ -1,6 +1,7 @@
 package wcwdfu.weasel.search.service;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import wcwdfu.weasel.search.domain.ChartSearchErrorCode;
 import wcwdfu.weasel.search.domain.ChartSearchRequest;
@@ -30,20 +31,22 @@ final class ChartSearchAssistantContent {
     }
 
     static String publicErrorMessage(ChartSearchRequest request) {
-        return request.getStatus() == ChartSearchRequestStatus.FAILED
-            ? null
-            : request.getErrorMessage();
+        return switch (request.getStatus()) {
+            case FAILED, NEEDS_INPUT -> null;
+            default -> request.getErrorMessage();
+        };
     }
 
     static Map<String, Object> needsInput(
         ChartSearchRequest request,
-        String message,
         String errorCode,
-        String errorMessage
+        List<String> missingFields,
+        List<Map<String, Object>> warnings
     ) {
-        Map<String, Object> json = base(request, "NEEDS_INPUT", message, null);
+        Map<String, Object> json = base(request, "NEEDS_INPUT", null, null);
         json.put("errorCode", errorCode);
-        json.put("errorMessage", errorMessage);
+        json.put("warnings", warnings);
+        json.put("missingFields", missingFields);
         return json;
     }
 

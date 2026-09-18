@@ -68,10 +68,10 @@ class ChartSearchQueryServiceTest {
         ChatThread thread = mock(ChatThread.class);
         ChatMessage userMessage = mock(ChatMessage.class);
         ChatMessage assistantMessage = mock(ChatMessage.class);
-        String message = "차트정보를 인식할 수 없습니다. 다른 이미지를 첨부해 주세요.";
         var content = java.util.Map.<String, Object>of(
             "status", "NEEDS_INPUT", "errorCode", "IMAGE_REPLACEMENT_REQUIRED",
-            "missingFields", java.util.List.of("image"), "message", message
+            "missingFields", java.util.List.of("image"),
+            "warnings", java.util.List.of(java.util.Map.of("code", "image_replacement_required"))
         );
         when(userAccountService.getByGoogleSubOrThrow("google-sub")).thenReturn(user);
         when(user.getId()).thenReturn(1L);
@@ -92,7 +92,7 @@ class ChartSearchQueryServiceTest {
         when(request.getStage()).thenReturn(ChartSearchStage.ANALYZING_IMAGE);
         when(request.getSearchMode()).thenReturn(ChartSearchMode.IMAGE_ONLY);
         when(request.getErrorCode()).thenReturn("IMAGE_REPLACEMENT_REQUIRED");
-        when(request.getErrorMessage()).thenReturn(message);
+        when(request.getErrorMessage()).thenReturn("Internal image replacement diagnostic.");
         when(request.getCreatedAt()).thenReturn(Instant.now());
         when(request.getCompletedAt()).thenReturn(Instant.now());
 
@@ -100,7 +100,7 @@ class ChartSearchQueryServiceTest {
 
         assertThat(response.status()).isEqualTo("NEEDS_INPUT");
         assertThat(response.errorCode()).isEqualTo("IMAGE_REPLACEMENT_REQUIRED");
-        assertThat(response.errorMessage()).isEqualTo(message);
+        assertThat(response.errorMessage()).isNull();
         assertThat(response.assistantContentJson()).isEqualTo(content);
         assertThat(service.threadSnapshot("google-sub", 10L).requests()).containsExactly(response);
     }
