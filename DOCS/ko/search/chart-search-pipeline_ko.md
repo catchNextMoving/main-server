@@ -411,7 +411,7 @@ V38 migration은 기존 검색 기록과 이전 서버가 생성하는 요청의
 
 검색엔진 HTTP 호출은 긴 작업이므로 DB transaction 안에서 오래 붙잡지 않는다. 메인서버는 단계별 저장 작업만 짧은 transaction으로 처리하고, SSE는 DB commit 이후 발행한다. transaction 경계를 벗어나기 전에 다음 검색엔진 호출에 필요한 plain request DTO를 만들어야 하며, 오래 걸리는 HTTP 호출은 detached JPA entity에 의존하지 않는다.
 
-5번 응답이 `needs_clarification` / `image_replacement_required`이면 체크포인트 저장과 `/results` 호출을 건너뛴다. `NEEDS_INPUT` / `IMAGE_REPLACEMENT_REQUIRED`, 안내 메시지, 이미지 거절 여부를 같은 transaction에 저장하고 commit 이후 기존 Redis Pub/Sub → SSE 경로로 전달한다. 재접속·polling은 DB 상태를 조회한다. 거절 이미지의 파일 삭제와 실패 시 재정리는 [이미지 입력 정책](../image/image-input-policy_ko.md)을 따른다.
+5번 응답이 `needs_clarification` / `image_replacement_required`이면 체크포인트 저장과 `/results` 호출을 건너뛴다. `NEEDS_INPUT`, 공개 `errorCode`, code-only `warnings`, 표준 `missingFields`, 이미지 거절 여부를 같은 transaction에 저장하고 commit 이후 기존 Redis Pub/Sub → SSE 경로로 전달한다. 사용자 표시 문장은 저장·전달하지 않으며 프론트가 현재 언어로 구성한다. 재접속·polling은 DB 상태를 조회한다. 거절 이미지의 파일 삭제와 실패 시 재정리는 [이미지 입력 정책](../image/image-input-policy_ko.md)을 따른다.
 
 ## 검색엔진 응답 저장
 검색엔진 서버 응답은 아래 위치에 저장한다.
@@ -458,7 +458,7 @@ INVALID_REQUEST
 UNKNOWN_SEARCH_ERROR
 ```
 
-현재 메인 서버는 일반 실패를 `FAILED`로 처리하고 검색엔진 서버의 내부 코드 또는 자체 실행기 포화를 공개 코드로 변환한다. 사용자용 문장은 응답에 포함하지 않으며 프론트가 현재 언어로 번역한다. 검색엔진 서버가 `needs_clarification`을 반환하면 `NEEDS_INPUT`으로 저장한다.
+현재 메인 서버는 일반 실패를 `FAILED`로 처리하고 검색엔진 서버의 내부 코드 또는 자체 실행기 포화를 공개 코드로 변환한다. 검색엔진 서버가 `needs_clarification`을 반환하면 `NEEDS_INPUT`으로 저장하고 누락 필드를 `symbol`, `timeframe`, `asset_class`, `instrument_type`, `product_form`, `image`로 정규화한다. `FAILED`와 `NEEDS_INPUT` 모두 사용자용 문장은 응답에 포함하지 않으며 프론트가 구조화된 코드로 현재 언어의 문구를 구성한다.
 
 ## 현재 구현 상태
 구현됨:

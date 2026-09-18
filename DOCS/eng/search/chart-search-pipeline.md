@@ -134,7 +134,7 @@ execution slots. Shutdown waiting and existing failure/recovery contracts are re
 
 Search-engine HTTP calls can be long-running. Spring should keep only the persistence steps inside short DB transactions and emit SSE after commit. Before leaving a transaction boundary, Spring builds plain request DTOs for the next search-engine call; long-running HTTP calls must not depend on a detached JPA entity.
 
-If step 5 returns `needs_clarification` / `image_replacement_required`, skip checkpoint persistence and `/results`. Persist `NEEDS_INPUT` / `IMAGE_REPLACEMENT_REQUIRED`, guidance, and attachment rejection in the same transaction, then publish through the existing Redis Pub/Sub → SSE path after commit. Reconnect snapshots and polling read the persisted state. File deletion and cleanup retries follow the [image input policy](../image/image-input-policy.md).
+If step 5 returns `needs_clarification` / `image_replacement_required`, skip checkpoint persistence and `/results`. Persist `NEEDS_INPUT`, the public `errorCode`, code-only `warnings`, normalized `missingFields`, and attachment rejection in the same transaction, then publish through the existing Redis Pub/Sub → SSE path after commit. Do not persist or forward user-facing copy; the frontend localizes the structured codes. Reconnect snapshots and polling read the persisted state. File deletion and cleanup retries follow the [image input policy](../image/image-input-policy.md).
 
 ## Feature Draft
 ```text
