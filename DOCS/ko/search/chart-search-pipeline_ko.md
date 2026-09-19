@@ -395,6 +395,8 @@ V38 migration은 기존 검색 기록과 이전 서버가 생성하는 요청의
 
 요청별 검색엔진 선택과 배포 가능한 artifact 준비 상태는 [검색엔진 플랫폼](search-engine-platform_ko.md)을 따른다. 실험 엔진 구현과 로컬 migration은 `local` 및 `experiment/*` 브랜치에만 둔다.
 
+로컬 V2 구현과 운영 명령은 [로컬 검색 V2 사이드카 운영](search-v2-local-sidecar_ko.md)을 따른다.
+
 ```text
 1. USER chat_message / chat_attachment 저장
 2. 검색엔진 입력용 고품질 analysis 임시 이미지 artifact 생성
