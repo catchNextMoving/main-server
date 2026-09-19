@@ -20,6 +20,8 @@ public record SearchEngineSearchRequest(
     String requestId,
     @JsonProperty("account_tier")
     AccountTier accountTier,
+    @JsonProperty("search_pipeline_version")
+    String searchPipelineVersion,
     @JsonProperty("thread_id")
     String threadId,
     @JsonProperty("user_message_id")
@@ -45,6 +47,7 @@ public record SearchEngineSearchRequest(
         return new SearchEngineSearchRequest(
             stringId(request.getId()),
             request.getAccountTier(),
+            request.getSearchEngineId(),
             stringId(request.getThread().getId()),
             stringId(request.getUserMessage().getId()),
             stringId(request.getImageAttachment().getId()),
@@ -110,7 +113,7 @@ public record SearchEngineSearchRequest(
         ChartSearchRequest request,
         Map<String, Object> settings
     ) {
-        Map<String, Object> filters = mapValue(value(settings, "search_options", "filters"));
+        Map<String, Object> filters = mapValue(nestedValue(settings, "search_options", "filters"));
         return new ChartSearchEffectiveOptions.Filters(
             marketTypes(request),
             request.getTimeframeMode().name(),
@@ -128,19 +131,18 @@ public record SearchEngineSearchRequest(
         );
     }
 
-    private static ChartSearchEffectiveOptions.RerankWeights rerankWeights(
-        Map<String, Object> settings
-    ) {
-        Map<String, Object> weights = mapValue(value(settings, "search_options", "rerankWeights", "rerank_weights"));
-        if (weights.isEmpty()) {
-            return new ChartSearchEffectiveOptions.RerankWeights(0.3, 0.3, 0.2, 0.15, 0.05);
-        }
+    private static ChartSearchEffectiveOptions.RerankWeights rerankWeights(Map<String, Object> settings) {
+        Map<String, Object> weights = mapValue(
+            nestedValue(settings, "search_options", "rerankWeights", "rerank_weights")
+        );
+        ChartSearchEffectiveOptions.RerankWeights defaults =
+            new ChartSearchEffectiveOptions.RerankWeights(0.3, 0.3, 0.2, 0.15, 0.05);
         return new ChartSearchEffectiveOptions.RerankWeights(
-            doubleValue(weights, 0.3, "priceShape", "price_shape"),
-            doubleValue(weights, 0.3, "candleShape", "candle_shape"),
-            doubleValue(weights, 0.2, "wick"),
-            doubleValue(weights, 0.15, "volumePattern", "volume_pattern"),
-            doubleValue(weights, 0.05, "volatility")
+            doubleValue(weights, defaults.priceShape(), "priceShape", "price_shape"),
+            doubleValue(weights, defaults.candleShape(), "candleShape", "candle_shape"),
+            doubleValue(weights, defaults.wick(), "wick"),
+            doubleValue(weights, defaults.volumePattern(), "volumePattern", "volume_pattern"),
+            doubleValue(weights, defaults.volatility(), "volatility")
         );
     }
 

@@ -32,6 +32,7 @@ public class ChartSearchChatService {
     private final UserAccountTierService accountTierService;
     private final ChartSearchExecutionIdentity executionIdentity;
     private final ChartSearchExecutionProperties executionProperties;
+    private final SearchEngineAvailabilityService engineAvailabilityService;
 
     public ChartSearchChatService(
         ChartSearchRequestRepository searchRequestRepository,
@@ -41,7 +42,8 @@ public class ChartSearchChatService {
         ChartSearchAdmissionPolicy admissionPolicy,
         UserAccountTierService accountTierService,
         ChartSearchExecutionIdentity executionIdentity,
-        ChartSearchExecutionProperties executionProperties
+        ChartSearchExecutionProperties executionProperties,
+        SearchEngineAvailabilityService engineAvailabilityService
     ) {
         this.searchRequestRepository = searchRequestRepository;
         this.messageRepository = messageRepository;
@@ -51,6 +53,7 @@ public class ChartSearchChatService {
         this.accountTierService = accountTierService;
         this.executionIdentity = executionIdentity;
         this.executionProperties = executionProperties;
+        this.engineAvailabilityService = engineAvailabilityService;
     }
 
     public ChatMessage createAssistantMessageIfSearch(
@@ -66,11 +69,17 @@ public class ChartSearchChatService {
             return null;
         }
 
-        ChartSearchSettings settings = ChartSearchSettings.from(userContentJson);
+        ChartSearchSettings requestedSettings = ChartSearchSettings.from(userContentJson);
+        String searchEngineId = engineAvailabilityService.resolve(
+            user,
+            requestedSettings.searchEngineVersion()
+        );
+        ChartSearchSettings settings = requestedSettings.withSearchEngineVersion(searchEngineId);
         admissionPolicy.assertCanStart(user.getId(), thread.getId());
         ChartSearchRequest searchRequest = new ChartSearchRequest(
             user,
             accountTierService.resolve(user.getId()),
+            searchEngineId,
             thread,
             userMessage,
             attachments.get(0),

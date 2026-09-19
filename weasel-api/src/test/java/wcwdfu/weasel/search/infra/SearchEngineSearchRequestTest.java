@@ -50,6 +50,7 @@ class SearchEngineSearchRequestTest {
 
         assertThat(json.path("request_id").asText()).isEqualTo("100");
         assertThat(json.path("account_tier").asText()).isEqualTo("FREE");
+        assertThat(json.path("search_pipeline_version").asText()).isEqualTo("v1");
         assertThat(json.path("thread_id").asText()).isEqualTo("10");
         assertThat(json.path("user_message_id").asText()).isEqualTo("20");
         assertThat(json.path("image_ref").asText()).isEqualTo("30");
@@ -197,6 +198,30 @@ class SearchEngineSearchRequestTest {
         assertThat(results.path("account_tier").asText()).isEqualTo(tier.name());
         assertThat(input.has("accountTier")).isFalse();
         assertThat(results.has("accountTier")).isFalse();
+    }
+
+    @Test
+    void arbitraryEngineIdIsForwardedWithoutMainServerEnginePolicy() {
+        ChartSearchRequest request = request(Map.of(
+            "search_options",
+            Map.of("window_size", 96)
+        ));
+        ReflectionTestUtils.setField(request, "searchEngineId", "candidate");
+
+        SearchEngineSearchRequest input = SearchEngineSearchRequest.from(request);
+        SearchEngineResultsRequest results = SearchEngineResultsRequest.from(request);
+
+        assertThat(input.searchPipelineVersion()).isEqualTo("candidate");
+        assertThat(results.searchPipelineVersion()).isEqualTo("candidate");
+        assertThat(input.searchOptions().windowSize()).isEqualTo(96);
+        assertThat(input.searchOptions().rerankWeights())
+            .isEqualTo(new wcwdfu.weasel.search.domain.ChartSearchEffectiveOptions.RerankWeights(
+                0.3,
+                0.3,
+                0.2,
+                0.15,
+                0.05
+            ));
     }
 
     private ChartSearchRequest request(Map<String, Object> searchSettingsJson) {

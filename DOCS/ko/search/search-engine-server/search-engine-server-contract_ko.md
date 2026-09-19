@@ -151,6 +151,16 @@ weasel-core/src/main/java/wcwdfu/weasel/search/domain/ChartSearchResultSet.java
 
 검색엔진 수신 DTO의 필드 지원과 위 처리를 먼저 배포한 뒤 메인서버 전송 변경을 배포한다. 검색엔진 구현과 실제 연동 검증은 검색엔진 프로젝트에서 수행한다.
 
+### 검색엔진 ID 전달
+
+메인서버는 검색 접수 시 registry에서 확정하여 저장한 엔진 ID를 `/input-pattern` multipart JSON과 `/results` JSON의 최상위 `search_pipeline_version`으로 전달한다. wire 필드명은 기존 계약 호환을 위해 유지한다.
+
+`v1`은 기본 엔진 ID다. 다른 ID의 구체적인 후보 조회, 점수 정책, artifact 계약은 해당 엔진의 배포 또는 로컬 실험 문서가 소유한다. 공통 계약은 특정 실험 ID를 열거하거나 물리 테이블을 가정하지 않는다.
+
+필드가 없는 기존 요청은 `v1`로 처리한다. 요청별 값이므로 프로세스 전역 환경 변수로 한 엔진만 선택하면 안 된다. `/input-pattern`이 만든 `search_context`와 저장된 effective options를 `/results`에서 복원할 때도 최초 엔진 ID를 보존하고, 다른 엔진의 체크포인트나 멱등 결과를 재사용하지 않는다.
+
+공통 registry, 선택 권한, artifact 준비 상태는 [검색엔진 플랫폼](../search-engine-platform_ko.md)을 따른다.
+
 ### Endpoint
 #### Progressive input pattern
 ```http

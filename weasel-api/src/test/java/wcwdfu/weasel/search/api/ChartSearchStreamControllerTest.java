@@ -42,6 +42,8 @@ import wcwdfu.weasel.search.service.ChartSearchRedisEventPublisher;
 import wcwdfu.weasel.search.service.ChartSearchStreamConnectionRegistry;
 import wcwdfu.weasel.search.service.ChartSearchStreamConnectionRegistry.Lease;
 import wcwdfu.weasel.search.service.ChartSearchStreamService;
+import wcwdfu.weasel.search.service.SearchEngineAvailabilityService;
+import wcwdfu.weasel.user.account.service.UserAccountService;
 import wcwdfu.weasel.search.service.ChartSearchThreadSnapshot;
 
 @Tag("medium")
@@ -67,7 +69,12 @@ class ChartSearchStreamControllerTest {
         when(queries.threadSnapshot("sub", 10L)).thenReturn(new ChartSearchThreadSnapshot(1L, List.of()));
         when(registry.acquire(1L, null)).thenReturn(lease);
         when(registry.renew(any())).thenReturn(true);
-        mvc = MockMvcBuilders.standaloneSetup(new ChartSearchController(queries, streams))
+        mvc = MockMvcBuilders.standaloneSetup(new ChartSearchController(
+                queries,
+                streams,
+                mock(UserAccountService.class),
+                mock(SearchEngineAvailabilityService.class)
+            ))
             .setControllerAdvice(new ChatApiExceptionHandler())
             .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
             .build();

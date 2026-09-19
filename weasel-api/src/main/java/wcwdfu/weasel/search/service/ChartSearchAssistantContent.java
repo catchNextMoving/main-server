@@ -63,6 +63,7 @@ final class ChartSearchAssistantContent {
         json.put("message", message);
         json.put("requestedResultLimit", request.getResultLimit());
         json.put("requestedResultOffset", request.getResultOffset());
+        json.put("searchEngineVersion", request.getSearchEngineId());
         json.put("inputPattern", request.getInputPatternJson());
         json.put("resultSet", resultSetJson);
         return json;

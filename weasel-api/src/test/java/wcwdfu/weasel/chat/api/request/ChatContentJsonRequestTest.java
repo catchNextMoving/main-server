@@ -54,4 +54,25 @@ class ChatContentJsonRequestTest {
                 "productFormScope", "SAME_PRODUCT_FORM"
             ));
     }
+
+    @Test
+    void toMapShouldKeepExplicitSearchEngineVersion() {
+        ChatContentJsonRequest request = new ChatContentJsonRequest(
+            20,
+            0,
+            new ChatContentJsonRequest.SearchPreferences(
+                "fixed_window",
+                null,
+                null,
+                null,
+                null,
+                null,
+                "v2"
+            )
+        );
+
+        assertThat(request.toMap())
+            .extractingByKey("searchPreferences")
+            .isEqualTo(Map.of("searchProfile", "fixed_window", "searchEngineVersion", "v2"));
+    }
 }

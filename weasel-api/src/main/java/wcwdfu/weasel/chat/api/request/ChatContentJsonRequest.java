@@ -29,8 +29,28 @@ public record ChatContentJsonRequest(
         String symbolMode,
         String assetScope,
         String instrumentTypeScope,
-        String productFormScope
+        String productFormScope,
+        String searchEngineVersion
     ) {
+
+        public SearchPreferences(
+            String searchProfile,
+            String timeframeMode,
+            String symbolMode,
+            String assetScope,
+            String instrumentTypeScope,
+            String productFormScope
+        ) {
+            this(
+                searchProfile,
+                timeframeMode,
+                symbolMode,
+                assetScope,
+                instrumentTypeScope,
+                productFormScope,
+                null
+            );
+        }
 
         public SearchPreferences(
             String searchProfile,
@@ -39,7 +59,7 @@ public record ChatContentJsonRequest(
             String assetScope,
             String instrumentTypeScope
         ) {
-            this(searchProfile, timeframeMode, symbolMode, assetScope, instrumentTypeScope, null);
+            this(searchProfile, timeframeMode, symbolMode, assetScope, instrumentTypeScope, null, null);
         }
 
         private Map<String, Object> toMap() {
@@ -61,6 +81,9 @@ public record ChatContentJsonRequest(
             }
             if (productFormScope != null) {
                 json.put("productFormScope", productFormScope);
+            }
+            if (searchEngineVersion != null) {
+                json.put("searchEngineVersion", searchEngineVersion);
             }
             return json;
         }
