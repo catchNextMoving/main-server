@@ -34,6 +34,7 @@ import wcwdfu.weasel.search.service.ChartSearchAdmissionPolicy;
 import wcwdfu.weasel.search.service.ChartSearchChatService;
 import wcwdfu.weasel.search.service.ChartSearchJobLauncher;
 import wcwdfu.weasel.search.service.ChartSearchStreamService;
+import wcwdfu.weasel.search.service.SearchEngineAvailabilityService;
 import wcwdfu.weasel.user.account.domain.UserAccount;
 import wcwdfu.weasel.user.account.domain.AccountTier;
 import wcwdfu.weasel.user.account.service.UserAccountTierService;
@@ -47,8 +48,17 @@ class ChartSearchChatServiceTest {
     private final ChartSearchStreamService streamService = org.mockito.Mockito.mock(ChartSearchStreamService.class);
     private final ChartSearchAdmissionPolicy admissionPolicy = org.mockito.Mockito.mock(ChartSearchAdmissionPolicy.class);
     private final UserAccountTierService accountTierService = org.mockito.Mockito.mock(UserAccountTierService.class);
+    private final SearchEngineAvailabilityService engineAvailabilityService =
+        org.mockito.Mockito.mock(SearchEngineAvailabilityService.class);
     private final ChartSearchExecutionIdentity executionIdentity = new ChartSearchExecutionIdentity();
     private final ChartSearchExecutionProperties executionProperties = new ChartSearchExecutionProperties(120, 100);
+
+    {
+        when(engineAvailabilityService.resolve(
+            any(),
+            org.mockito.ArgumentMatchers.nullable(String.class)
+        )).thenReturn("v1");
+    }
 
     @Test
     void searchSettingsDefaultAssetScopeIsAnyAssetClass() {
@@ -60,7 +70,8 @@ class ChartSearchChatServiceTest {
             admissionPolicy,
             accountTierService,
             executionIdentity,
-            executionProperties
+            executionProperties,
+            engineAvailabilityService
         );
         UserAccount user = user();
         ChatThread thread = thread(user);
@@ -95,6 +106,7 @@ class ChartSearchChatServiceTest {
         assertThat(messageCaptor.getValue().getContentJson())
             .containsEntry("status", "RUNNING")
             .containsEntry("stage", "REQUEST_ACCEPTED")
+            .containsEntry("searchEngineVersion", "v1")
             .containsEntry("inputPattern", null)
             .containsEntry("resultSet", null);
         verify(admissionPolicy).assertCanStart(1L, 10L);
@@ -111,7 +123,8 @@ class ChartSearchChatServiceTest {
             admissionPolicy,
             accountTierService,
             executionIdentity,
-            executionProperties
+            executionProperties,
+            engineAvailabilityService
         );
         UserAccount user = user();
         ChatThread thread = thread(user);
@@ -151,7 +164,8 @@ class ChartSearchChatServiceTest {
             admissionPolicy,
             accountTierService,
             executionIdentity,
-            executionProperties
+            executionProperties,
+            engineAvailabilityService
         );
         UserAccount user = user();
         ChatThread thread = thread(user);
@@ -187,7 +201,8 @@ class ChartSearchChatServiceTest {
             admissionPolicy,
             accountTierService,
             executionIdentity,
-            executionProperties
+            executionProperties,
+            engineAvailabilityService
         );
         UserAccount user = user();
         ChatThread thread = thread(user);
@@ -219,7 +234,7 @@ class ChartSearchChatServiceTest {
     void capturesServerResolvedTierInsteadOfClientSuppliedTier(AccountTier tier) {
         ChartSearchChatService service = new ChartSearchChatService(
             searchRequestRepository, messageRepository, jobLauncher, streamService,
-            admissionPolicy, accountTierService, executionIdentity, executionProperties
+            admissionPolicy, accountTierService, executionIdentity, executionProperties, engineAvailabilityService
         );
         UserAccount user = user();
         ChatThread thread = thread(user);
@@ -240,6 +255,37 @@ class ChartSearchChatServiceTest {
         assertThat(captor.getValue().getAccountTier()).isEqualTo(tier);
         assertThat(captor.getValue().getSearchSettingsJson()).doesNotContainKeys("account_tier", "accountTier");
         verify(accountTierService).resolve(1L);
+    }
+
+    @Test
+    void persistsServerAuthorizedEngineForTheWholeSearchLifecycle() {
+        ChartSearchChatService service = new ChartSearchChatService(
+            searchRequestRepository, messageRepository, jobLauncher, streamService,
+            admissionPolicy, accountTierService, executionIdentity, executionProperties, engineAvailabilityService
+        );
+        UserAccount user = user();
+        ChatThread thread = thread(user);
+        ChatMessage userMessage = message(thread, user);
+        stubSearchPersistence(104L, 204L);
+        when(engineAvailabilityService.resolve(
+            user,
+            "candidate"
+        )).thenReturn("candidate");
+
+        service.createAssistantMessageIfSearch(
+            user,
+            thread,
+            userMessage,
+            "find similar patterns",
+            Map.of("searchPreferences", Map.of("searchEngineVersion", "candidate")),
+            List.of(attachment(userMessage)),
+            List.of(storedAttachment())
+        );
+
+        ArgumentCaptor<ChartSearchRequest> captor = ArgumentCaptor.forClass(ChartSearchRequest.class);
+        verify(searchRequestRepository).saveAndFlush(captor.capture());
+        assertThat(captor.getValue().getSearchEngineId()).isEqualTo("candidate");
+        assertThat(captor.getValue().getSearchSettingsJson()).containsEntry("searchEngineVersion", "candidate");
     }
 
     private void stubSearchPersistence(long requestId, long assistantMessageId) {

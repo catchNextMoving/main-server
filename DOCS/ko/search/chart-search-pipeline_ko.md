@@ -392,6 +392,9 @@ V38 migration은 기존 검색 기록과 이전 서버가 생성하는 요청의
 검색엔진 측 기능 분기와 호환 처리 기준은 [검색엔진 연동 계약](search-engine-server/search-engine-server-contract_ko.md#이용-등급-전달)을 따른다.
 
 ## 메인 서버 처리 흐름
+
+요청별 검색엔진 선택과 배포 가능한 artifact 준비 상태는 [검색엔진 플랫폼](search-engine-platform_ko.md)을 따른다. 실험 엔진 구현과 로컬 migration은 `local` 및 `experiment/*` 브랜치에만 둔다.
+
 ```text
 1. USER chat_message / chat_attachment 저장
 2. 검색엔진 입력용 고품질 analysis 임시 이미지 artifact 생성

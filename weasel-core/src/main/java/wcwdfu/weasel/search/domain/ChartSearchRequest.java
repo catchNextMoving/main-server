@@ -42,6 +42,9 @@ public class ChartSearchRequest {
     @Column(name = "account_tier", nullable = false, updatable = false, length = 20)
     private AccountTier accountTier = AccountTier.FREE;
 
+    @Column(name = "search_engine_id", nullable = false, updatable = false, length = 80)
+    private String searchEngineId = "v1";
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "thread_id", nullable = false)
     private ChatThread thread;
@@ -194,6 +197,7 @@ public class ChartSearchRequest {
         this(
             userAccount,
             accountTier,
+            "v1",
             thread,
             userMessage,
             imageAttachment,
@@ -233,8 +237,56 @@ public class ChartSearchRequest {
         int resultOffset,
         Map<String, Object> searchSettingsJson
     ) {
+        this(
+            userAccount,
+            accountTier,
+            "v1",
+            thread,
+            userMessage,
+            imageAttachment,
+            searchMode,
+            marketScope,
+            assetScope,
+            instrumentTypeScope,
+            productFormScope,
+            timeframeMode,
+            timeframe,
+            symbolMode,
+            symbolText,
+            promptText,
+            resultLimit,
+            resultOffset,
+            searchSettingsJson
+        );
+    }
+
+    public ChartSearchRequest(
+        UserAccount userAccount,
+        AccountTier accountTier,
+        String searchEngineId,
+        ChatThread thread,
+        ChatMessage userMessage,
+        ChatAttachment imageAttachment,
+        ChartSearchMode searchMode,
+        ChartSearchMarketScope marketScope,
+        ChartSearchAssetScope assetScope,
+        ChartSearchInstrumentTypeScope instrumentTypeScope,
+        ChartSearchProductFormScope productFormScope,
+        ChartSearchTimeframeMode timeframeMode,
+        KlineInterval timeframe,
+        ChartSearchSymbolMode symbolMode,
+        String symbolText,
+        String promptText,
+        int resultLimit,
+        int resultOffset,
+        Map<String, Object> searchSettingsJson
+    ) {
         this.userAccount = userAccount;
         this.accountTier = Objects.requireNonNull(accountTier, "Account tier is required.");
+        this.searchEngineId = Objects.requireNonNull(
+            searchEngineId,
+            "Search engine id is required."
+        );
         this.thread = thread;
         this.userMessage = userMessage;
         this.imageAttachment = imageAttachment;
@@ -265,6 +317,10 @@ public class ChartSearchRequest {
 
     public AccountTier getAccountTier() {
         return accountTier;
+    }
+
+    public String getSearchEngineId() {
+        return searchEngineId;
     }
 
     public ChatThread getThread() {

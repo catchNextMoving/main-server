@@ -198,6 +198,9 @@ Raw distances from the two retrieval paths are not directly comparable. The auto
 The legacy `chart_window_feature` table is an early draft and is not the fixed-window vector-search target.
 
 ## Result Storage
+
+Per-request engine selection and deployable artifact readiness are defined in [Search Engine Platform](search-engine-platform.md). Experimental engine implementations and their local migrations stay on `local` and `experiment/*` branches.
+
 ```text
 chart_search_request 1 row
 chart_search_request.input_pattern_json stores display inputPattern
