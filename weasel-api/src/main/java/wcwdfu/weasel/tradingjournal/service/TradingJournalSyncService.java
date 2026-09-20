@@ -23,6 +23,7 @@ import wcwdfu.weasel.tradingjournal.domain.TradingFill;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ConnectionRecord;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.DownloadWindow;
+import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.DownloadWindowRecord;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceJournalClientException;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient.ArchiveStatus;
@@ -90,6 +91,25 @@ public class TradingJournalSyncService {
             );
         });
         boolean initial = connection.lastSyncedAt() == null;
+        if (initial) {
+            var failedJobId = repository.findLatestFailedInitialJobId(connection.id());
+            if (failedJobId.isPresent()) {
+                UUID jobId = failedJobId.get();
+                List<DownloadWindowRecord> existingWindows = repository.findDownloadWindows(jobId);
+                if (!repository.resumeJob(jobId)) {
+                    UUID activeId = repository.findActiveJobId(connection.id()).orElse(jobId);
+                    throw new TradingJournalApiException(
+                        HttpStatus.CONFLICT,
+                        "TRADING_SYNC_ALREADY_RUNNING",
+                        "A trading journal sync is already running.",
+                        Map.of("syncId", activeId.toString()),
+                        null
+                    );
+                }
+                executor.execute(() -> run(jobId, connection.id(), existingWindows));
+                return jobId;
+            }
+        }
         Instant from = initial
             ? now.atZone(ZoneOffset.UTC).minus(Period.ofYears(3)).toInstant()
             : connection.lastSyncedAt().minus(Duration.ofMinutes(5));
@@ -103,7 +123,12 @@ public class TradingJournalSyncService {
                 "A trading journal sync is already running.", Map.of(), exception);
         }
         repository.createDownloadWindows(jobId, windows);
-        executor.execute(() -> run(jobId, connection.id(), windows));
+        List<DownloadWindowRecord> executionWindows = windows.stream()
+            .map(window -> new DownloadWindowRecord(
+                window.kind(), window.from(), window.to(), null, "REQUESTED", 0, null
+            ))
+            .toList();
+        executor.execute(() -> run(jobId, connection.id(), executionWindows));
         return jobId;
     }
 
@@ -133,35 +158,42 @@ public class TradingJournalSyncService {
         return result;
     }
 
-    private void run(UUID jobId, long connectionId, List<DownloadWindow> windows) {
+    private void run(UUID jobId, long connectionId, List<DownloadWindowRecord> windows) {
         repository.markJobRunning(jobId);
-        int fills = 0;
-        int ledger = 0;
         try {
             ConnectionRecord connection = repository.findConnectionById(connectionId).orElseThrow();
             Credentials credentials = decrypt(connection);
-            for (DownloadWindow window : windows) {
-                repository.updateDownload(jobId, window.kind(), window.from(), null, "REQUESTING");
-                String id;
-                try {
-                    id = client.requestArchive(
-                        window.kind(), window.from().toEpochMilli(), window.to().toEpochMilli(), credentials
-                    );
-                } catch (RuntimeException exception) {
-                    repository.updateDownload(jobId, window.kind(), window.from(), null, "REQUEST_UNCERTAIN");
-                    throw exception;
+            for (DownloadWindowRecord window : windows) {
+                if ("IMPORTED".equals(window.status())) continue;
+                String id = window.downloadId();
+                if (!"POLLING".equals(window.status()) || id == null || id.isBlank()) {
+                    if ("REQUESTING".equals(window.status()) || "REQUEST_UNCERTAIN".equals(window.status())) {
+                        throw new BinanceJournalClientException("BINANCE_ARCHIVE_REQUEST_UNCERTAIN");
+                    }
+                    repository.updateDownload(jobId, window.kind(), window.from(), null, "REQUESTING");
+                    try {
+                        id = client.requestArchive(
+                            window.kind(), window.from().toEpochMilli(), window.to().toEpochMilli(), credentials
+                        );
+                    } catch (RuntimeException exception) {
+                        repository.updateDownload(jobId, window.kind(), window.from(), null, "REQUEST_UNCERTAIN");
+                        throw exception;
+                    }
+                    repository.updateDownload(jobId, window.kind(), window.from(), id, "POLLING");
                 }
-                repository.updateDownload(jobId, window.kind(), window.from(), id, "POLLING");
                 byte[] archive = awaitArchive(window.kind(), id, credentials);
+                int fills = 0;
+                int ledger = 0;
                 if ("TRADE".equals(window.kind())) {
-                    fills += repository.saveFills(connectionId, client.parseTradeArchive(archive));
+                    fills = repository.saveFills(connectionId, client.parseTradeArchive(archive));
                 } else {
-                    ledger += repository.saveLedgerEvents(connectionId, client.parseIncomeArchive(archive));
+                    ledger = repository.saveLedgerEvents(connectionId, client.parseIncomeArchive(archive));
                 }
+                repository.addImportedCounts(jobId, fills, ledger);
                 repository.updateDownload(jobId, window.kind(), window.from(), id, "IMPORTED");
             }
             rebuild(connectionId);
-            repository.completeJob(jobId, connectionId, fills, ledger);
+            repository.completeJob(jobId, connectionId);
         } catch (RuntimeException exception) {
             String code = exception instanceof BinanceJournalClientException clientException
                 ? clientException.getCode() : "TRADING_SYNC_FAILED";

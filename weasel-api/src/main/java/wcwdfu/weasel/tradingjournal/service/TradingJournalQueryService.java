@@ -237,7 +237,7 @@ public class TradingJournalQueryService {
             episode.openedAt(), episode.closedAt(), episode.entryQuantity(), episode.exitQuantity(),
             episode.realizedPnl(), episode.commission(), episode.fundingFee(), episode.netPnl(),
             episode.pnlAsset(), parseMap(episode.commissionByAsset()), episode.financialsComplete(),
-            episode.fundingAllocationStatus(), episode.outcome(), episode.memo()
+            episode.fundingAllocationStatus(), episode.outcome(), episode.memo() == null ? "" : episode.memo()
         );
     }
 

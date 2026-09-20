@@ -74,8 +74,11 @@ class TradingJournalRepositoryIntegrationTest {
             ImportedLedgerEvent transfer = new ImportedLedgerEvent(
                 301, "TRANSFER", "USDT", "", new BigDecimal("500"), 1_700_000_000_456L
             );
-            assertThat(repository.saveLedgerEvents(connectionId, List.of(transfer))).isEqualTo(1);
-            assertThat(repository.saveLedgerEvents(connectionId, List.of(transfer))).isZero();
+            ImportedLedgerEvent funding = new ImportedLedgerEvent(
+                302, "FUNDING_FEE", "USDT", "BTCUSDT", new BigDecimal("-0.25"), 1_700_000_000_789L
+            );
+            assertThat(repository.saveLedgerEvents(connectionId, List.of(transfer, funding))).isEqualTo(2);
+            assertThat(repository.saveLedgerEvents(connectionId, List.of(transfer, funding))).isZero();
             assertThat(repository.findLedgerEvents(
                 connectionId, repository.maxLedgerEventId(connectionId), null, null, null, null,
                 "FUTURES_WALLET_TRANSFER", 10
@@ -83,6 +86,17 @@ class TradingJournalRepositoryIntegrationTest {
                 assertThat(event.incomeType()).isEqualTo("TRANSFER");
                 assertThat(event.amount()).isEqualByComparingTo("500");
             });
+            Instant financialFrom = Instant.parse("2023-11-14T00:00:00Z");
+            Instant financialTo = Instant.parse("2023-11-15T00:00:00Z");
+            assertThat(repository.dailyTradeFinancials(connectionId, financialFrom, financialTo))
+                .singleElement()
+                .satisfies(day -> assertThat(day.commission()).isEqualByComparingTo("0.1"));
+            assertThat(repository.dailyFunding(connectionId, financialFrom, financialTo))
+                .singleElement()
+                .satisfies(day -> assertThat(day.fundingFee()).isEqualByComparingTo("-0.25"));
+            assertThat(repository.dailyTransfers(connectionId, financialFrom, financialTo))
+                .singleElement()
+                .satisfies(day -> assertThat(day.transfer()).isEqualByComparingTo("500"));
 
             UUID jobId = UUID.randomUUID();
             Instant from = Instant.parse("2025-09-20T00:00:00Z");
