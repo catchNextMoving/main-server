@@ -30,6 +30,7 @@ import wcwdfu.weasel.search.domain.ChartSearchResultSet;
 import wcwdfu.weasel.search.infra.ChartSearchRequestRepository;
 import wcwdfu.weasel.search.infra.ChartSearchResultSetRepository;
 import wcwdfu.weasel.search.infra.SearchEngineClient;
+import wcwdfu.weasel.search.infra.SearchEngineFailureCodeMapper;
 import wcwdfu.weasel.search.infra.SearchEngineResultsRequest;
 import wcwdfu.weasel.search.infra.SearchEngineSearchRequest;
 import wcwdfu.weasel.search.infra.SearchEngineSearchResponse;
@@ -336,17 +337,7 @@ public class ChartSearchJobService {
         SearchEngineSearchResponse.Warning failureWarning
     ) {
         String sourceCode = failureWarning == null ? null : normalizeBlankToNull(failureWarning.code());
-        if ("metadata_extraction_failed".equals(sourceCode)) {
-            return ChartSearchErrorCode.IMAGE_ANALYSIS_FAILED;
-        }
-        if ("image_candle_extraction_failed".equals(sourceCode)
-            || "image_tail_patch_failed".equals(sourceCode)) {
-            return ChartSearchErrorCode.PATTERN_EXTRACTION_FAILED;
-        }
-        if ("invalid_request".equals(responseStatus) || "invalid_search_option".equals(sourceCode)) {
-            return ChartSearchErrorCode.INVALID_REQUEST;
-        }
-        return ChartSearchErrorCode.UNKNOWN_SEARCH_ERROR;
+        return SearchEngineFailureCodeMapper.fromResponse(responseStatus, sourceCode);
     }
 
     private SearchEngineSearchResponse.Warning failureWarning(SearchEngineSearchResponse response) {

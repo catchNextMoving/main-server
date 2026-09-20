@@ -436,7 +436,7 @@ class ChartSearchJobServiceTest {
     }
 
     @Test
-    void structuredSearchEngineFailurePreservesInternalCauseWithoutShowingItsMessageToTheUser() {
+    void marketSymbolLookupFailurePersistsAndPublishesSearchEngineUnavailableWithoutExposingDiagnostics() {
         ChartSearchRequest request = runningRequestWithAnalysisImage();
         StoredChatAttachmentContent analysisContent = new StoredChatAttachmentContent(
             new ByteArrayResource(new byte[] {1, 2, 3}),
@@ -452,23 +452,29 @@ class ChartSearchJobServiceTest {
             .thenReturn(failedInputPatternResponse(List.of(
                 new SearchEngineSearchResponse.Warning("low_image_quality", "Image quality is low."),
                 new SearchEngineSearchResponse.Warning(
-                    "market_data_lookup_failed",
-                    "Required market candle data could not be loaded."
+                    "market_symbol_lookup_failed",
+                    "Market symbol repository connection was closed."
                 )
             )));
 
         service.completeWithSearchEngine(100L);
 
         assertThat(request.getStatus()).isEqualTo(ChartSearchRequestStatus.FAILED);
-        assertThat(request.getErrorCode()).isEqualTo("UNKNOWN_SEARCH_ERROR");
+        assertThat(request.getErrorCode()).isEqualTo("SEARCH_ENGINE_UNAVAILABLE");
         assertThat(request.getErrorMessage()).isEqualTo(
-            "Search engine reported market_data_lookup_failed: Required market candle data could not be loaded."
+            "Search engine reported market_symbol_lookup_failed: Market symbol repository connection was closed."
         );
         assertThat(request.getAssistantMessage().getContentJson())
-            .containsEntry("errorCode", "UNKNOWN_SEARCH_ERROR")
+            .containsEntry("errorCode", "SEARCH_ENGINE_UNAVAILABLE")
             .containsEntry("message", null)
             .doesNotContainKey("errorMessage");
         assertThat(request.getAssistantMessage().getContent()).isEmpty();
+        ArgumentCaptor<ChartSearchStreamEvent> eventCaptor = ArgumentCaptor.forClass(ChartSearchStreamEvent.class);
+        verify(streamService).publish(any(), any(), eventCaptor.capture());
+        assertThat(eventCaptor.getValue().status()).isEqualTo("FAILED");
+        assertThat(eventCaptor.getValue().assistantContentJson())
+            .containsEntry("errorCode", "SEARCH_ENGINE_UNAVAILABLE")
+            .doesNotContainKey("errorMessage");
         verify(searchEngineClient, never()).results(any());
     }
 
@@ -538,6 +544,25 @@ class ChartSearchJobServiceTest {
         );
 
         assertThat(request.getErrorCode()).isEqualTo("INVALID_REQUEST");
+    }
+
+    @Test
+    void unknownSearchEngineFailureKeepsTheUnknownPublicCode() {
+        ChartSearchRequest request = executeInputPatternFailure(
+            "failed",
+            new SearchEngineSearchResponse.Warning(
+                "completely_unknown_failure",
+                "A new internal failure occurred."
+            )
+        );
+
+        assertThat(request.getErrorCode()).isEqualTo("UNKNOWN_SEARCH_ERROR");
+        assertThat(request.getErrorMessage())
+            .contains("completely_unknown_failure")
+            .contains("A new internal failure occurred.");
+        assertThat(request.getAssistantMessage().getContentJson())
+            .containsEntry("errorCode", "UNKNOWN_SEARCH_ERROR")
+            .doesNotContainKey("errorMessage");
     }
 
     @Test

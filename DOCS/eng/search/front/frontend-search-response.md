@@ -279,6 +279,7 @@ UNKNOWN_SEARCH_ERROR
 
 `FAILED` and `NEEDS_INPUT` responses do not carry a user-facing `message` or `errorMessage`. The frontend translates their structured codes with the current locale and falls back to `UNKNOWN_SEARCH_ERROR` for missing or unknown failure codes.
 For `SEARCH_CAPACITY_EXCEEDED`, tell the user that search traffic is high and to try again shortly. Do not automatically resubmit the image search.
+`SEARCH_ENGINE_UNAVAILABLE` also covers temporary database or external-dependency failures inside the search engine, including market-symbol, market-data, and candidate lookup failures. Treat it as retryable: preserve the user's draft and image, tell the user to try again shortly, and wait for an explicit retry instead of automatically resubmitting the search.
 
 ## Display Rules
 ```text

@@ -62,6 +62,48 @@ class ChartSearchQueryServiceTest {
     }
 
     @Test
+    void failedStatusReturnsTheSamePersistedPublicCodeInPolling() {
+        UserAccount user = mock(UserAccount.class);
+        ChartSearchRequest request = mock(ChartSearchRequest.class);
+        ChatThread thread = mock(ChatThread.class);
+        ChatMessage userMessage = mock(ChatMessage.class);
+        ChatMessage assistantMessage = mock(ChatMessage.class);
+        var content = new java.util.LinkedHashMap<String, Object>();
+        content.put("status", "FAILED");
+        content.put("message", null);
+        content.put("errorCode", "SEARCH_ENGINE_UNAVAILABLE");
+
+        when(userAccountService.getByGoogleSubOrThrow("google-sub")).thenReturn(user);
+        when(user.getId()).thenReturn(1L);
+        when(searchRequestRepository.findByIdAndUserAccountId(100L, 1L)).thenReturn(Optional.of(request));
+        when(request.getId()).thenReturn(100L);
+        when(request.getThread()).thenReturn(thread);
+        when(thread.getId()).thenReturn(10L);
+        when(request.getUserMessage()).thenReturn(userMessage);
+        when(userMessage.getId()).thenReturn(20L);
+        when(request.getAssistantMessage()).thenReturn(assistantMessage);
+        when(assistantMessage.getId()).thenReturn(30L);
+        when(assistantMessage.getContentJson()).thenReturn(content);
+        when(request.getStatus()).thenReturn(ChartSearchRequestStatus.FAILED);
+        when(request.getStage()).thenReturn(ChartSearchStage.FAILED);
+        when(request.getSearchMode()).thenReturn(ChartSearchMode.IMAGE_ONLY);
+        when(request.getErrorCode()).thenReturn("SEARCH_ENGINE_UNAVAILABLE");
+        when(request.getErrorMessage()).thenReturn(
+            "Search engine reported market_symbol_lookup_failed: internal database failure."
+        );
+        when(request.getCreatedAt()).thenReturn(Instant.parse("2026-09-17T20:57:32Z"));
+        when(request.getCompletedAt()).thenReturn(Instant.parse("2026-09-17T20:57:33Z"));
+
+        ChartSearchStatusResponse response = service.requestStatus("google-sub", 100L);
+
+        assertThat(response.errorCode()).isEqualTo("SEARCH_ENGINE_UNAVAILABLE");
+        assertThat(response.assistantContentJson())
+            .containsEntry("errorCode", response.errorCode())
+            .doesNotContainKey("errorMessage");
+        assertThat(response.errorMessage()).isNull();
+    }
+
+    @Test
     void imageReplacementIsPreservedInPollingAndReconnectSnapshots() {
         UserAccount user = mock(UserAccount.class);
         ChartSearchRequest request = mock(ChartSearchRequest.class);
