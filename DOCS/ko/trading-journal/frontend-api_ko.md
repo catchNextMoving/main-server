@@ -29,6 +29,8 @@
 
 최초 동기화는 요청 시점을 고정하고 최대 최근 3년을 1년 단위 세 구간으로 나눈다. 각 구간에 `/fapi/v1/trade/asyn`과 `/fapi/v1/income/asyn`을 별도로 요청하므로 총 6개 archive window를 추적한다. 요청 결과가 불명확하면 월간 quota 중복 소비를 막기 위해 자동 재요청하지 않고 `REQUEST_UNCERTAIN`으로 남긴다. 최근 동기화도 겹치는 안전 구간과 exchange unique key를 사용하므로 반복 실행해도 중복되지 않는다.
 
+실패한 최초 동기화를 다시 실행하면 새 6개 window를 만들지 않고 가장 최근 `FAILED` 초기 job을 재개한다. `IMPORTED` window는 건너뛰고, `POLLING` window는 저장된 `downloadId`로 같은 archive를 다시 확인하며, 아직 요청하지 않은 `REQUESTED` window만 새 archive를 요청한다. `REQUESTING` 또는 `REQUEST_UNCERTAIN`은 Binance 월간 quota를 중복 소비할 수 있으므로 자동 재요청하지 않는다. Binance가 반환하는 다운로드 링크는 HTTPS Binance 도메인과 현재 확인된 전용 CloudFront 배포 호스트만 허용한다. CSV parser는 API식 camelCase header와 실제 download archive의 사람이 읽는 header/BOM/UTC 문자열 시각/asset이 붙은 금액 형식을 모두 처리한다.
+
 ## 목록과 메모
 
 `GET /episodes?from={epochMs}&to={epochMs}&limit=30&cursor={opaque}&symbol=BTCUSDT&positionSide=BOTH&outcome=PROFIT`

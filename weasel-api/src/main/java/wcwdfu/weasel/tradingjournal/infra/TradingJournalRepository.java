@@ -129,19 +129,39 @@ public class TradingJournalRepository {
         return ids.stream().findFirst();
     }
 
+    public Optional<UUID> findLatestFailedInitialJobId(long connectionId) {
+        List<UUID> ids = jdbc.query("""
+            select id from trading_sync_job
+            where connection_id = ? and sync_type = 'INITIAL' and status = 'FAILED'
+            order by created_at desc limit 1
+            """, (rs, row) -> rs.getObject(1, UUID.class), connectionId);
+        return ids.stream().findFirst();
+    }
+
     public List<DownloadWindowRecord> findDownloadWindows(UUID jobId) {
         return jdbc.query("""
-            select download_kind, range_start, range_end, status, attempt_count, last_error_code
+            select download_kind, range_start, range_end, download_id, status, attempt_count, last_error_code
             from trading_async_download_window
             where sync_job_id = ? order by range_start, download_kind desc
             """, (rs, row) -> new DownloadWindowRecord(
                 rs.getString("download_kind"), instant(rs, "range_start"), instant(rs, "range_end"),
-                rs.getString("status"), rs.getInt("attempt_count"), rs.getString("last_error_code")
+                rs.getString("download_id"), rs.getString("status"), rs.getInt("attempt_count"),
+                rs.getString("last_error_code")
             ), jobId);
     }
 
+    public boolean resumeJob(UUID jobId) {
+        return jdbc.update("""
+            update trading_sync_job set status = 'QUEUED', error_code = null, completed_at = null
+            where id = ? and status = 'FAILED'
+            """, jobId) == 1;
+    }
+
     public void markJobRunning(UUID jobId) {
-        jdbc.update("update trading_sync_job set status = 'RUNNING', started_at = current_timestamp where id = ?", jobId);
+        jdbc.update("""
+            update trading_sync_job set status = 'RUNNING', error_code = null,
+                started_at = current_timestamp, completed_at = null where id = ?
+            """, jobId);
     }
 
     public void updateDownload(UUID jobId, String kind, Instant from, String downloadId, String status) {
@@ -152,11 +172,18 @@ public class TradingJournalRepository {
             """, downloadId, status, jobId, kind, Timestamp.from(from));
     }
 
-    public void completeJob(UUID jobId, long connectionId, int fills, int ledger) {
+    public void addImportedCounts(UUID jobId, int fills, int ledger) {
         jdbc.update("""
-            update trading_sync_job set status = 'COMPLETED', imported_fill_count = ?,
-                imported_ledger_count = ?, completed_at = current_timestamp where id = ?
+            update trading_sync_job set imported_fill_count = imported_fill_count + ?,
+                imported_ledger_count = imported_ledger_count + ? where id = ?
             """, fills, ledger, jobId);
+    }
+
+    public void completeJob(UUID jobId, long connectionId) {
+        jdbc.update("""
+            update trading_sync_job set status = 'COMPLETED', error_code = null,
+                completed_at = current_timestamp where id = ?
+            """, jobId);
         jdbc.update("""
             update trading_exchange_connection set last_synced_at = current_timestamp, status = 'ACTIVE',
                 updated_at = current_timestamp where id = ?
@@ -454,40 +481,40 @@ public class TradingJournalRepository {
 
     public List<DailyFinancialRecord> dailyTradeFinancials(long connectionId, Instant from, Instant to) {
         return jdbc.query("""
-            select date_trunc('day', f.executed_at) day,
+            select date_trunc('day', f.executed_at) trading_day,
                    sum(f.realized_pnl) realized_pnl,
                    sum(case when f.commission_asset = s.quote_asset then f.commission else 0 end) commission
             from trading_fill f join market_symbol s on s.id = f.market_symbol_id
             where f.connection_id = ? and f.executed_at >= ? and f.executed_at < ?
-            group by date_trunc('day', f.executed_at) order by day
+            group by date_trunc('day', f.executed_at) order by trading_day
             """, (rs, row) -> new DailyFinancialRecord(
-                instant(rs, "day"), rs.getBigDecimal("realized_pnl"), rs.getBigDecimal("commission"),
+                instant(rs, "trading_day"), rs.getBigDecimal("realized_pnl"), rs.getBigDecimal("commission"),
                 BigDecimal.ZERO, BigDecimal.ZERO
             ), connectionId, Timestamp.from(from), Timestamp.from(to));
     }
 
     public List<DailyFinancialRecord> dailyFunding(long connectionId, Instant from, Instant to) {
         return jdbc.query("""
-            select date_trunc('day', occurred_at) day, sum(amount) funding_fee
+            select date_trunc('day', occurred_at) trading_day, sum(amount) funding_fee
             from trading_ledger_event
             where connection_id = ? and event_type = 'FUNDING_FEE'
               and occurred_at >= ? and occurred_at < ?
-            group by date_trunc('day', occurred_at) order by day
+            group by date_trunc('day', occurred_at) order by trading_day
             """, (rs, row) -> new DailyFinancialRecord(
-                instant(rs, "day"), BigDecimal.ZERO, BigDecimal.ZERO,
+                instant(rs, "trading_day"), BigDecimal.ZERO, BigDecimal.ZERO,
                 rs.getBigDecimal("funding_fee"), BigDecimal.ZERO
             ), connectionId, Timestamp.from(from), Timestamp.from(to));
     }
 
     public List<DailyFinancialRecord> dailyTransfers(long connectionId, Instant from, Instant to) {
         return jdbc.query("""
-            select date_trunc('day', occurred_at) day, sum(amount) transfer
+            select date_trunc('day', occurred_at) trading_day, sum(amount) transfer
             from trading_ledger_event
             where connection_id = ? and event_type = 'FUTURES_WALLET_TRANSFER'
               and occurred_at >= ? and occurred_at < ?
-            group by date_trunc('day', occurred_at) order by day
+            group by date_trunc('day', occurred_at) order by trading_day
             """, (rs, row) -> new DailyFinancialRecord(
-                instant(rs, "day"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                instant(rs, "trading_day"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
                 rs.getBigDecimal("transfer")
             ), connectionId, Timestamp.from(from), Timestamp.from(to));
     }
@@ -561,7 +588,8 @@ public class TradingJournalRepository {
     }
 
     public record DownloadWindowRecord(
-        String kind, Instant from, Instant to, String status, int attemptCount, String errorCode
+        String kind, Instant from, Instant to, String downloadId, String status,
+        int attemptCount, String errorCode
     ) {
     }
 

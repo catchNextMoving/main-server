@@ -18,6 +18,8 @@ Disconnecting destroys credential ciphertext but retains imported fills, ledger 
 
 An initial sync fixes its upper bound and divides at most three years into three non-overlapping yearly ranges. Each range requests both `/fapi/v1/trade/asyn` and `/fapi/v1/income/asyn`, for six tracked archive windows. An ambiguous request failure is not automatically retried because it can consume the monthly quota. Re-imports are idempotent through exchange identity keys.
 
+Retrying a failed initial sync resumes the most recent failed initial job instead of creating six replacement windows. Imported windows are skipped, polling windows reuse their stored `downloadId`, and only windows that remain `REQUESTED` create a new archive request. `REQUESTING` and `REQUEST_UNCERTAIN` windows are never automatically resubmitted because doing so could consume the monthly quota twice. Archive downloads allow HTTPS Binance hosts and the explicitly known Binance CloudFront distribution only. The CSV parser accepts both API-style camelCase headers and the human-readable headers, BOM, UTC date-time strings, and asset-suffixed amounts returned by live download archives.
+
 Episode pages use stable `(openedAt DESC, id DESC)` keyset pagination and optional `symbol`, `positionSide`, and `outcome` filters. Ledger pages use `(occurredAt DESC, id DESC)` and optional `eventType=FUNDING_FEE|FUTURES_WALLET_TRANSFER|OTHER`. Each cursor fixes the first-page snapshot and complete filter hash. `from` is inclusive and `to` is exclusive.
 
 `GET /connection` includes `activeSyncId`. `GET /sync/{syncId}` includes `completedWindows`, `totalWindows`, and every TRADE/INCOME window with its range, status, attempt count, and public error code, allowing progress restoration after refresh.

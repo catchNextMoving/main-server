@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -69,6 +70,54 @@ class BinanceUsdmUserDataClientTest {
             .isEqualTo("123.123456789012345678");
         assertThat(client.parseIncomeArchive(income).getFirst().amount().toPlainString())
             .isEqualTo("-0.123456789012345678");
+    }
+
+    @Test
+    void parsesHumanReadableTradeArchiveHeadersReturnedByBinance() {
+        BinanceUsdmUserDataClient client = client();
+        byte[] trades = ("\uFEFFUid,Time(UTC),Symbol,Side,Position Side,Price,Quantity,Amount,Fee,"
+            + "Realized Profit,Buyer,Maker,Trade Id,Order Id\n"
+            + "1,2025-01-02 03:04:05,BTCUSDT,BUY,BOTH,100.5,0.2,20.1,0.01 USDT,0E-8,true,false,9,10\n")
+            .getBytes(StandardCharsets.UTF_8);
+
+        var fill = client.parseTradeArchive(trades).getFirst();
+
+        assertThat(fill.tradeId()).isEqualTo(9);
+        assertThat(fill.orderId()).isEqualTo(10);
+        assertThat(fill.quoteQuantity()).isEqualByComparingTo("20.1");
+        assertThat(fill.commission()).isEqualByComparingTo("0.01");
+        assertThat(fill.commissionAsset()).isEqualTo("USDT");
+        assertThat(fill.executedAtEpochMs()).isEqualTo(Instant.parse("2025-01-02T03:04:05Z").toEpochMilli());
+    }
+
+    @Test
+    void parsesHumanReadableIncomeArchiveHeadersReturnedByBinance() {
+        BinanceUsdmUserDataClient client = client();
+        byte[] income = ("\uFEFFDate(UTC),type,Amount,Asset,Symbol,Transaction ID\n"
+            + "2025-01-02 03:04:05,FUNDING_FEE,-0.25,USDT,BTCUSDT,11\n")
+            .getBytes(StandardCharsets.UTF_8);
+
+        var event = client.parseIncomeArchive(income).getFirst();
+
+        assertThat(event.transactionId()).isEqualTo(11);
+        assertThat(event.incomeType()).isEqualTo("FUNDING_FEE");
+        assertThat(event.amount()).isEqualByComparingTo("-0.25");
+        assertThat(event.occurredAtEpochMs()).isEqualTo(Instant.parse("2025-01-02T03:04:05Z").toEpochMilli());
+    }
+
+    @Test
+    void acceptsOnlyKnownHttpsArchiveHostsOrTheConfiguredBaseHost() {
+        BinanceUsdmUserDataClient client = client();
+
+        assertThat(client.isTrustedArchiveUri(URI.create(
+            "https://d11ggcthlh2gdm.cloudfront.net/archive.csv?token=signed"
+        ))).isTrue();
+        assertThat(client.isTrustedArchiveUri(URI.create("https://download.binance.com/archive.csv")))
+            .isTrue();
+        assertThat(client.isTrustedArchiveUri(URI.create("https://evil.example/archive.csv")))
+            .isFalse();
+        assertThat(client.isTrustedArchiveUri(URI.create("http://d11ggcthlh2gdm.cloudfront.net/archive.csv")))
+            .isFalse();
     }
 
     private BinanceUsdmUserDataClient client() {

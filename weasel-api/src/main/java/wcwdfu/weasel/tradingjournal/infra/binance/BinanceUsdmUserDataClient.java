@@ -10,11 +10,15 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import javax.crypto.Mac;
@@ -31,6 +35,10 @@ import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ImportedLedge
 
 @Component
 public class BinanceUsdmUserDataClient {
+
+    private static final Set<String> BINANCE_ARCHIVE_HOSTS = Set.of(
+        "d11ggcthlh2gdm.cloudfront.net"
+    );
 
     private final RestClient restClient;
     private final Clock clock;
@@ -79,44 +87,52 @@ public class BinanceUsdmUserDataClient {
 
     public byte[] downloadArchive(String url) {
         URI uri = URI.create(url);
-        URI base = URI.create(baseUrl);
-        boolean sameHost = uri.getHost() != null && uri.getHost().equalsIgnoreCase(base.getHost());
-        boolean binanceHost = uri.getHost() != null && (
-            "binance.com".equalsIgnoreCase(uri.getHost())
-                || uri.getHost().toLowerCase(java.util.Locale.ROOT).endsWith(".binance.com")
-        );
-        boolean trusted = ("https".equalsIgnoreCase(uri.getScheme()) && (sameHost || binanceHost))
-            || ("http".equalsIgnoreCase(uri.getScheme()) && sameHost);
-        if (!trusted) throw new BinanceJournalClientException("BINANCE_ARCHIVE_URL_REJECTED");
+        if (!isTrustedArchiveUri(uri)) throw new BinanceJournalClientException("BINANCE_ARCHIVE_URL_REJECTED");
         return restClient.get().uri(uri).retrieve().body(byte[].class);
+    }
+
+    boolean isTrustedArchiveUri(URI uri) {
+        URI base = URI.create(baseUrl);
+        String host = uri.getHost();
+        boolean sameHost = host != null && host.equalsIgnoreCase(base.getHost());
+        boolean binanceHost = host != null && (
+            "binance.com".equalsIgnoreCase(host)
+                || host.toLowerCase(java.util.Locale.ROOT).endsWith(".binance.com")
+        );
+        boolean archiveHost = host != null && BINANCE_ARCHIVE_HOSTS.contains(
+            host.toLowerCase(java.util.Locale.ROOT)
+        );
+        return ("https".equalsIgnoreCase(uri.getScheme()) && (sameHost || binanceHost || archiveHost))
+            || ("http".equalsIgnoreCase(uri.getScheme()) && sameHost);
     }
 
     public List<ImportedFill> parseTradeArchive(byte[] archive) {
         return csvRows(archive).stream().map(row -> new ImportedFill(
-            number(row, "id", "tradeId").longValueExact(),
-            number(row, "orderId").longValueExact(),
-            required(row, "symbol"),
-            required(row, "side"),
-            value(row, "positionSide", "BOTH"),
-            number(row, "price"),
-            number(row, "qty", "quantity"),
-            number(row, "quoteQty", "quoteQuantity"),
-            number(row, "commission"),
-            required(row, "commissionAsset"),
-            number(row, "realizedPnl"),
-            number(row, "time", "executedAtEpochMs").longValueExact(),
-            Boolean.parseBoolean(value(row, "maker", value(row, "isMaker", "false")))
+            number(row, "id", "tradeId", "Trade Id").longValueExact(),
+            number(row, "orderId", "Order Id").longValueExact(),
+            required(row, "symbol", "Symbol"),
+            required(row, "side", "Side").toUpperCase(java.util.Locale.ROOT),
+            value(row, List.of("positionSide", "Position Side"), "BOTH")
+                .toUpperCase(java.util.Locale.ROOT),
+            number(row, "price", "Price"),
+            number(row, "qty", "quantity", "Quantity"),
+            number(row, "quoteQty", "quoteQuantity", "Amount"),
+            monetaryNumber(row, "commission", "Fee"),
+            monetaryAsset(row, "commissionAsset", "Fee"),
+            number(row, "realizedPnl", "Realized Profit"),
+            epochMillis(row, "time", "executedAtEpochMs", "Time(UTC)"),
+            Boolean.parseBoolean(value(row, List.of("maker", "isMaker", "Maker"), "false"))
         )).toList();
     }
 
     public List<ImportedLedgerEvent> parseIncomeArchive(byte[] archive) {
         return csvRows(archive).stream().map(row -> new ImportedLedgerEvent(
-            number(row, "tranId", "transactionId").longValueExact(),
-            required(row, "incomeType"),
-            required(row, "asset"),
-            value(row, "symbol", ""),
-            number(row, "income", "amount"),
-            number(row, "time", "occurredAtEpochMs").longValueExact()
+            number(row, "tranId", "transactionId", "Transaction ID").longValueExact(),
+            required(row, "incomeType", "type"),
+            required(row, "asset", "Asset"),
+            value(row, List.of("symbol", "Symbol"), ""),
+            number(row, "income", "amount", "Amount"),
+            epochMillis(row, "time", "occurredAtEpochMs", "Date(UTC)")
         )).toList();
     }
 
@@ -163,7 +179,7 @@ public class BinanceUsdmUserDataClient {
             String content = new String(csv, StandardCharsets.UTF_8).replace("\r\n", "\n");
             String[] lines = content.split("\n");
             if (lines.length < 2) return List.of();
-            List<String> headers = splitCsv(lines[0]);
+            List<String> headers = splitCsv(lines[0]).stream().map(this::normalizeHeader).toList();
             List<Map<String, String>> rows = new ArrayList<>();
             for (int index = 1; index < lines.length; index++) {
                 if (lines[index].isBlank()) continue;
@@ -215,6 +231,33 @@ public class BinanceUsdmUserDataClient {
         return new BigDecimal(required(row, names));
     }
 
+    private BigDecimal monetaryNumber(Map<String, String> row, String directName, String compositeName) {
+        String direct = row.get(directName);
+        if (direct != null && !direct.isBlank()) return new BigDecimal(direct);
+        String composite = required(row, compositeName).trim();
+        int separator = composite.indexOf(' ');
+        return new BigDecimal(separator < 0 ? composite : composite.substring(0, separator));
+    }
+
+    private String monetaryAsset(Map<String, String> row, String directName, String compositeName) {
+        String direct = row.get(directName);
+        if (direct != null && !direct.isBlank()) return direct;
+        String composite = required(row, compositeName).trim();
+        int separator = composite.lastIndexOf(' ');
+        if (separator < 0 || separator == composite.length() - 1) {
+            throw new BinanceJournalClientException("BINANCE_ARCHIVE_FIELD_MISSING");
+        }
+        return composite.substring(separator + 1);
+    }
+
+    private long epochMillis(Map<String, String> row, String... names) {
+        String value = required(row, names).trim();
+        if (value.matches("\\d+")) return new BigDecimal(value).longValueExact();
+        return LocalDateTime.parse(value, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
+            .toInstant(ZoneOffset.UTC)
+            .toEpochMilli();
+    }
+
     private String required(Map<String, String> row, String... names) {
         for (String name : names) {
             String value = row.get(name);
@@ -226,6 +269,18 @@ public class BinanceUsdmUserDataClient {
     private String value(Map<String, String> row, String name, String fallback) {
         String value = row.get(name);
         return value == null || value.isBlank() ? fallback : value;
+    }
+
+    private String value(Map<String, String> row, List<String> names, String fallback) {
+        for (String name : names) {
+            String value = row.get(name);
+            if (value != null && !value.isBlank()) return value;
+        }
+        return fallback;
+    }
+
+    private String normalizeHeader(String value) {
+        return value.replace("\uFEFF", "").trim();
     }
 
     private String text(JsonNode node, String... fields) {
