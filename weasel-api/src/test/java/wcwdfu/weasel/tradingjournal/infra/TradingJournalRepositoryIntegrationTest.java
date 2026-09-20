@@ -125,6 +125,9 @@ class TradingJournalRepositoryIntegrationTest {
             assertThat(rebuilt.id()).isEqualTo(episodeId);
             assertThat(rebuilt.memo()).isEqualTo("preserve me");
             assertThat(rebuilt.entryQuantity()).isEqualByComparingTo("0.01");
+            assertThat(rebuilt.averageEntryPrice()).isEqualByComparingTo("60000.123456789012345678");
+            assertThat(rebuilt.averageExitPrice()).isNull();
+            assertThat(rebuilt.fillCount()).isOne();
         } finally {
             flyway.clean();
         }

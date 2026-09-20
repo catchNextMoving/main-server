@@ -20,6 +20,30 @@ import wcwdfu.weasel.tradingjournal.domain.TradingFill;
 @Repository
 public class TradingJournalRepository {
 
+    private static final String EPISODE_SELECT = """
+        select e.*, s.symbol,
+               episode_stats.average_entry_price,
+               episode_stats.average_exit_price,
+               episode_stats.fill_count
+        from trading_position_episode e
+        join market_symbol s on s.id = e.market_symbol_id
+        left join lateral (
+            select
+                sum(case when pe.event_type in ('INITIAL_ENTRY', 'SCALE_IN')
+                         then pe.allocated_quantity * f.price else 0 end)
+                    / nullif(sum(case when pe.event_type in ('INITIAL_ENTRY', 'SCALE_IN')
+                                      then pe.allocated_quantity else 0 end), 0) average_entry_price,
+                sum(case when pe.event_type in ('PARTIAL_EXIT', 'FINAL_EXIT')
+                         then pe.allocated_quantity * f.price else 0 end)
+                    / nullif(sum(case when pe.event_type in ('PARTIAL_EXIT', 'FINAL_EXIT')
+                                      then pe.allocated_quantity else 0 end), 0) average_exit_price,
+                count(*) fill_count
+            from trading_position_event pe
+            join trading_fill f on f.id = pe.fill_id
+            where pe.episode_id = e.id
+        ) episode_stats on true
+        """;
+
     private final JdbcTemplate jdbc;
 
     public TradingJournalRepository(JdbcTemplate jdbc) {
@@ -347,11 +371,8 @@ public class TradingJournalRepository {
         String outcome,
         int limit
     ) {
-        StringBuilder sql = new StringBuilder("""
-            select e.*, s.symbol from trading_position_episode e
-            join market_symbol s on s.id = e.market_symbol_id
-            where e.connection_id = ? and e.id <= ?
-            """);
+        StringBuilder sql = new StringBuilder(EPISODE_SELECT);
+        sql.append(" where e.connection_id = ? and e.id <= ?");
         List<Object> args = new ArrayList<>(List.of(connectionId, snapshotMaxId));
         if (from != null) {
             sql.append(" and e.opened_at >= ?");
@@ -435,11 +456,10 @@ public class TradingJournalRepository {
     }
 
     public Optional<EpisodeRecord> findEpisode(long connectionId, long episodeId) {
-        List<EpisodeRecord> results = jdbc.query("""
-            select e.*, s.symbol from trading_position_episode e
-            join market_symbol s on s.id = e.market_symbol_id
-            where e.connection_id = ? and e.id = ?
-            """, (rs, row) -> episode(rs), connectionId, episodeId);
+        List<EpisodeRecord> results = jdbc.query(
+            EPISODE_SELECT + " where e.connection_id = ? and e.id = ?",
+            (rs, row) -> episode(rs), connectionId, episodeId
+        );
         return results.stream().findFirst();
     }
 
@@ -524,7 +544,9 @@ public class TradingJournalRepository {
             rs.getLong("id"), rs.getLong("market_symbol_id"), rs.getString("symbol"),
             rs.getString("position_key"), rs.getString("direction"), rs.getString("status"),
             instant(rs, "opened_at"), nullableInstant(rs, "closed_at"), rs.getBigDecimal("entry_quantity"),
-            rs.getBigDecimal("exit_quantity"), rs.getBigDecimal("realized_pnl"), rs.getBigDecimal("commission"),
+            rs.getBigDecimal("exit_quantity"), rs.getBigDecimal("average_entry_price"),
+            rs.getBigDecimal("average_exit_price"), rs.getInt("fill_count"),
+            rs.getBigDecimal("realized_pnl"), rs.getBigDecimal("commission"),
             rs.getBigDecimal("funding_fee"), rs.getBigDecimal("net_pnl"), rs.getString("pnl_asset"),
             rs.getString("commission_by_asset"), rs.getBoolean("financials_complete"),
             rs.getString("funding_allocation_status"), rs.getString("outcome"), rs.getString("memo")
@@ -618,6 +640,7 @@ public class TradingJournalRepository {
     public record EpisodeRecord(
         long id, long marketSymbolId, String symbol, String positionKey, String direction, String status,
         Instant openedAt, Instant closedAt, BigDecimal entryQuantity, BigDecimal exitQuantity,
+        BigDecimal averageEntryPrice, BigDecimal averageExitPrice, int fillCount,
         BigDecimal realizedPnl, BigDecimal commission, BigDecimal fundingFee, BigDecimal netPnl,
         String pnlAsset, String commissionByAsset, boolean financialsComplete,
         String fundingAllocationStatus, String outcome, String memo
