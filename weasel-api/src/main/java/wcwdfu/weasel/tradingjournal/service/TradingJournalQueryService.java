@@ -1,0 +1,334 @@
+package wcwdfu.weasel.tradingjournal.service;
+
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+import wcwdfu.weasel.tradingjournal.api.TradingJournalResponses;
+import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository;
+import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ConnectionRecord;
+import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.DailyFinancialRecord;
+import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.EpisodeRecord;
+import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.EventRecord;
+
+@Service
+@Transactional(readOnly = true)
+public class TradingJournalQueryService {
+
+    private static final int DEFAULT_LIMIT = 30;
+    private static final int MAX_LIMIT = 100;
+    private static final List<String> FULL_CHART_TIMEFRAMES = List.of("5m", "1h", "4h", "1d", "1w");
+    private final TradingJournalRepository repository;
+    private final ObjectMapper objectMapper;
+
+    public TradingJournalQueryService(
+        TradingJournalRepository repository,
+        ObjectMapper objectMapper
+    ) {
+        this.repository = repository;
+        this.objectMapper = objectMapper;
+    }
+
+    public TradingJournalResponses.Connection connection(long userAccountId) {
+        ConnectionRecord connection = repository.findConnection(userAccountId).orElseThrow(() ->
+            new TradingJournalApiException(HttpStatus.NOT_FOUND, "TRADING_CONNECTION_NOT_FOUND",
+                "Binance USD-M connection was not found."));
+        return new TradingJournalResponses.Connection(
+            "BINANCE", "USD_M_FUTURES", connection.fingerprint(), connection.status(),
+            connection.lastSyncedAt(), connection.createdAt(), repository.findActiveJobId(connection.id()).orElse(null)
+        );
+    }
+
+    public TradingJournalResponses.Sync job(long userAccountId, java.util.UUID jobId) {
+        ConnectionRecord connection = requireConnectionForRead(userAccountId);
+        var job = repository.findJob(connection.id(), jobId).orElseThrow(() ->
+            new TradingJournalApiException(HttpStatus.NOT_FOUND, "TRADING_SYNC_NOT_FOUND",
+                "Trading journal sync was not found."));
+        var windows = repository.findDownloadWindows(jobId).stream()
+            .map(window -> new TradingJournalResponses.SyncWindow(
+                window.kind(), window.from(), window.to(), window.status(), window.attemptCount(), window.errorCode()
+            )).toList();
+        int completedWindows = (int) windows.stream()
+            .filter(window -> "IMPORTED".equals(window.status()))
+            .count();
+        return new TradingJournalResponses.Sync(
+            job.id(), job.type(), job.status(), job.from(), job.to(), job.importedFills(),
+            job.importedLedgerEvents(), job.errorCode(), completedWindows, windows.size(), windows,
+            job.createdAt(), job.startedAt(), job.completedAt()
+        );
+    }
+
+    public TradingJournalResponses.EpisodeList episodes(
+        long userAccountId,
+        Long fromEpochMs,
+        Long toEpochMs,
+        Integer requestedLimit,
+        String cursor,
+        String symbol,
+        String positionSide,
+        String outcome
+    ) {
+        ConnectionRecord connection = requireConnectionForRead(userAccountId);
+        Instant from = fromEpochMs == null ? null : Instant.ofEpochMilli(fromEpochMs);
+        Instant to = toEpochMs == null ? null : Instant.ofEpochMilli(toEpochMs);
+        if (from != null && to != null && !from.isBefore(to)) invalid("from must be before to.");
+        int limit = requestedLimit == null ? DEFAULT_LIMIT : requestedLimit;
+        if (limit < 1 || limit > MAX_LIMIT) invalid("limit must be between 1 and 100.");
+        String normalizedSymbol = normalizeOptional(symbol);
+        String normalizedPositionSide = normalizeEnum(positionSide, List.of("BOTH", "LONG", "SHORT"), "positionSide");
+        String normalizedOutcome = normalizeEnum(outcome, List.of("PROFIT", "LOSS", "BREAKEVEN"), "outcome");
+        String filterHash = filterHash(fromEpochMs, toEpochMs, normalizedSymbol, normalizedPositionSide, normalizedOutcome);
+        Cursor decoded = cursor == null || cursor.isBlank() ? null : decodeCursor(cursor, filterHash);
+        long snapshot = decoded == null ? repository.maxEpisodeId(connection.id()) : decoded.snapshotMaxId();
+        List<EpisodeRecord> rows = repository.findEpisodes(
+            connection.id(), snapshot, from, to,
+            decoded == null ? null : Instant.ofEpochMilli(decoded.openedAtEpochMs()),
+            decoded == null ? null : decoded.episodeId(),
+            normalizedSymbol,
+            normalizedPositionSide,
+            normalizedOutcome,
+            limit + 1
+        );
+        boolean hasMore = rows.size() > limit;
+        List<EpisodeRecord> page = hasMore ? rows.subList(0, limit) : rows;
+        String next = hasMore ? encodeCursor(new Cursor(
+            1, snapshot, page.getLast().openedAt().toEpochMilli(), page.getLast().id(), filterHash
+        )) : null;
+        return new TradingJournalResponses.EpisodeList(page.stream().map(this::episode).toList(), next, hasMore);
+    }
+
+    public TradingJournalResponses.LedgerList ledger(
+        long userAccountId,
+        Long fromEpochMs,
+        Long toEpochMs,
+        Integer requestedLimit,
+        String cursor,
+        String eventType
+    ) {
+        ConnectionRecord connection = requireConnectionForRead(userAccountId);
+        Instant from = fromEpochMs == null ? null : Instant.ofEpochMilli(fromEpochMs);
+        Instant to = toEpochMs == null ? null : Instant.ofEpochMilli(toEpochMs);
+        if (from != null && to != null && !from.isBefore(to)) invalid("from must be before to.");
+        int limit = requestedLimit == null ? DEFAULT_LIMIT : requestedLimit;
+        if (limit < 1 || limit > MAX_LIMIT) invalid("limit must be between 1 and 100.");
+        String normalizedType = normalizeEnum(
+            eventType, List.of("FUNDING_FEE", "FUTURES_WALLET_TRANSFER", "OTHER"), "eventType"
+        );
+        String filterHash = filterHash(fromEpochMs, toEpochMs, normalizedType);
+        Cursor decoded = cursor == null || cursor.isBlank() ? null : decodeCursor(cursor, filterHash);
+        long snapshot = decoded == null ? repository.maxLedgerEventId(connection.id()) : decoded.snapshotMaxId();
+        var rows = repository.findLedgerEvents(
+            connection.id(), snapshot, from, to,
+            decoded == null ? null : Instant.ofEpochMilli(decoded.openedAtEpochMs()),
+            decoded == null ? null : decoded.episodeId(), normalizedType, limit + 1
+        );
+        boolean hasMore = rows.size() > limit;
+        var page = hasMore ? rows.subList(0, limit) : rows;
+        String next = hasMore ? encodeCursor(new Cursor(
+            1, snapshot, page.getLast().occurredAt().toEpochMilli(), page.getLast().id(), filterHash
+        )) : null;
+        return new TradingJournalResponses.LedgerList(page.stream().map(event ->
+            new TradingJournalResponses.LedgerEvent(
+                event.id(), event.transactionId(), event.eventType(), event.incomeType(), event.asset(),
+                event.symbol(), event.amount(), event.occurredAtEpochMs(), event.occurredAt()
+            )).toList(), next, hasMore);
+    }
+
+    public TradingJournalResponses.EpisodeDetail detail(long userAccountId, long episodeId) {
+        ConnectionRecord connection = requireConnectionForRead(userAccountId);
+        EpisodeRecord episode = repository.findEpisode(connection.id(), episodeId).orElseThrow(() ->
+            new TradingJournalApiException(HttpStatus.NOT_FOUND, "TRADING_EPISODE_NOT_FOUND",
+                "Trading episode was not found."));
+        List<TradingJournalResponses.Event> events = repository.findEpisodeEvents(episodeId).stream()
+            .map(event -> event(episode, event))
+            .toList();
+        return new TradingJournalResponses.EpisodeDetail(episode(episode), events);
+    }
+
+    @Transactional
+    public void updateMemo(long userAccountId, long episodeId, String memo) {
+        ConnectionRecord connection = requireConnectionForRead(userAccountId);
+        String normalized = memo == null || memo.isBlank() ? null : memo.trim();
+        if (normalized != null && normalized.length() > 4_000) invalid("memo must be at most 4000 characters.");
+        try {
+            repository.updateMemo(connection.id(), episodeId, normalized);
+        } catch (org.springframework.dao.EmptyResultDataAccessException exception) {
+            throw new TradingJournalApiException(HttpStatus.NOT_FOUND, "TRADING_EPISODE_NOT_FOUND",
+                "Trading episode was not found.");
+        }
+    }
+
+    public TradingJournalResponses.Summary summary(long userAccountId, long fromEpochMs, long toEpochMs) {
+        ConnectionRecord connection = requireConnectionForRead(userAccountId);
+        Instant from = Instant.ofEpochMilli(fromEpochMs);
+        Instant to = Instant.ofEpochMilli(toEpochMs);
+        if (!from.isBefore(to)) invalid("from must be before to.");
+        TreeMap<Instant, MutableDaily> days = new TreeMap<>();
+        merge(days, repository.dailyTradeFinancials(connection.id(), from, to));
+        merge(days, repository.dailyFunding(connection.id(), from, to));
+        merge(days, repository.dailyTransfers(connection.id(), from, to));
+        BigDecimal cumulative = BigDecimal.ZERO;
+        List<TradingJournalResponses.SummaryPoint> points = new ArrayList<>();
+        for (var entry : days.entrySet()) {
+            MutableDaily day = entry.getValue();
+            BigDecimal deposits = day.transfer.max(BigDecimal.ZERO);
+            BigDecimal withdrawals = day.transfer.min(BigDecimal.ZERO).abs();
+            BigDecimal net = day.realized.subtract(day.commission).add(day.funding).add(day.transfer);
+            cumulative = cumulative.add(net);
+            points.add(new TradingJournalResponses.SummaryPoint(
+                entry.getKey(), day.realized, day.commission, day.funding, deposits, withdrawals, net, cumulative
+            ));
+        }
+        BigDecimal realized = sum(points, TradingJournalResponses.SummaryPoint::realizedPnl);
+        BigDecimal commission = sum(points, TradingJournalResponses.SummaryPoint::commission);
+        BigDecimal funding = sum(points, TradingJournalResponses.SummaryPoint::fundingFee);
+        BigDecimal deposits = sum(points, TradingJournalResponses.SummaryPoint::deposits);
+        BigDecimal withdrawals = sum(points, TradingJournalResponses.SummaryPoint::withdrawals);
+        BigDecimal net = points.isEmpty() ? BigDecimal.ZERO : points.getLast().cumulativeNetChange();
+        return new TradingJournalResponses.Summary(
+            from, to, realized, commission, funding, deposits, withdrawals, net, points
+        );
+    }
+
+    private TradingJournalResponses.Event event(EpisodeRecord episode, EventRecord event) {
+        List<String> timeframes = "INITIAL_ENTRY".equals(event.type()) || "FINAL_EXIT".equals(event.type())
+            ? FULL_CHART_TIMEFRAMES : List.of("5m");
+        Map<String, TradingJournalResponses.Chart> charts = new LinkedHashMap<>();
+        for (String timeframe : timeframes) {
+            var candles = repository.findCandles(episode.marketSymbolId(), timeframe, event.executedAt(), 120)
+                .stream()
+                .map(candle -> new TradingJournalResponses.Candle(
+                    candle.openTime().getEpochSecond(), candle.closeTime().getEpochSecond(), candle.open(),
+                    candle.high(), candle.low(), candle.close(), candle.volume()
+                )).toList();
+            charts.put(timeframe, new TradingJournalResponses.Chart(
+                timeframe,
+                new TradingJournalResponses.FillMarker(event.executedAtEpochMs(), event.price()),
+                candles
+            ));
+        }
+        return new TradingJournalResponses.Event(
+            event.sequence(), event.type(), event.allocatedQuantity(), event.positionQuantityAfter(),
+            event.allocatedRealizedPnl(), event.allocatedCommission(),
+            new TradingJournalResponses.Fill(
+                event.fillId(), event.tradeId(), event.orderId(), event.executedAtEpochMs(), event.executedAt(),
+                event.side(), event.positionSide(), event.price(), event.quantity(), event.quoteQuantity(),
+                event.commission(), event.commissionAsset(), event.realizedPnl(), event.maker()
+            ),
+            charts
+        );
+    }
+
+    private TradingJournalResponses.Episode episode(EpisodeRecord episode) {
+        return new TradingJournalResponses.Episode(
+            episode.id(), episode.symbol(), episode.positionKey(), episode.direction(), episode.status(),
+            episode.openedAt(), episode.closedAt(), episode.entryQuantity(), episode.exitQuantity(),
+            episode.realizedPnl(), episode.commission(), episode.fundingFee(), episode.netPnl(),
+            episode.pnlAsset(), parseMap(episode.commissionByAsset()), episode.financialsComplete(),
+            episode.fundingAllocationStatus(), episode.outcome(), episode.memo()
+        );
+    }
+
+    private Map<String, String> parseMap(String json) {
+        try {
+            return objectMapper.readValue(json, new TypeReference<>() { });
+        } catch (RuntimeException exception) {
+            return Map.of();
+        }
+    }
+
+    private void merge(TreeMap<Instant, MutableDaily> days, List<DailyFinancialRecord> records) {
+        for (DailyFinancialRecord record : records) {
+            MutableDaily day = days.computeIfAbsent(record.day(), ignored -> new MutableDaily());
+            day.realized = day.realized.add(record.realizedPnl());
+            day.commission = day.commission.add(record.commission());
+            day.funding = day.funding.add(record.fundingFee());
+            day.transfer = day.transfer.add(record.transfer());
+        }
+    }
+
+    private BigDecimal sum(
+        List<TradingJournalResponses.SummaryPoint> points,
+        java.util.function.Function<TradingJournalResponses.SummaryPoint, BigDecimal> mapper
+    ) {
+        return points.stream().map(mapper).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private String filterHash(Object... filters) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                .digest(java.util.Arrays.toString(filters).getBytes(StandardCharsets.UTF_8));
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    private String normalizeOptional(String value) {
+        return value == null || value.isBlank() ? null : value.trim().toUpperCase(java.util.Locale.ROOT);
+    }
+
+    private String normalizeEnum(String value, List<String> allowed, String parameter) {
+        String normalized = normalizeOptional(value);
+        if (normalized != null && !allowed.contains(normalized)) invalid("Unsupported " + parameter + ".");
+        return normalized;
+    }
+
+    private String encodeCursor(Cursor cursor) {
+        String raw = cursor.version() + ":" + cursor.snapshotMaxId() + ":" + cursor.openedAtEpochMs()
+            + ":" + cursor.episodeId() + ":" + cursor.filterHash();
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(raw.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private Cursor decodeCursor(String cursor, String expectedFilterHash) {
+        try {
+            String raw = new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8);
+            String[] parts = raw.split(":", 5);
+            Cursor decoded = new Cursor(
+                Integer.parseInt(parts[0]), Long.parseLong(parts[1]), Long.parseLong(parts[2]),
+                Long.parseLong(parts[3]), parts[4]
+            );
+            if (decoded.version() != 1 || !decoded.filterHash().equals(expectedFilterHash)) {
+                invalid("cursor does not match the current filters.");
+            }
+            return decoded;
+        } catch (RuntimeException exception) {
+            if (exception instanceof TradingJournalApiException apiException) throw apiException;
+            throw new TradingJournalApiException(HttpStatus.BAD_REQUEST, "TRADING_INVALID_CURSOR",
+                "Trading journal cursor is invalid.");
+        }
+    }
+
+    private void invalid(String message) {
+        throw new TradingJournalApiException(HttpStatus.BAD_REQUEST, "TRADING_INVALID_REQUEST", message);
+    }
+
+    private ConnectionRecord requireConnectionForRead(long userAccountId) {
+        return repository.findConnection(userAccountId).orElseThrow(() ->
+            new TradingJournalApiException(HttpStatus.NOT_FOUND, "TRADING_CONNECTION_NOT_FOUND",
+                "Binance USD-M connection was not found."));
+    }
+
+    private record Cursor(int version, long snapshotMaxId, long openedAtEpochMs, long episodeId,
+                          String filterHash) {
+    }
+
+    private static final class MutableDaily {
+        private BigDecimal realized = BigDecimal.ZERO;
+        private BigDecimal commission = BigDecimal.ZERO;
+        private BigDecimal funding = BigDecimal.ZERO;
+        private BigDecimal transfer = BigDecimal.ZERO;
+    }
+}

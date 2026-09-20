@@ -74,4 +74,4 @@ primary key remain unchanged.
 
 V38 is the search account-tier migration. It stores the account tier at search admission in `chart_search_request.account_tier`.
 Existing searches and inserts from older servers default to `FREE`; only `FREE` / `PAID` are allowed.
-The latest migration in this branch is V38.1, adding three nullable bigint duration columns for daily symbol feature processing. V39 is reserved by the separate search V2 branch. A development database already at V39 requires out-of-order for this local migration invocation only; do not change the global default. Never edit applied migrations. See the [timing contract](../batch/feature-stage-monitoring.md).
+The latest migration in this branch is V42. V40 is the search-engine registry, V41 is the additive Binance USD-M trading-journal schema, and V42 adds the partial unique index that permits one active journal sync per user connection. The journal migrations use only the existing `user_account`, `market_symbol`, and `kline_candle` boundary and have no foreign-key or runtime dependency on search feature, embedding, or sidecar objects. Never edit applied migrations.

@@ -1,0 +1,147 @@
+# Binance USD-M 거래일지 프론트엔드 API 계약
+
+## 범위와 보안
+
+모든 경로는 `/api/v1/trading-journal` 아래에 있고 로그인 세션과 SPA CSRF 계약을 사용한다. MVP 시장은 Binance USDⓈ-M Futures다. API key와 secret은 응답·로그에 포함하지 않고 AES-256-GCM 암호문으로만 저장한다. `TRADING_JOURNAL_ENCRYPTION_KEY`는 base64 32-byte 값이어야 하며 누락·복호화 실패 시 연결/동기화를 안전하게 거부한다.
+
+사용자는 Binance에서 **거래 및 출금 권한을 끈 조회 전용 key**를 발급해야 한다. 서버는 계정 조회로 key를 검증하지만 Binance 응답만으로 모든 권한 설정을 증명할 수 없으므로 사용자가 Binance 콘솔에서 권한을 확인해야 한다.
+
+## 연결과 동기화
+
+- `POST /connection`: `{"apiKey":"...","apiSecret":"..."}`로 연결한다.
+- `GET /connection`: `exchange`, `marketType`, API key 원문을 포함하지 않는 SHA-256 fingerprint, `status`, `lastSyncedAt`, `connectedAt`, 실행 중인 `activeSyncId`를 반환한다.
+- `DELETE /connection`: `204`. 암호문을 즉시 파기하되 이미 가져온 fills, 원장, 에피소드, 메모는 보존한다.
+- `POST /sync`: `202`와 sync 상태를 반환한다.
+- `GET /sync/{syncId}`: `QUEUED | RUNNING | COMPLETED | FAILED`와 `completedWindows`, `totalWindows`, `windows`를 조회한다. 각 window는 `kind(TRADE|INCOME)`, 범위, 상태, 시도 횟수, 공개 오류 코드를 포함하므로 새로고침 뒤에도 6개 작업의 진행률을 복원할 수 있다.
+
+```json
+{
+  "syncId": "a5ae3d91-8bba-421c-a524-dce37a6c152b",
+  "type": "INITIAL",
+  "status": "QUEUED",
+  "from": "2023-09-20T02:00:00Z",
+  "to": "2026-09-20T02:00:00Z",
+  "importedFills": 0,
+  "importedLedgerEvents": 0,
+  "errorCode": null
+}
+```
+
+최초 동기화는 요청 시점을 고정하고 최대 최근 3년을 1년 단위 세 구간으로 나눈다. 각 구간에 `/fapi/v1/trade/asyn`과 `/fapi/v1/income/asyn`을 별도로 요청하므로 총 6개 archive window를 추적한다. 요청 결과가 불명확하면 월간 quota 중복 소비를 막기 위해 자동 재요청하지 않고 `REQUEST_UNCERTAIN`으로 남긴다. 최근 동기화도 겹치는 안전 구간과 exchange unique key를 사용하므로 반복 실행해도 중복되지 않는다.
+
+## 목록과 메모
+
+`GET /episodes?from={epochMs}&to={epochMs}&limit=30&cursor={opaque}&symbol=BTCUSDT&positionSide=BOTH&outcome=PROFIT`
+
+- `from` 포함, `to` 미포함이며 `limit`은 1~100이다.
+- `openedAt DESC, id DESC` keyset과 첫 페이지 snapshot을 사용한다.
+- `symbol`, `positionSide(BOTH|LONG|SHORT)`, `outcome(PROFIT|LOSS|BREAKEVEN)`은 선택 필터다.
+- cursor는 날짜와 위 필터의 hash를 포함한다. 다른 필터 조합에 재사용하면 `TRADING_INVALID_CURSOR`다.
+
+```json
+{
+  "items": [{
+    "id": 4102,
+    "symbol": "BTCUSDT",
+    "positionSide": "BOTH",
+    "direction": "LONG",
+    "status": "CLOSED",
+    "openedAt": "2026-09-18T03:10:02.123Z",
+    "closedAt": "2026-09-18T05:24:41.991Z",
+    "entryQuantity": 0.03,
+    "exitQuantity": 0.03,
+    "realizedPnl": 12.34,
+    "commission": 0.42,
+    "fundingFee": -0.08,
+    "netPnl": 11.84,
+    "pnlAsset": "USDT",
+    "commissionByAsset": {"USDT": "0.42"},
+    "financialsComplete": true,
+    "fundingAllocationStatus": "ALLOCATED",
+    "outcome": "PROFIT",
+    "memo": "돌파 확인 후 진입"
+  }],
+  "nextCursor": "opaque-token",
+  "hasMore": true
+}
+```
+
+`PATCH /episodes/{episodeId}/memo`는 `{"memo":"..."}`를 받고 최대 4,000자, 성공 시 `204`다. 빈 문자열은 메모 삭제다.
+
+## 상세 이벤트와 차트
+
+`GET /episodes/{episodeId}`는 `INITIAL_ENTRY`, `SCALE_IN`, `PARTIAL_EXIT`, `FINAL_EXIT` 이벤트를 순서대로 제공한다.
+
+- 최초 진입·최종 종료: `5m`, `1h`, `4h`, `1d`, `1w` 각각 최대 120개
+- 추가 진입·부분 청산: `5m` 최대 120개
+- 캔들은 과거→현재 순이고 체결이 속한 캔들이 마지막이다.
+- candle time은 기존 시장 API와 같은 epoch seconds, marker는 정확한 `executedAtEpochMs`와 fill 가격이다.
+- marker는 정확하지만 5분 내부 tick 경로와 고가/저가 발생 순서는 복원하지 않는다.
+
+```json
+{
+  "episode": {"id": 4102, "symbol": "BTCUSDT", "status": "CLOSED"},
+  "events": [{
+    "sequence": 1,
+    "type": "INITIAL_ENTRY",
+    "allocatedQuantity": 0.02,
+    "positionQuantityAfter": 0.02,
+    "allocatedRealizedPnl": 0,
+    "allocatedCommission": 0.12,
+    "fill": {"tradeId": 991, "orderId": 881, "executedAtEpochMs": 1789691402123, "price": 60123.45},
+    "charts": {"5m": {
+      "timeframe": "5m",
+      "marker": {"executedAtEpochMs": 1789691402123, "price": 60123.45},
+      "candles": [{
+        "openTimeEpochSeconds": 1789691400,
+        "closeTimeEpochSeconds": 1789691699,
+        "open": 60100, "high": 60180, "low": 60090, "close": 60150, "volume": 120.5
+      }]
+    }}
+  }]
+}
+```
+
+One-way `BOTH`에서 한 fill이 0을 넘어 반대 포지션을 열면 종료와 신규 진입 allocation으로 나눈다. realized PnL은 종료 에피소드에 전액 귀속하고 수수료만 수량 비율로 나눈다. Hedge `LONG`/`SHORT` lane은 독립적이며 over-close를 정상 flip으로 만들지 않는다.
+
+## 기간 요약과 금융 의미
+
+`GET /summary?from={epochMs}&to={epochMs}`는 실현손익, 수수료, 펀딩, 양수/음수 futures wallet transfer, 순변화와 일별 누적 시계열을 반환한다.
+
+```json
+{
+  "from": "2026-09-01T00:00:00Z",
+  "to": "2026-10-01T00:00:00Z",
+  "realizedPnl": 220.5,
+  "commission": 10.2,
+  "fundingFee": -3.1,
+  "deposits": 500,
+  "withdrawals": 100,
+  "netChange": 607.2,
+  "cumulative": [{"time":"2026-09-18T00:00:00Z","netChange":11.84,"cumulativeNetChange":11.84}]
+}
+```
+
+deposit/withdrawal은 USD-M **futures wallet transfer의 부호 방향**이며 블록체인 온체인 입출금이 아니다. 수수료 원본은 asset별로 보존한다. `commission`과 `netPnl`에는 `pnlAsset`과 같은 수수료만 포함하며 BNB 등 다른 자산은 `commissionByAsset`에 남기고 `financialsComplete=false`로 표시한다. income에는 Hedge position side가 없으므로 동시 활성 에피소드에는 당시 절대 수량 비율로 펀딩을 배분한다. 이는 결정적 추정이며 거래소가 제공한 정확한 position-side 귀속은 아니다.
+
+`GET /ledger?from={epochMs}&to={epochMs}&eventType=FUTURES_WALLET_TRANSFER&limit=30&cursor={opaque}`는 원장 이벤트를 `(occurredAt DESC, id DESC)` keyset으로 조회한다. `eventType`은 `FUNDING_FEE | FUTURES_WALLET_TRANSFER | OTHER`다. `FUTURES_WALLET_TRANSFER`를 온체인 입출금 UI와 합치면 안 된다.
+
+```json
+{
+  "items": [{
+    "id": 81,
+    "transactionId": 99123,
+    "eventType": "FUTURES_WALLET_TRANSFER",
+    "incomeType": "TRANSFER",
+    "asset": "USDT",
+    "symbol": null,
+    "amount": 500,
+    "occurredAtEpochMs": 1789691402123,
+    "occurredAt": "2026-09-18T03:10:02.123Z"
+  }],
+  "nextCursor": null,
+  "hasMore": false
+}
+```
+
+오류 형식은 `{"code":"...","message":"...","details":{}}`다. 주요 코드는 `TRADING_CONNECTION_NOT_FOUND`, `TRADING_CONNECTION_NOT_ACTIVE`, `TRADING_ENCRYPTION_KEY_UNAVAILABLE`, `TRADING_CREDENTIAL_DECRYPTION_FAILED`, `BINANCE_CREDENTIAL_VALIDATION_FAILED`, `TRADING_INVALID_REQUEST`, `TRADING_INVALID_CURSOR`, `TRADING_SYNC_NOT_FOUND`, `TRADING_EPISODE_NOT_FOUND`다.
