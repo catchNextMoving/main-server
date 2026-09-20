@@ -25,7 +25,7 @@ public class SearchEngineRegistryRepository {
 
     public EngineDefinition findEnabled(String engineId) {
         return jdbcTemplate.query("""
-            select engine_id, display_name, admin_selectable, required_artifact_count,
+            select e.engine_id, e.display_name, e.admin_selectable, e.required_artifact_count,
                    count(a.artifact_key) filter (where a.status = 'ACTIVE') as active_artifact_count
             from search_engine_definition e
             left join search_engine_artifact_build a on a.engine_id = e.engine_id
@@ -36,7 +36,7 @@ public class SearchEngineRegistryRepository {
 
     public List<EngineDefinition> findSelectable() {
         return jdbcTemplate.query("""
-            select engine_id, display_name, admin_selectable, required_artifact_count,
+            select e.engine_id, e.display_name, e.admin_selectable, e.required_artifact_count,
                    count(a.artifact_key) filter (where a.status = 'ACTIVE') as active_artifact_count
             from search_engine_definition e
             left join search_engine_artifact_build a on a.engine_id = e.engine_id
