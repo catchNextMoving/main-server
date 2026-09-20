@@ -384,6 +384,7 @@ UNKNOWN_SEARCH_ERROR
 
 `FAILED`와 `NEEDS_INPUT` 응답은 사용자용 `message`나 `errorMessage`를 전달하지 않는다. 프론트는 구조화된 코드를 현재 언어의 i18n 문구로 변환하고, 알 수 없거나 누락된 실패 코드는 `UNKNOWN_SEARCH_ERROR`로 처리한다.
 `SEARCH_CAPACITY_EXCEEDED`는 현재 검색 요청이 많으므로 잠시 후 다시 시도해 달라는 안내를 표시하고 이미지 검색을 자동으로 다시 제출하지 않는다.
+`SEARCH_ENGINE_UNAVAILABLE`은 검색엔진 내부의 market symbol·market data·candidate 조회를 포함한 DB 또는 외부 의존성의 일시 장애도 나타낸다. 프론트는 이를 재시도 가능한 오류로 처리해 입력 초안과 이미지를 보존하고 잠시 후 다시 시도하도록 안내한다. 검색은 자동 재제출하지 않고 사용자의 명시적 재시도를 기다린다.
 
 ## 상태별 표시 규칙
 

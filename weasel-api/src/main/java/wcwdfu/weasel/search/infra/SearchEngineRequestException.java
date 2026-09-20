@@ -147,11 +147,7 @@ public class SearchEngineRequestException extends RuntimeException {
     }
 
     private static ChartSearchErrorCode publicErrorCode(String machineCode) {
-        return switch (machineCode) {
-            case "REQUEST_IN_PROGRESS" -> ChartSearchErrorCode.SEARCH_ENGINE_TIMEOUT;
-            case "IDEMPOTENCY_STORE_UNAVAILABLE" -> ChartSearchErrorCode.SEARCH_ENGINE_UNAVAILABLE;
-            default -> ChartSearchErrorCode.UNKNOWN_SEARCH_ERROR;
-        };
+        return SearchEngineFailureCodeMapper.fromMachineCode(machineCode);
     }
 
     private static String diagnosticMessage(SearchEngineErrorResponse.Error error) {

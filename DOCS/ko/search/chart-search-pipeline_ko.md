@@ -463,6 +463,24 @@ UNKNOWN_SEARCH_ERROR
 
 현재 메인 서버는 일반 실패를 `FAILED`로 처리하고 검색엔진 서버의 내부 코드 또는 자체 실행기 포화를 공개 코드로 변환한다. 검색엔진 서버가 `needs_clarification`을 반환하면 `NEEDS_INPUT`으로 저장하고 누락 필드를 `symbol`, `timeframe`, `asset_class`, `instrument_type`, `product_form`, `image`로 정규화한다. `FAILED`와 `NEEDS_INPUT` 모두 사용자용 문장은 응답에 포함하지 않으며 프론트가 구조화된 코드로 현재 언어의 문구를 구성한다.
 
+검색엔진 응답의 내부 code는 다음처럼 분류한다. 이 표는 전체 응답이 실패로 종료될 때 적용한다.
+
+| 검색엔진 내부 code | 공개 오류 코드 | 분류 |
+| --- | --- | --- |
+| `candidate_search_failed`, `market_data_lookup_failed`, `market_symbol_lookup_failed` | `SEARCH_ENGINE_UNAVAILABLE` | DB 또는 외부 의존성의 일시 가용성 장애 |
+| terminal `search_intent_interpretation_failed` | `SEARCH_ENGINE_UNAVAILABLE` | 외부 intent provider 장애. 정상 fallback warning은 실패로 바꾸지 않음 |
+| `image_validation_failed`, terminal `low_image_quality`, `metadata_extraction_failed` | `IMAGE_ANALYSIS_FAILED` | 이미지 검증 또는 metadata 분석 실패 |
+| `image_candle_extraction_failed`, terminal `image_tail_patch_failed` | `PATTERN_EXTRACTION_FAILED` | 캔들 또는 패턴 추출 실패 |
+| `invalid_search_option`, terminal `unsupported_symbol`, 또는 응답 status `invalid_request` | `INVALID_REQUEST` | 잘못된 검색 입력 |
+| `ranking_failed` | `UNKNOWN_SEARCH_ERROR` | 대응하는 공개 분류가 없는 알려진 내부 랭킹 실패 |
+| 그 밖의 미확인 code | `UNKNOWN_SEARCH_ERROR` | 실제 미분류 실패 |
+
+현재 비종결 warning 전체 목록은 `image_replacement_required`, `low_image_quality`, `missing_chart_metadata`, `low_metadata_confidence`, `db_ohlcv_not_found`, `db_ohlcv_partial_coverage`, `db_ohlcv_recent_lag`, `image_tail_patched`, `image_tail_patch_failed`, `image_extracted_fallback`, `image_candle_extraction_failed`, `partial_date_range`, `low_candidate_count`, `feature_table_not_found`, `development_adapter`, `search_intent_interpretation_failed`, `low_search_intent_confidence`, `unsupported_search_intent`, `account_tier_restricted`다. 전체 응답 status가 종결 실패가 아니면 기존 `NEEDS_INPUT`, fallback, warning 또는 0건 결과 의미를 유지한다.
+
+Progressive HTTP machine code는 `IDEMPOTENCY_STORE_UNAVAILABLE -> SEARCH_ENGINE_UNAVAILABLE`, 재시도 소진 후 `REQUEST_IN_PROGRESS -> SEARCH_ENGINE_TIMEOUT`으로 변환한다. `IDEMPOTENCY_KEY_REQUIRED`, `INVALID_IDEMPOTENCY_KEY`, `IDEMPOTENCY_KEY_REUSED`, account tier context/mismatch, feature/context version mismatch, search options mismatch와 같은 서버 간 계약 위반은 사용자 입력 오류로 표시하지 않고 명시적으로 `UNKNOWN_SEARCH_ERROR`로 변환한다. 새로 등장한 미확인 machine code도 `UNKNOWN_SEARCH_ERROR`를 유지한다.
+
+원본 machine code와 진단 메시지는 `chart_search_request.error_message`에 운영 분석용으로 보존하고, 예외 경로는 원인 exception도 서버 로그에 남긴다. 실패 REST 응답과 SSE `assistantContentJson`에는 이를 노출하지 않는다. 공개 코드는 `chart_search_request.error_code`와 ASSISTANT `contentJson.errorCode`에 저장하고 polling, 최종 SSE 이벤트, 재연결 snapshot에 동일하게 전달한다. 프론트는 `SEARCH_ENGINE_UNAVAILABLE`을 재시도 가능한 오류로 안내하되 초안·이미지를 보존하고 자동 재제출하지 않는다.
+
 ## 현재 구현 상태
 구현됨:
 

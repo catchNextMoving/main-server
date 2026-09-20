@@ -136,6 +136,26 @@ Search-engine HTTP calls can be long-running. Spring should keep only the persis
 
 If step 5 returns `needs_clarification` / `image_replacement_required`, skip checkpoint persistence and `/results`. Persist `NEEDS_INPUT`, the public `errorCode`, code-only `warnings`, normalized `missingFields`, and attachment rejection in the same transaction, then publish through the existing Redis Pub/Sub → SSE path after commit. Do not persist or forward user-facing copy; the frontend localizes the structured codes. Reconnect snapshots and polling read the persisted state. File deletion and cleanup retries follow the [image input policy](../image/image-input-policy.md).
 
+## Search-engine failure mapping
+
+Spring maps search-engine diagnostics to the existing public error contract before persisting the final state. It keeps the original machine code and diagnostic message in `chart_search_request.error_message`; exception paths also retain the cause in server logs. Failed REST responses and SSE `assistantContentJson` expose neither.
+
+| Search-engine source code | Public error code | Classification |
+| --- | --- | --- |
+| `candidate_search_failed`, `market_data_lookup_failed`, `market_symbol_lookup_failed` | `SEARCH_ENGINE_UNAVAILABLE` | Database or external dependency temporarily unavailable |
+| terminal `search_intent_interpretation_failed` | `SEARCH_ENGINE_UNAVAILABLE` | External intent provider unavailable; ordinary fallback warnings remain non-terminal |
+| `image_validation_failed`, terminal `low_image_quality`, `metadata_extraction_failed` | `IMAGE_ANALYSIS_FAILED` | Image validation or metadata analysis failure |
+| `image_candle_extraction_failed`, terminal `image_tail_patch_failed` | `PATTERN_EXTRACTION_FAILED` | Candle or pattern extraction failure |
+| `invalid_search_option`, terminal `unsupported_symbol`, or response status `invalid_request` | `INVALID_REQUEST` | Invalid search input |
+| `ranking_failed` | `UNKNOWN_SEARCH_ERROR` | Known internal ranking failure without a matching public category |
+| any unrecognized code | `UNKNOWN_SEARCH_ERROR` | Truly unclassified failure |
+
+The table applies only when the overall response is terminal. The current non-terminal warning set is `image_replacement_required`, `low_image_quality`, `missing_chart_metadata`, `low_metadata_confidence`, `db_ohlcv_not_found`, `db_ohlcv_partial_coverage`, `db_ohlcv_recent_lag`, `image_tail_patched`, `image_tail_patch_failed`, `image_extracted_fallback`, `image_candle_extraction_failed`, `partial_date_range`, `low_candidate_count`, `feature_table_not_found`, `development_adapter`, `search_intent_interpretation_failed`, `low_search_intent_confidence`, `unsupported_search_intent`, and `account_tier_restricted`. These keep their existing `NEEDS_INPUT`, fallback, warning, or zero-result semantics when the response status is not terminal.
+
+Progressive HTTP machine codes use the same boundary. `IDEMPOTENCY_STORE_UNAVAILABLE` maps to `SEARCH_ENGINE_UNAVAILABLE`, and exhausted `REQUEST_IN_PROGRESS` retries map to `SEARCH_ENGINE_TIMEOUT`. Known server-to-server contract conflicts (`IDEMPOTENCY_KEY_REQUIRED`, `INVALID_IDEMPOTENCY_KEY`, `IDEMPOTENCY_KEY_REUSED`, account-tier context/mismatch, feature/context version mismatch, and search-options mismatch) map explicitly to `UNKNOWN_SEARCH_ERROR`; they are not presented as user input mistakes. Unknown machine codes also remain `UNKNOWN_SEARCH_ERROR`.
+
+The mapped public code is stored in `chart_search_request.error_code` and ASSISTANT `contentJson.errorCode`. Polling, the final SSE event, and reconnect snapshots must expose the same value. `SEARCH_ENGINE_UNAVAILABLE` is retryable in the UI, but the frontend must preserve the draft/image and wait for an explicit retry rather than automatically resubmit.
+
 ## Feature Draft
 ```text
 shape vector
