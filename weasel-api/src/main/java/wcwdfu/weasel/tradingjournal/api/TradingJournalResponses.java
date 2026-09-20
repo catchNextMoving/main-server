@@ -50,6 +50,7 @@ public final class TradingJournalResponses {
     public record Episode(
         long id, String symbol, String positionSide, String direction, String status,
         Instant openedAt, Instant closedAt, BigDecimal entryQuantity, BigDecimal exitQuantity,
+        BigDecimal averageEntryPrice, BigDecimal averageExitPrice, int fillCount,
         BigDecimal realizedPnl, BigDecimal commission, BigDecimal fundingFee, BigDecimal netPnl,
         String pnlAsset, Map<String, String> commissionByAsset, boolean financialsComplete,
         String fundingAllocationStatus, String outcome, String memo

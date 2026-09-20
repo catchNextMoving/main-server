@@ -235,6 +235,7 @@ public class TradingJournalQueryService {
         return new TradingJournalResponses.Episode(
             episode.id(), episode.symbol(), episode.positionKey(), episode.direction(), episode.status(),
             episode.openedAt(), episode.closedAt(), episode.entryQuantity(), episode.exitQuantity(),
+            episode.averageEntryPrice(), episode.averageExitPrice(), episode.fillCount(),
             episode.realizedPnl(), episode.commission(), episode.fundingFee(), episode.netPnl(),
             episode.pnlAsset(), parseMap(episode.commissionByAsset()), episode.financialsComplete(),
             episode.fundingAllocationStatus(), episode.outcome(), episode.memo() == null ? "" : episode.memo()

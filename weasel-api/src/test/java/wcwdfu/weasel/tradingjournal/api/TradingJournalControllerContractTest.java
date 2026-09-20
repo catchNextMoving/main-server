@@ -37,7 +37,8 @@ class TradingJournalControllerContractTest {
             new TradingJournalResponses.EpisodeList(List.of(new TradingJournalResponses.Episode(
                 10L, "BTCUSDT", "BOTH", "LONG", "CLOSED",
                 Instant.parse("2026-09-18T03:10:02.123Z"), Instant.parse("2026-09-18T05:24:41.991Z"),
-                new BigDecimal("0.03"), new BigDecimal("0.03"), new BigDecimal("12.34"),
+                new BigDecimal("0.03"), new BigDecimal("0.03"), new BigDecimal("60100.25"),
+                new BigDecimal("60500.75"), 4, new BigDecimal("12.34"),
                 new BigDecimal("0.42"), new BigDecimal("-0.08"), new BigDecimal("11.84"),
                 "USDT", Map.of("USDT", "0.42"), true, "ALLOCATED", "PROFIT", "memo"
             )), null, false)
@@ -53,6 +54,9 @@ class TradingJournalControllerContractTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items[0].symbol").value("BTCUSDT"))
             .andExpect(jsonPath("$.items[0].positionSide").value("BOTH"))
+            .andExpect(jsonPath("$.items[0].averageEntryPrice").value(60100.25))
+            .andExpect(jsonPath("$.items[0].averageExitPrice").value(60500.75))
+            .andExpect(jsonPath("$.items[0].fillCount").value(4))
             .andExpect(jsonPath("$.items[0].netPnl").value(11.84))
             .andExpect(jsonPath("$.items[0].commissionByAsset.USDT").value("0.42"))
             .andExpect(jsonPath("$.hasMore").value(false));
