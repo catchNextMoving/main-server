@@ -1,0 +1,77 @@
+# Binance USD-M Trading Journal Frontend API Contract
+
+All endpoints are under `/api/v1/trading-journal` and use the authenticated session and SPA CSRF contract. The MVP supports Binance USDⓈ-M Futures only. API keys and secrets are never returned or logged and are stored only as AES-256-GCM ciphertext. `TRADING_JOURNAL_ENCRYPTION_KEY` must be a base64-encoded 32-byte value; missing keys and decryption failures fail closed.
+
+Users must create a Binance key with trading and withdrawal disabled. The server validates it with a read-only account request, but users must still verify permission toggles in the Binance console.
+
+## Endpoints
+
+- `POST /connection`, `GET /connection`, `DELETE /connection`
+- `POST /sync`, `GET /sync/{syncId}`
+- `GET /episodes?from={epochMs}&to={epochMs}&limit={1..100}&cursor={opaque}&symbol=&positionSide=&outcome=`
+- `GET /episodes/{episodeId}`
+- `PATCH /episodes/{episodeId}/memo`
+- `GET /ledger?from={epochMs}&to={epochMs}&eventType=&limit={1..100}&cursor={opaque}`
+- `GET /summary?from={epochMs}&to={epochMs}`
+
+Disconnecting destroys credential ciphertext but retains imported fills, ledger entries, episodes, and notes.
+
+An initial sync fixes its upper bound and divides at most three years into three non-overlapping yearly ranges. Each range requests both `/fapi/v1/trade/asyn` and `/fapi/v1/income/asyn`, for six tracked archive windows. An ambiguous request failure is not automatically retried because it can consume the monthly quota. Re-imports are idempotent through exchange identity keys.
+
+Episode pages use stable `(openedAt DESC, id DESC)` keyset pagination and optional `symbol`, `positionSide`, and `outcome` filters. Ledger pages use `(occurredAt DESC, id DESC)` and optional `eventType=FUNDING_FEE|FUTURES_WALLET_TRANSFER|OTHER`. Each cursor fixes the first-page snapshot and complete filter hash. `from` is inclusive and `to` is exclusive.
+
+`GET /connection` includes `activeSyncId`. `GET /sync/{syncId}` includes `completedWindows`, `totalWindows`, and every TRADE/INCOME window with its range, status, attempt count, and public error code, allowing progress restoration after refresh.
+
+```json
+{
+  "items": [{
+    "id": 4102,
+    "symbol": "BTCUSDT",
+    "positionSide": "BOTH",
+    "direction": "LONG",
+    "status": "CLOSED",
+    "realizedPnl": 12.34,
+    "commission": 0.42,
+    "fundingFee": -0.08,
+    "netPnl": 11.84,
+    "pnlAsset": "USDT",
+    "commissionByAsset": {"USDT": "0.42"},
+    "financialsComplete": true,
+    "fundingAllocationStatus": "ALLOCATED",
+    "outcome": "PROFIT",
+    "memo": "Breakout confirmed"
+  }],
+  "nextCursor": "opaque-token",
+  "hasMore": true
+}
+```
+
+## Event chart policy
+
+- `INITIAL_ENTRY` and `FINAL_EXIT`: up to 120 candles for each of `5m`, `1h`, `4h`, `1d`, and `1w`.
+- `SCALE_IN` and `PARTIAL_EXIT`: up to 120 `5m` candles.
+- Candles are ascending and end with the candle containing the fill.
+- Candle times follow the existing market API and use epoch seconds.
+- The separate marker preserves the exact fill `executedAtEpochMs` and price.
+
+```json
+{
+  "sequence": 1,
+  "type": "INITIAL_ENTRY",
+  "fill": {"tradeId": 991, "executedAtEpochMs": 1789691402123, "price": 60123.45},
+  "charts": {"5m": {
+    "marker": {"executedAtEpochMs": 1789691402123, "price": 60123.45},
+    "candles": [{"openTimeEpochSeconds": 1789691400, "close": 60150}]
+  }}
+}
+```
+
+The marker is exact, but a five-minute candle cannot reconstruct the tick path or the ordering of its high and low. A one-way `BOTH` fill crossing zero is split into final-exit and opposite initial-entry allocations. All realized PnL stays on the closing episode; only commission is quantity-proportional. Hedge `LONG` and `SHORT` lanes are independent and hedge over-closes are rejected.
+
+## Financial meaning
+
+The summary includes realized PnL, settlement-asset commission, funding, positive/negative futures-wallet transfers, net change, and a cumulative daily series. A futures-wallet transfer is not an on-chain deposit or withdrawal.
+
+Raw commission is retained by asset. `commission` and `netPnl` include only commission in `pnlAsset`; other assets remain in `commissionByAsset` and set `financialsComplete=false`. Binance income does not carry hedge position side, so funding during simultaneous hedge episodes is allocated proportionally by absolute exposure. This is deterministic, not an exchange-provided exact position-side attribution.
+
+Errors use `{"code":"...","message":"...","details":{}}`. Important codes include `TRADING_CONNECTION_NOT_FOUND`, `TRADING_CONNECTION_NOT_ACTIVE`, `TRADING_ENCRYPTION_KEY_UNAVAILABLE`, `TRADING_CREDENTIAL_DECRYPTION_FAILED`, `BINANCE_CREDENTIAL_VALIDATION_FAILED`, `TRADING_INVALID_REQUEST`, `TRADING_INVALID_CURSOR`, `TRADING_SYNC_NOT_FOUND`, and `TRADING_EPISODE_NOT_FOUND`.

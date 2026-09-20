@@ -17,6 +17,7 @@ import wcwdfu.weasel.auth.service.CustomOidcUserService;
 import wcwdfu.weasel.auth.service.CustomOAuth2UserService;
 import wcwdfu.weasel.admin.batch.api.AdminAuthenticationEntryPoint;
 import wcwdfu.weasel.community.api.CommunityAuthenticationEntryPoint;
+import wcwdfu.weasel.tradingjournal.api.TradingJournalAuthenticationEntryPoint;
 
 @Configuration
 @EnableWebSecurity
@@ -27,19 +28,22 @@ public class SecurityConfig {
     private final FrontendProperties frontendProperties;
     private final CommunityAuthenticationEntryPoint communityAuthenticationEntryPoint;
     private final AdminAuthenticationEntryPoint adminAuthenticationEntryPoint;
+    private final TradingJournalAuthenticationEntryPoint tradingJournalAuthenticationEntryPoint;
 
     public SecurityConfig(
         CustomOAuth2UserService customOAuth2UserService,
         CustomOidcUserService customOidcUserService,
         FrontendProperties frontendProperties,
         CommunityAuthenticationEntryPoint communityAuthenticationEntryPoint,
-        AdminAuthenticationEntryPoint adminAuthenticationEntryPoint
+        AdminAuthenticationEntryPoint adminAuthenticationEntryPoint,
+        TradingJournalAuthenticationEntryPoint tradingJournalAuthenticationEntryPoint
     ) {
         this.customOAuth2UserService = customOAuth2UserService;
         this.customOidcUserService = customOidcUserService;
         this.frontendProperties = frontendProperties;
         this.communityAuthenticationEntryPoint = communityAuthenticationEntryPoint;
         this.adminAuthenticationEntryPoint = adminAuthenticationEntryPoint;
+        this.tradingJournalAuthenticationEntryPoint = tradingJournalAuthenticationEntryPoint;
     }
 
     @Bean
@@ -75,6 +79,10 @@ public class SecurityConfig {
                 .defaultAuthenticationEntryPointFor(
                     adminAuthenticationEntryPoint,
                     request -> request.getRequestURI().startsWith("/api/v1/admin/")
+                )
+                .defaultAuthenticationEntryPointFor(
+                    tradingJournalAuthenticationEntryPoint,
+                    request -> request.getRequestURI().startsWith("/api/v1/trading-journal/")
                 ))
             .oauth2Login(oauth2 -> oauth2
                 .defaultSuccessUrl(frontendProperties.baseUrl() + "/auth/callback", true)

@@ -73,4 +73,4 @@ V17~V19를 `repair`하고 구형 V20~V26 이력 7행을 제거했다. 캔들 및
 
 V38은 검색 접수 등급 migration이다. `chart_search_request.account_tier`에 검색 접수 당시 이용 등급을 저장한다.
 기존 검색 기록과 이전 서버의 요청은 `FREE`를 기본값으로 사용하고, `FREE` / `PAID`만 허용한다.
-현재 브랜치의 최신 migration은 V38.1이다. 일일 종목 실행의 준비·큐 대기·저장 시간을 nullable bigint 세 컬럼으로 기록한다. V39는 별도 검색 V2 브랜치에 예약되어 있어 V38.1을 사용한다. V39가 이미 적용된 개발 DB는 이 로컬 migration 실행에만 out-of-order 허용이 필요하며, 전역 기본값은 바꾸지 않는다. 기존 적용 migration은 수정하지 않는다. [세부 계약](../batch/feature-stage-monitoring_ko.md)을 참조한다.
+현재 브랜치의 최신 migration은 V42다. V40은 검색엔진 레지스트리, V41은 Binance USD-M 거래일지 additive schema, V42는 사용자별 active 거래일지 sync를 하나로 제한하는 부분 unique index다. 거래일지 migration은 기존 `user_account`, `market_symbol`, `kline_candle` 경계만 사용하고 검색 feature·embedding·sidecar 객체와 FK 또는 런타임 의존성을 두지 않는다. 기존 적용 migration은 수정하지 않는다.

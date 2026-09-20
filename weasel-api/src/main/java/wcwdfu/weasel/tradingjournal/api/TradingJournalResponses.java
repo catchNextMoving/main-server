@@ -1,0 +1,104 @@
+package wcwdfu.weasel.tradingjournal.api;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+public final class TradingJournalResponses {
+
+    private TradingJournalResponses() {
+    }
+
+    public record Connection(
+        String exchange,
+        String marketType,
+        String apiKeyFingerprint,
+        String status,
+        Instant lastSyncedAt,
+        Instant connectedAt,
+        UUID activeSyncId
+    ) {
+    }
+
+    public record Sync(
+        UUID syncId, String type, String status, Instant from, Instant to,
+        int importedFills, int importedLedgerEvents, String errorCode,
+        int completedWindows, int totalWindows, List<SyncWindow> windows,
+        Instant createdAt, Instant startedAt, Instant completedAt
+    ) {
+    }
+
+    public record SyncWindow(
+        String kind, Instant from, Instant to, String status, int attemptCount, String errorCode
+    ) {
+    }
+
+    public record EpisodeList(List<Episode> items, String nextCursor, boolean hasMore) {
+    }
+
+    public record LedgerList(List<LedgerEvent> items, String nextCursor, boolean hasMore) {
+    }
+
+    public record LedgerEvent(
+        long id, long transactionId, String eventType, String incomeType, String asset, String symbol,
+        BigDecimal amount, long occurredAtEpochMs, Instant occurredAt
+    ) {
+    }
+
+    public record Episode(
+        long id, String symbol, String positionSide, String direction, String status,
+        Instant openedAt, Instant closedAt, BigDecimal entryQuantity, BigDecimal exitQuantity,
+        BigDecimal realizedPnl, BigDecimal commission, BigDecimal fundingFee, BigDecimal netPnl,
+        String pnlAsset, Map<String, String> commissionByAsset, boolean financialsComplete,
+        String fundingAllocationStatus, String outcome, String memo
+    ) {
+    }
+
+    public record EpisodeDetail(Episode episode, List<Event> events) {
+    }
+
+    public record Event(
+        int sequence, String type, BigDecimal allocatedQuantity, BigDecimal positionQuantityAfter,
+        BigDecimal allocatedRealizedPnl, BigDecimal allocatedCommission, Fill fill,
+        Map<String, Chart> charts
+    ) {
+    }
+
+    public record Fill(
+        long id, long tradeId, long orderId, long executedAtEpochMs, Instant executedAt,
+        String side, String positionSide, BigDecimal price, BigDecimal quantity,
+        BigDecimal quoteQuantity, BigDecimal commission, String commissionAsset,
+        BigDecimal realizedPnl, boolean maker
+    ) {
+    }
+
+    public record Chart(String timeframe, FillMarker marker, List<Candle> candles) {
+    }
+
+    public record FillMarker(long executedAtEpochMs, BigDecimal price) {
+    }
+
+    public record Candle(
+        long openTimeEpochSeconds, long closeTimeEpochSeconds, BigDecimal open, BigDecimal high,
+        BigDecimal low, BigDecimal close, BigDecimal volume
+    ) {
+    }
+
+    public record Summary(
+        Instant from, Instant to, BigDecimal realizedPnl, BigDecimal commission,
+        BigDecimal fundingFee, BigDecimal deposits, BigDecimal withdrawals,
+        BigDecimal netChange, List<SummaryPoint> cumulative
+    ) {
+    }
+
+    public record SummaryPoint(
+        Instant time, BigDecimal realizedPnl, BigDecimal commission, BigDecimal fundingFee,
+        BigDecimal deposits, BigDecimal withdrawals, BigDecimal netChange, BigDecimal cumulativeNetChange
+    ) {
+    }
+
+    public record Error(String code, String message, Map<String, Object> details) {
+    }
+}
