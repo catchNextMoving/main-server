@@ -13,10 +13,12 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 import wcwdfu.weasel.tradingjournal.api.TradingJournalResponses.ChartContinuationStatus;
@@ -26,13 +28,25 @@ import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.CandleRecord;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ConnectionRecord;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.EpisodeRecord;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.EventRecord;
+import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalPolicy;
+import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalTier;
 
 class TradingJournalQueryServiceTest {
 
     private final TradingJournalRepository repository = mock(TradingJournalRepository.class);
+    private final TradingJournalPolicyService policyService = mock(TradingJournalPolicyService.class);
+    private final Clock clock = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), java.time.ZoneOffset.UTC);
     private final TradingJournalQueryService service = new TradingJournalQueryService(
-        repository, new ObjectMapper(), new PositionEpisodeActionAggregator()
+        repository, new ObjectMapper(), new PositionEpisodeActionAggregator(), policyService, clock
     );
+
+    @BeforeEach
+    void policy() {
+        JournalPolicy policy = new JournalPolicy(JournalTier.PAID, 3, 50_000, 100_000);
+        when(policyService.resolve(org.mockito.ArgumentMatchers.anyLong())).thenReturn(policy);
+        when(policyService.cutoff(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+            .thenReturn(Instant.parse("2023-01-01T00:00:00Z"));
+    }
 
     @Test
     void episodesRejectMissingRangeBeforeReadingConnection() {
@@ -53,11 +67,19 @@ class TradingJournalQueryServiceTest {
     }
 
     @Test
-    void summaryRejectsRangeLongerThanThreeCalendarYearsBeforeReadingConnection() {
+    void summaryRejectsRangeOutsideTheEffectiveJournalPolicyBeforeReadingConnection() {
         long from = Instant.parse("2023-01-01T00:00:00Z").toEpochMilli();
         long to = Instant.parse("2026-01-01T00:00:00.001Z").toEpochMilli();
 
-        assertInvalid(() -> service.summary(7L, from, to), "range must not exceed 3 years.");
+        assertThatThrownBy(() -> service.summary(7L, from, to))
+            .isInstanceOfSatisfying(TradingJournalApiException.class, exception -> {
+                assertThat(exception.getCode()).isEqualTo("TRADING_JOURNAL_POLICY_RANGE_EXCEEDED");
+                assertThat(exception.getDetails()).containsEntry("journalTier", "PAID")
+                    .containsEntry("historyYears", 3)
+                    .containsEntry("maxFills", 50_000)
+                    .containsEntry("maxLedgerEvents", 100_000)
+                    .containsEntry("earliestAllowedAt", Instant.parse("2023-01-01T00:00:00Z"));
+            });
 
         verifyNoInteractions(repository);
     }
@@ -94,7 +116,10 @@ class TradingJournalQueryServiceTest {
                 assertThat(page.hasNext()).isFalse();
             }
         );
-        verify(repository).countEpisodes(11L, null, null, null, null, null);
+        verify(repository).countEpisodes(
+            11L, Instant.parse("2023-01-01T00:00:00Z"), Instant.parse("2026-01-01T00:00:00.001Z"),
+            null, null, null
+        );
     }
 
     @Test
@@ -108,6 +133,35 @@ class TradingJournalQueryServiceTest {
         );
 
         verify(repository).countEpisodes(11L, from, to, "BTCUSDT", "BOTH", "PROFIT");
+    }
+
+    @Test
+    void connectionAndWalletPageExposeJournalPolicyAndSafeWalletFields() {
+        connection();
+        Instant occurredAt = Instant.parse("2025-12-01T00:00:00Z");
+        when(repository.countWalletTransactions(
+            11L, Instant.parse("2023-01-01T00:00:00Z"), Instant.parse("2026-01-01T00:00:00.001Z"), "DEPOSIT"
+        )).thenReturn(1L);
+        when(repository.findWalletTransactionPage(
+            11L, Instant.parse("2023-01-01T00:00:00Z"), Instant.parse("2026-01-01T00:00:00.001Z"),
+            "DEPOSIT", 10, 0
+        )).thenReturn(List.of(new TradingJournalRepository.WalletTransactionRecord(
+            1L, "DEPOSIT", "record-1", "USDT", new BigDecimal("100"), null,
+            "ETH", "1", "COMPLETED", "tx-1", occurredAt, occurredAt.plusSeconds(60)
+        )));
+
+        var connection = service.connection(7L);
+        var page = service.walletTransactions(7L, null, null, 1, 10, "deposit");
+
+        assertThat(connection.journalTier()).isEqualTo("PAID");
+        assertThat(connection.limits().historyYears()).isEqualTo(3);
+        assertThat(connection.limits().maxFills()).isEqualTo(50_000);
+        assertThat(connection.limits().maxLedgerEvents()).isEqualTo(100_000);
+        assertThat(page.items()).singleElement().satisfies(transaction -> {
+            assertThat(transaction.recordId()).isEqualTo("record-1");
+            assertThat(transaction.direction()).isEqualTo("DEPOSIT");
+            assertThat(transaction.statusNormalized()).isEqualTo("COMPLETED");
+        });
     }
 
     @Test

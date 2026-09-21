@@ -1,6 +1,10 @@
 package wcwdfu.weasel.tradingjournal.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -12,24 +16,30 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.core.task.SyncTaskExecutor;
-import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeReconstructor;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.DownloadWindow;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ConnectionRecord;
+import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ConnectionCoverageRecord;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.DownloadWindowRecord;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient;
+import wcwdfu.weasel.tradingjournal.infra.binance.BinanceWalletUserDataClient;
 import wcwdfu.weasel.tradingjournal.security.TradingCredentialCipher;
+import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalPolicy;
+import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalTier;
 
 class TradingJournalSyncServiceTest {
 
     @Test
-    void initialThreeYearsBecomeThreeNonOverlappingTradeAndIncomeWindows() {
+    void initialThreeYearsUseYearlyArchivesAndEightyNineDayWalletWindows() {
         TradingJournalSyncService service = new TradingJournalSyncService(
             mock(TradingJournalRepository.class),
             mock(TradingCredentialCipher.class),
             mock(BinanceUsdmUserDataClient.class),
-            new PositionEpisodeReconstructor(),
+            mock(BinanceWalletUserDataClient.class),
+            mock(TradingJournalPolicyService.class),
+            mock(TradingJournalRetentionService.class),
             new SyncTaskExecutor(),
             1,
             Duration.ZERO
@@ -39,25 +49,40 @@ class TradingJournalSyncServiceTest {
 
         List<DownloadWindow> windows = service.windows(from, to, true);
 
-        assertThat(windows).hasSize(6);
-        assertThat(windows).extracting(DownloadWindow::kind)
-            .containsExactly("TRADE", "INCOME", "TRADE", "INCOME", "TRADE", "INCOME");
+        assertThat(windows.stream().filter(window -> "TRADE".equals(window.kind())))
+            .hasSize(3);
+        assertThat(windows.stream().filter(window -> "INCOME".equals(window.kind())))
+            .hasSize(3);
+        assertThat(windows.stream().filter(window -> "DEPOSIT".equals(window.kind())))
+            .hasSize(13);
+        assertThat(windows.stream().filter(window -> "WITHDRAWAL".equals(window.kind())))
+            .hasSize(13);
         List<DownloadWindow> trade = windows.stream().filter(window -> "TRADE".equals(window.kind())).toList();
         assertThat(trade.getFirst().from()).isEqualTo(from);
         assertThat(trade.get(1).from()).isEqualTo(trade.get(0).to().plusMillis(1));
         assertThat(trade.get(2).from()).isEqualTo(trade.get(1).to().plusMillis(1));
         assertThat(trade.getLast().to()).isEqualTo(to);
+        List<DownloadWindow> deposits = windows.stream()
+            .filter(window -> "DEPOSIT".equals(window.kind()))
+            .toList();
+        assertThat(deposits.getFirst().from()).isEqualTo(from);
+        assertThat(deposits.get(1).from()).isEqualTo(deposits.getFirst().to().plusMillis(1));
+        assertThat(deposits.getFirst().to()).isEqualTo(from.plus(Duration.ofDays(89)).minusMillis(1));
+        assertThat(deposits.getLast().to()).isEqualTo(to);
     }
 
     @Test
     void failedInitialSyncResumesExistingWindowsWithoutRequestingDuplicateArchives() {
         TradingJournalRepository repository = mock(TradingJournalRepository.class);
+        TradingJournalPolicyService policyService = mock(TradingJournalPolicyService.class);
         AtomicReference<Runnable> submitted = new AtomicReference<>();
         TradingJournalSyncService service = new TradingJournalSyncService(
             repository,
             mock(TradingCredentialCipher.class),
             mock(BinanceUsdmUserDataClient.class),
-            new PositionEpisodeReconstructor(),
+            mock(BinanceWalletUserDataClient.class),
+            policyService,
+            mock(TradingJournalRetentionService.class),
             submitted::set,
             1,
             Duration.ZERO
@@ -71,10 +96,18 @@ class TradingJournalSyncServiceTest {
             "fingerprint", "ACTIVE", null, now.minusSeconds(10)
         )));
         when(repository.findActiveJobId(connectionId)).thenReturn(Optional.empty());
-        when(repository.findLatestFailedInitialJobId(connectionId)).thenReturn(Optional.of(failedJobId));
+        when(repository.findConnectionCoverage(connectionId)).thenReturn(
+            new ConnectionCoverageRecord(null, null, null)
+        );
+        JournalPolicy paid = new JournalPolicy(JournalTier.PAID, 3, 50_000, 100_000);
+        Instant cutoff = Instant.parse("2023-09-20T02:00:00Z");
+        when(policyService.resolve(userId)).thenReturn(paid);
+        when(policyService.cutoff(paid, now)).thenReturn(cutoff);
+        when(repository.findLatestFailedFullJobId(connectionId, "INITIAL"))
+            .thenReturn(Optional.of(failedJobId));
         when(repository.resumeJob(failedJobId)).thenReturn(true);
         List<DownloadWindowRecord> existing = List.of(new DownloadWindowRecord(
-            "TRADE", now.minusSeconds(60), now, "download-id", "POLLING", 2, null
+            "TRADE", cutoff, now, "download-id", "POLLING", 2, null
         ));
         when(repository.findDownloadWindows(failedJobId)).thenReturn(existing);
 
@@ -83,5 +116,135 @@ class TradingJournalSyncServiceTest {
         assertThat(result).isEqualTo(failedJobId);
         assertThat(submitted.get()).isNotNull();
         verify(repository).resumeJob(failedJobId);
+    }
+
+    @Test
+    void freeToPaidUpgradeCreatesThreeYearBackfillFromThePaidCutoff() {
+        TradingJournalRepository repository = mock(TradingJournalRepository.class);
+        TradingJournalPolicyService policyService = mock(TradingJournalPolicyService.class);
+        AtomicReference<Runnable> submitted = new AtomicReference<>();
+        TradingJournalSyncService service = service(
+            repository, mock(TradingCredentialCipher.class), mock(BinanceUsdmUserDataClient.class),
+            mock(BinanceWalletUserDataClient.class), policyService,
+            mock(TradingJournalRetentionService.class), submitted
+        );
+        Instant now = Instant.parse("2026-09-21T00:00:00Z");
+        Instant cutoff = Instant.parse("2023-09-21T00:00:00Z");
+        connection(repository, now.minusSeconds(60));
+        when(repository.findConnectionCoverage(9L)).thenReturn(new ConnectionCoverageRecord(
+            "FREE", Instant.parse("2025-09-20T00:00:00Z"), now.minusSeconds(60)
+        ));
+        when(policyService.resolve(7L)).thenReturn(new JournalPolicy(JournalTier.PAID, 3, 50_000, 100_000));
+        when(policyService.cutoff(any(), any())).thenReturn(cutoff);
+        when(repository.findLatestFailedFullJobId(9L, "BACKFILL")).thenReturn(Optional.empty());
+
+        service.start(7L, now);
+
+        ArgumentCaptor<Instant> from = ArgumentCaptor.forClass(Instant.class);
+        verify(repository).createJob(any(UUID.class), org.mockito.ArgumentMatchers.eq(9L),
+            org.mockito.ArgumentMatchers.eq("BACKFILL"), from.capture(), org.mockito.ArgumentMatchers.eq(now));
+        assertThat(from.getValue()).isEqualTo(cutoff);
+        assertThat(submitted.get()).isNotNull();
+    }
+
+    @Test
+    void paidToFreeDowngradeUsesFreeCutoffAndAppliesFreePruningDuringTheNextSync() {
+        TradingJournalRepository repository = mock(TradingJournalRepository.class);
+        TradingCredentialCipher cipher = mock(TradingCredentialCipher.class);
+        BinanceUsdmUserDataClient client = mock(BinanceUsdmUserDataClient.class);
+        BinanceWalletUserDataClient walletClient = mock(BinanceWalletUserDataClient.class);
+        TradingJournalPolicyService policyService = mock(TradingJournalPolicyService.class);
+        TradingJournalRetentionService retentionService = mock(TradingJournalRetentionService.class);
+        AtomicReference<Runnable> submitted = new AtomicReference<>();
+        TradingJournalSyncService service = service(
+            repository, cipher, client, walletClient, policyService, retentionService, submitted
+        );
+        Instant now = Instant.parse("2026-09-21T00:00:00Z");
+        Instant cutoff = Instant.parse("2025-09-21T00:00:00Z");
+        ConnectionRecord connection = connection(repository, Instant.parse("2024-01-01T00:00:00Z"));
+        when(repository.findConnectionCoverage(9L)).thenReturn(new ConnectionCoverageRecord(
+            "PAID", Instant.parse("2023-09-21T00:00:00Z"), now.minusSeconds(60)
+        ));
+        JournalPolicy free = new JournalPolicy(JournalTier.FREE, 1, 10_000, 15_000);
+        when(policyService.resolve(7L)).thenReturn(free);
+        when(policyService.cutoff(free, now)).thenReturn(cutoff);
+        when(repository.findConnectionById(9L)).thenReturn(Optional.of(connection));
+        when(cipher.decrypt(any(byte[].class), any(byte[].class))).thenReturn("key", "secret");
+        when(client.requestArchive(anyString(), anyLong(), anyLong(), any())).thenReturn("download");
+        when(client.archiveStatus(anyString(), anyString(), any())).thenReturn(
+            new BinanceUsdmUserDataClient.ArchiveStatus(
+                "COMPLETED", "https://download.binance.com/archive.csv"
+            )
+        );
+        when(client.downloadArchive(anyString())).thenReturn(new byte[0]);
+        when(client.parseTradeArchive(any())).thenReturn(List.of());
+        when(client.parseIncomeArchive(any())).thenReturn(List.of());
+        when(walletClient.deposits(any(), any(), any())).thenReturn(List.of());
+        when(walletClient.withdrawals(any(), any(), any())).thenReturn(List.of());
+
+        service.start(7L, now);
+        submitted.get().run();
+
+        verify(repository).createJob(any(UUID.class), org.mockito.ArgumentMatchers.eq(9L),
+            org.mockito.ArgumentMatchers.eq("INCREMENTAL"), org.mockito.ArgumentMatchers.eq(cutoff),
+            org.mockito.ArgumentMatchers.eq(now));
+        verify(retentionService).applyAndRebuild(9L, free, now);
+        verify(repository).completeJob(any(UUID.class), org.mockito.ArgumentMatchers.eq(9L),
+            org.mockito.ArgumentMatchers.eq("FREE"), org.mockito.ArgumentMatchers.eq(cutoff),
+            org.mockito.ArgumentMatchers.eq(now));
+    }
+
+    @Test
+    void paidInitialSyncDoesNotResumeAOneYearFailedInitialJob() {
+        TradingJournalRepository repository = mock(TradingJournalRepository.class);
+        TradingJournalPolicyService policyService = mock(TradingJournalPolicyService.class);
+        AtomicReference<Runnable> submitted = new AtomicReference<>();
+        TradingJournalSyncService service = service(
+            repository, mock(TradingCredentialCipher.class), mock(BinanceUsdmUserDataClient.class),
+            mock(BinanceWalletUserDataClient.class), policyService,
+            mock(TradingJournalRetentionService.class), submitted
+        );
+        Instant now = Instant.parse("2026-09-21T00:00:00Z");
+        Instant paidCutoff = Instant.parse("2023-09-21T00:00:00Z");
+        connection(repository, null);
+        when(repository.findConnectionCoverage(9L)).thenReturn(new ConnectionCoverageRecord(null, null, null));
+        when(policyService.resolve(7L)).thenReturn(new JournalPolicy(JournalTier.PAID, 3, 50_000, 100_000));
+        when(policyService.cutoff(any(), any())).thenReturn(paidCutoff);
+        UUID failed = UUID.randomUUID();
+        when(repository.findLatestFailedFullJobId(9L, "INITIAL")).thenReturn(Optional.of(failed));
+        when(repository.findDownloadWindows(failed)).thenReturn(List.of(new DownloadWindowRecord(
+            "TRADE", Instant.parse("2025-09-21T00:00:00Z"), now, null, "REQUESTED", 0, null
+        )));
+
+        UUID result = service.start(7L, now);
+
+        assertThat(result).isNotEqualTo(failed);
+        verify(repository, never()).resumeJob(failed);
+        verify(repository).createJob(result, 9L, "INITIAL", paidCutoff, now);
+    }
+
+    private TradingJournalSyncService service(
+        TradingJournalRepository repository,
+        TradingCredentialCipher cipher,
+        BinanceUsdmUserDataClient client,
+        BinanceWalletUserDataClient walletClient,
+        TradingJournalPolicyService policyService,
+        TradingJournalRetentionService retentionService,
+        AtomicReference<Runnable> submitted
+    ) {
+        return new TradingJournalSyncService(
+            repository, cipher, client, walletClient, policyService, retentionService,
+            submitted::set, 1, Duration.ZERO
+        );
+    }
+
+    private ConnectionRecord connection(TradingJournalRepository repository, Instant lastSyncedAt) {
+        ConnectionRecord connection = new ConnectionRecord(
+            9L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4},
+            "fingerprint", "ACTIVE", lastSyncedAt, Instant.parse("2023-01-01T00:00:00Z")
+        );
+        when(repository.findConnection(7L)).thenReturn(Optional.of(connection));
+        when(repository.findActiveJobId(9L)).thenReturn(Optional.empty());
+        return connection;
     }
 }

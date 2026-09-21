@@ -10,7 +10,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Tag;
@@ -22,6 +24,9 @@ import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository;
 import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeActionAggregator;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalQueryService;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalSyncService;
+import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService;
+import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalPolicy;
+import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalTier;
 import wcwdfu.weasel.user.account.domain.UserAccount;
 import wcwdfu.weasel.user.account.service.UserAccountService;
 
@@ -97,14 +102,23 @@ class TradingJournalControllerContractTest {
     }
 
     @Test
-    void episodeListRejectsRangeLongerThanThreeYearsWithPublicErrorContract() throws Exception {
+    void episodeListRejectsRangeOutsidePolicyWithPublicLimitDetails() throws Exception {
         UserAccountService users = mock(UserAccountService.class);
         TradingJournalRepository repository = mock(TradingJournalRepository.class);
         UserAccount user = mock(UserAccount.class);
         when(user.getId()).thenReturn(7L);
         when(users.getByGoogleSubOrThrow(any())).thenReturn(user);
+        TradingJournalPolicyService policyService = mock(TradingJournalPolicyService.class);
+        JournalPolicy paid = new JournalPolicy(JournalTier.PAID, 3, 50_000, 100_000);
+        Instant cutoff = Instant.parse("2023-01-01T00:00:00Z");
+        when(policyService.resolve(7L)).thenReturn(paid);
+        when(policyService.cutoff(paid, Instant.parse("2026-01-01T00:00:00Z"))).thenReturn(cutoff);
         TradingJournalQueryService query = new TradingJournalQueryService(
-            repository, new tools.jackson.databind.ObjectMapper(), new PositionEpisodeActionAggregator()
+            repository,
+            new tools.jackson.databind.ObjectMapper(),
+            new PositionEpisodeActionAggregator(),
+            policyService,
+            Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC)
         );
         TradingJournalController controller = new TradingJournalController(
             users, repository, mock(TradingJournalSyncService.class), query
@@ -120,8 +134,51 @@ class TradingJournalControllerContractTest {
                 .queryParam("from", Long.toString(from))
                 .queryParam("to", Long.toString(to)))
             .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.code").value("TRADING_INVALID_REQUEST"))
-            .andExpect(jsonPath("$.message").value("range must not exceed 3 years."));
+            .andExpect(jsonPath("$.code").value("TRADING_JOURNAL_POLICY_RANGE_EXCEEDED"))
+            .andExpect(jsonPath("$.details.journalTier").value("PAID"))
+            .andExpect(jsonPath("$.details.historyYears").value(3))
+            .andExpect(jsonPath("$.details.maxFills").value(50_000))
+            .andExpect(jsonPath("$.details.maxLedgerEvents").value(100_000))
+            .andExpect(jsonPath("$.details.earliestAllowedAt").value("2023-01-01T00:00:00Z"));
+    }
+
+    @Test
+    void walletTransactionPageExcludesAddressesAndUsesNumberedPaginationContract() throws Exception {
+        UserAccountService users = mock(UserAccountService.class);
+        TradingJournalQueryService query = mock(TradingJournalQueryService.class);
+        UserAccount user = mock(UserAccount.class);
+        when(user.getId()).thenReturn(7L);
+        when(users.getByGoogleSubOrThrow(any())).thenReturn(user);
+        when(query.walletTransactions(7L, null, null, 1, 10, "DEPOSIT")).thenReturn(
+            new TradingJournalResponses.WalletTransactionPage(
+                List.of(new TradingJournalResponses.WalletTransaction(
+                    1L, "DEPOSIT", "record-1", "USDT", new BigDecimal("100"), null,
+                    "ETH", "1", "COMPLETED", "tx-1",
+                    Instant.parse("2026-09-20T00:00:00Z"), Instant.parse("2026-09-20T00:01:00Z")
+                )),
+                1, 10, 1, 1, false, false
+            )
+        );
+        TradingJournalController controller = new TradingJournalController(
+            users, mock(TradingJournalRepository.class), mock(TradingJournalSyncService.class), query
+        );
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)
+            .setCustomArgumentResolvers(new OAuth2PrincipalResolver())
+            .build();
+
+        mvc.perform(get("/api/v1/trading-journal/wallet-transactions")
+                .queryParam("page", "1")
+                .queryParam("size", "10")
+                .queryParam("direction", "DEPOSIT"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].direction").value("DEPOSIT"))
+            .andExpect(jsonPath("$.items[0].recordId").value("record-1"))
+            .andExpect(jsonPath("$.items[0].amount").value(100))
+            .andExpect(jsonPath("$.items[0].statusNormalized").value("COMPLETED"))
+            .andExpect(jsonPath("$.items[0].address").doesNotExist())
+            .andExpect(jsonPath("$.items[0].addressTag").doesNotExist())
+            .andExpect(jsonPath("$.page").value(1))
+            .andExpect(jsonPath("$.totalItems").value(1));
     }
 
     @Test
