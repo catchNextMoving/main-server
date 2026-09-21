@@ -18,13 +18,19 @@ public final class TradingJournalResponses {
         String status,
         Instant lastSyncedAt,
         Instant connectedAt,
-        UUID activeSyncId
+        UUID activeSyncId,
+        String journalTier,
+        JournalLimits limits
     ) {
+    }
+
+    public record JournalLimits(int historyYears, int maxFills, int maxLedgerEvents) {
     }
 
     public record Sync(
         UUID syncId, String type, String status, Instant from, Instant to,
-        int importedFills, int importedLedgerEvents, String errorCode,
+        int importedFills, int importedLedgerEvents, int importedDeposits, int importedWithdrawals,
+        String errorCode,
         int completedWindows, int totalWindows, List<SyncWindow> windows,
         Instant createdAt, Instant startedAt, Instant completedAt
     ) {
@@ -66,6 +72,33 @@ public final class TradingJournalResponses {
     public record LedgerEvent(
         long id, long transactionId, String eventType, String incomeType, String asset, String symbol,
         BigDecimal amount, long occurredAtEpochMs, Instant occurredAt
+    ) {
+    }
+
+    public record WalletTransactionPage(
+        List<WalletTransaction> items,
+        int page,
+        int size,
+        long totalItems,
+        long totalPages,
+        boolean hasPrevious,
+        boolean hasNext
+    ) {
+    }
+
+    public record WalletTransaction(
+        long id,
+        String direction,
+        String recordId,
+        String asset,
+        BigDecimal amount,
+        BigDecimal withdrawalFee,
+        String network,
+        String statusOriginal,
+        String statusNormalized,
+        String txId,
+        Instant occurredAt,
+        Instant completedAt
     ) {
     }
 

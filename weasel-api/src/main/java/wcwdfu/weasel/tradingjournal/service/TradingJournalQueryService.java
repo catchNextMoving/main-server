@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -28,6 +29,7 @@ import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ConnectionRec
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.DailyFinancialRecord;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.EpisodeRecord;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.EventRecord;
+import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalPolicy;
 
 @Service
 @Transactional(readOnly = true)
@@ -36,31 +38,40 @@ public class TradingJournalQueryService {
     private static final int DEFAULT_LIMIT = 30;
     private static final int MAX_LIMIT = 100;
     private static final int DEFAULT_PAGE_SIZE = 10;
-    private static final int MAX_RANGE_YEARS = 3;
     private static final int CHART_CANDLE_LIMIT = 240;
     private static final int ENTRY_CONTINUATION_CANDLE_LIMIT = 120;
     private static final List<String> FULL_CHART_TIMEFRAMES = List.of("5m", "1h", "4h", "1d", "1w");
     private final TradingJournalRepository repository;
     private final ObjectMapper objectMapper;
     private final PositionEpisodeActionAggregator actionAggregator;
+    private final TradingJournalPolicyService policyService;
+    private final Clock clock;
 
     public TradingJournalQueryService(
         TradingJournalRepository repository,
         ObjectMapper objectMapper,
-        PositionEpisodeActionAggregator actionAggregator
+        PositionEpisodeActionAggregator actionAggregator,
+        TradingJournalPolicyService policyService,
+        Clock clock
     ) {
         this.repository = repository;
         this.objectMapper = objectMapper;
         this.actionAggregator = actionAggregator;
+        this.policyService = policyService;
+        this.clock = clock;
     }
 
     public TradingJournalResponses.Connection connection(long userAccountId) {
         ConnectionRecord connection = repository.findConnection(userAccountId).orElseThrow(() ->
             new TradingJournalApiException(HttpStatus.NOT_FOUND, "TRADING_CONNECTION_NOT_FOUND",
                 "Binance USD-M connection was not found."));
+        JournalPolicy policy = policyService.resolve(userAccountId);
         return new TradingJournalResponses.Connection(
             "BINANCE", "USD_M_FUTURES", connection.fingerprint(), connection.status(),
-            connection.lastSyncedAt(), connection.createdAt(), repository.findActiveJobId(connection.id()).orElse(null)
+            connection.lastSyncedAt(), connection.createdAt(), repository.findActiveJobId(connection.id()).orElse(null),
+            policy.tier().name(), new TradingJournalResponses.JournalLimits(
+                policy.historyYears(), policy.maxFills(), policy.maxLedgerEvents()
+            )
         );
     }
 
@@ -78,7 +89,8 @@ public class TradingJournalQueryService {
             .count();
         return new TradingJournalResponses.Sync(
             job.id(), job.type(), job.status(), job.from(), job.to(), job.importedFills(),
-            job.importedLedgerEvents(), job.errorCode(), completedWindows, windows.size(), windows,
+            job.importedLedgerEvents(), job.importedDeposits(), job.importedWithdrawals(),
+            job.errorCode(), completedWindows, windows.size(), windows,
             job.createdAt(), job.startedAt(), job.completedAt()
         );
     }
@@ -96,13 +108,15 @@ public class TradingJournalQueryService {
         String positionSide,
         String outcome
     ) {
+        JournalPolicy policy = policyService.resolve(userAccountId);
+        Instant cutoff = policyService.cutoff(policy, clock.instant());
         String normalizedSymbol = normalizeOptional(symbol);
         String normalizedPositionSide = normalizeEnum(positionSide, List.of("BOTH", "LONG", "SHORT"), "positionSide");
         String normalizedOutcome = normalizeEnum(outcome, List.of("PROFIT", "LOSS", "BREAKEVEN"), "outcome");
         if (requestedPage != null) {
-            QueryRange pageRange = validatePageMode(
+            QueryRange pageRange = policyPageRange(validatePageMode(
                 fromEpochMs, toEpochMs, requestedLimit, cursor, requestedPage, requestedSize
-            );
+            ), cutoff, policy);
             ConnectionRecord connection = requireConnectionForRead(userAccountId);
             int size = requestedSize == null ? DEFAULT_PAGE_SIZE : requestedSize;
             long totalItems = repository.countEpisodes(
@@ -122,7 +136,7 @@ public class TradingJournalQueryService {
             );
         }
         if (requestedSize != null) invalid("size requires page.");
-        QueryRange range = validateRange(fromEpochMs, toEpochMs);
+        QueryRange range = validateRange(fromEpochMs, toEpochMs, cutoff, policy);
         ConnectionRecord connection = requireConnectionForRead(userAccountId);
         Instant from = range.from();
         Instant to = range.to();
@@ -159,13 +173,15 @@ public class TradingJournalQueryService {
         Integer requestedSize,
         String eventType
     ) {
+        JournalPolicy policy = policyService.resolve(userAccountId);
+        Instant cutoff = policyService.cutoff(policy, clock.instant());
         String normalizedType = normalizeEnum(
             eventType, List.of("FUNDING_FEE", "FUTURES_WALLET_TRANSFER", "OTHER"), "eventType"
         );
         if (requestedPage != null) {
-            QueryRange pageRange = validatePageMode(
+            QueryRange pageRange = policyPageRange(validatePageMode(
                 fromEpochMs, toEpochMs, requestedLimit, cursor, requestedPage, requestedSize
-            );
+            ), cutoff, policy);
             ConnectionRecord connection = requireConnectionForRead(userAccountId);
             int size = requestedSize == null ? DEFAULT_PAGE_SIZE : requestedSize;
             long totalItems = repository.countLedgerEvents(
@@ -184,7 +200,7 @@ public class TradingJournalQueryService {
             );
         }
         if (requestedSize != null) invalid("size requires page.");
-        QueryRange range = validateRange(fromEpochMs, toEpochMs);
+        QueryRange range = validateRange(fromEpochMs, toEpochMs, cutoff, policy);
         ConnectionRecord connection = requireConnectionForRead(userAccountId);
         Instant from = range.from();
         Instant to = range.to();
@@ -208,9 +224,15 @@ public class TradingJournalQueryService {
 
     public TradingJournalResponses.EpisodeDetail detail(long userAccountId, long episodeId) {
         ConnectionRecord connection = requireConnectionForRead(userAccountId);
+        JournalPolicy policy = policyService.resolve(userAccountId);
+        Instant cutoff = policyService.cutoff(policy, clock.instant());
         EpisodeRecord episode = repository.findEpisode(connection.id(), episodeId).orElseThrow(() ->
             new TradingJournalApiException(HttpStatus.NOT_FOUND, "TRADING_EPISODE_NOT_FOUND",
                 "Trading episode was not found."));
+        if (episode.openedAt().isBefore(cutoff)) {
+            throw new TradingJournalApiException(HttpStatus.NOT_FOUND, "TRADING_EPISODE_NOT_FOUND",
+                "Trading episode was not found.");
+        }
         List<EventRecord> eventRecords = repository.findEpisodeEvents(connection.id(), episodeId);
         List<TradingJournalResponses.Event> events = eventRecords.stream()
             .map(event -> event(episode, event))
@@ -331,6 +353,15 @@ public class TradingJournalQueryService {
     @Transactional
     public void updateMemo(long userAccountId, long episodeId, String memo) {
         ConnectionRecord connection = requireConnectionForRead(userAccountId);
+        JournalPolicy policy = policyService.resolve(userAccountId);
+        Instant cutoff = policyService.cutoff(policy, clock.instant());
+        EpisodeRecord episode = repository.findEpisode(connection.id(), episodeId).orElseThrow(() ->
+            new TradingJournalApiException(HttpStatus.NOT_FOUND, "TRADING_EPISODE_NOT_FOUND",
+                "Trading episode was not found."));
+        if (episode.openedAt().isBefore(cutoff)) {
+            throw new TradingJournalApiException(HttpStatus.NOT_FOUND, "TRADING_EPISODE_NOT_FOUND",
+                "Trading episode was not found.");
+        }
         String normalized = memo == null || memo.isBlank() ? null : memo.trim();
         if (normalized != null && normalized.length() > 4_000) invalid("memo must be at most 4000 characters.");
         try {
@@ -342,7 +373,9 @@ public class TradingJournalQueryService {
     }
 
     public TradingJournalResponses.Summary summary(long userAccountId, Long fromEpochMs, Long toEpochMs) {
-        QueryRange range = validateRange(fromEpochMs, toEpochMs);
+        JournalPolicy policy = policyService.resolve(userAccountId);
+        Instant cutoff = policyService.cutoff(policy, clock.instant());
+        QueryRange range = validateRange(fromEpochMs, toEpochMs, cutoff, policy);
         ConnectionRecord connection = requireConnectionForRead(userAccountId);
         Instant from = range.from();
         Instant to = range.to();
@@ -370,6 +403,42 @@ public class TradingJournalQueryService {
         BigDecimal net = points.isEmpty() ? BigDecimal.ZERO : points.getLast().cumulativeNetChange();
         return new TradingJournalResponses.Summary(
             from, to, realized, commission, funding, deposits, withdrawals, net, points
+        );
+    }
+
+    public TradingJournalResponses.WalletTransactionPage walletTransactions(
+        long userAccountId,
+        Long fromEpochMs,
+        Long toEpochMs,
+        int page,
+        int size,
+        String direction
+    ) {
+        JournalPolicy policy = policyService.resolve(userAccountId);
+        Instant cutoff = policyService.cutoff(policy, clock.instant());
+        QueryRange range = policyPageRange(
+            validatePageMode(fromEpochMs, toEpochMs, null, null, page, size), cutoff, policy
+        );
+        String normalizedDirection = normalizeEnum(
+            direction, List.of("DEPOSIT", "WITHDRAWAL"), "direction"
+        );
+        ConnectionRecord connection = requireConnectionForRead(userAccountId);
+        long totalItems = repository.countWalletTransactions(
+            connection.id(), range.from(), range.to(), normalizedDirection
+        );
+        long totalPages = totalPages(totalItems, size);
+        var rows = page > totalPages
+            ? List.<TradingJournalRepository.WalletTransactionRecord>of()
+            : repository.findWalletTransactionPage(
+                connection.id(), range.from(), range.to(), normalizedDirection, size, offset(page, size)
+            );
+        return new TradingJournalResponses.WalletTransactionPage(
+            rows.stream().map(row -> new TradingJournalResponses.WalletTransaction(
+                row.id(), row.direction(), row.recordId(), row.asset(), row.amount(), row.withdrawalFee(),
+                row.network(), row.statusOriginal(), row.statusNormalized(), row.txId(),
+                row.occurredAt(), row.completedAt()
+            )).toList(),
+            page, size, totalItems, totalPages, page > 1 && totalPages > 0, page < totalPages
         );
     }
 
@@ -498,14 +567,41 @@ public class TradingJournalQueryService {
         );
     }
 
-    private QueryRange validateRange(Long fromEpochMs, Long toEpochMs) {
+    private QueryRange validateRange(
+        Long fromEpochMs,
+        Long toEpochMs,
+        Instant cutoff,
+        JournalPolicy policy
+    ) {
         if (fromEpochMs == null || toEpochMs == null) invalid("from and to are required.");
         Instant from = Instant.ofEpochMilli(fromEpochMs);
         Instant to = Instant.ofEpochMilli(toEpochMs);
         if (!from.isBefore(to)) invalid("from must be before to.");
-        Instant maximumTo = from.atZone(ZoneOffset.UTC).plusYears(MAX_RANGE_YEARS).toInstant();
-        if (to.isAfter(maximumTo)) invalid("range must not exceed 3 years.");
+        Instant maximumTo = from.atZone(ZoneOffset.UTC).plusYears(policy.historyYears()).toInstant();
+        if (from.isBefore(cutoff) || to.isAfter(maximumTo)) policyRangeExceeded(policy, cutoff);
         return new QueryRange(from, to);
+    }
+
+    private QueryRange policyPageRange(QueryRange requested, Instant cutoff, JournalPolicy policy) {
+        if (requested.from() == null) return new QueryRange(cutoff, clock.instant().plusMillis(1));
+        if (requested.from().isBefore(cutoff)) policyRangeExceeded(policy, cutoff);
+        return requested;
+    }
+
+    private void policyRangeExceeded(JournalPolicy policy, Instant cutoff) {
+        throw new TradingJournalApiException(
+            HttpStatus.BAD_REQUEST,
+            "TRADING_JOURNAL_POLICY_RANGE_EXCEEDED",
+            "Requested range exceeds the current trading journal policy.",
+            Map.of(
+                "journalTier", policy.tier().name(),
+                "historyYears", policy.historyYears(),
+                "maxFills", policy.maxFills(),
+                "maxLedgerEvents", policy.maxLedgerEvents(),
+                "earliestAllowedAt", cutoff
+            ),
+            null
+        );
     }
 
     private String encodeCursor(Cursor cursor) {
