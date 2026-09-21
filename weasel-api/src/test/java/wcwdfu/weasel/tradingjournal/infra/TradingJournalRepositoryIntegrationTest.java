@@ -8,6 +8,8 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.Statement;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -17,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import tools.jackson.databind.ObjectMapper;
+import wcwdfu.weasel.tradingjournal.api.TradingJournalResponses;
 import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeReconstructor;
 import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeActionAggregator;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ImportedFill;
@@ -243,10 +246,14 @@ class TradingJournalRepositoryIntegrationTest {
             assertThat(query.job(1L, jobA).syncId()).isEqualTo(jobA);
             assertApiCode(() -> query.job(1L, jobB), "TRADING_SYNC_NOT_FOUND");
 
-            assertThat(query.episodes(1L, fromEpochMs, toEpochMs, 30, null, null, null, null).items())
+            assertThat(query.episodes(
+                1L, fromEpochMs, toEpochMs, 30, null, null, null, null, null, null
+            ).items())
                 .extracting(episode -> episode.id())
                 .containsExactly(episodeA);
-            assertThat(query.episodes(2L, fromEpochMs, toEpochMs, 30, null, null, null, null).items())
+            assertThat(query.episodes(
+                2L, fromEpochMs, toEpochMs, 30, null, null, null, null, null, null
+            ).items())
                 .extracting(episode -> episode.id())
                 .containsExactly(episodeB);
             assertApiCode(() -> query.detail(1L, episodeB), "TRADING_EPISODE_NOT_FOUND");
@@ -254,10 +261,10 @@ class TradingJournalRepositoryIntegrationTest {
             assertThat(query.detail(2L, episodeB).episode().memo()).isEmpty();
             assertThat(repository.findEpisodeEvents(connectionA, episodeB)).isEmpty();
 
-            assertThat(query.ledger(1L, fromEpochMs, toEpochMs, 30, null, null).items())
+            assertThat(query.ledger(1L, fromEpochMs, toEpochMs, 30, null, null, null, null).items())
                 .singleElement()
                 .satisfies(event -> assertThat(event.amount()).isEqualByComparingTo("10"));
-            assertThat(query.ledger(2L, fromEpochMs, toEpochMs, 30, null, null).items())
+            assertThat(query.ledger(2L, fromEpochMs, toEpochMs, 30, null, null, null, null).items())
                 .singleElement()
                 .satisfies(event -> assertThat(event.amount()).isEqualByComparingTo("20"));
 
@@ -280,6 +287,147 @@ class TradingJournalRepositoryIntegrationTest {
                 assertThat(action.charts().get("5m").marker().executedAtEpochMs())
                     .isEqualTo(fillAtA.toEpochMilli());
             });
+
+            List<ImportedFill> additionalFillsA = new ArrayList<>();
+            additionalFillsA.add(fill(102L, "SELL", "1", fillAtA.plusSeconds(3_600)));
+            List<ImportedLedgerEvent> additionalLedgerA = new ArrayList<>();
+            Instant firstPagedEpisode = Instant.parse("2026-03-01T01:00:00Z");
+            for (int index = 0; index < 22; index++) {
+                Instant openedAt = firstPagedEpisode.plusSeconds(index * 86_400L);
+                long entryTradeId = 1_000L + index * 2L;
+                additionalFillsA.add(fill(entryTradeId, "BUY", "0", openedAt));
+                additionalFillsA.add(fill(
+                    entryTradeId + 1L, "SELL", index % 2 == 0 ? "5" : "-5", openedAt.plusSeconds(3_600)
+                ));
+                additionalLedgerA.add(new ImportedLedgerEvent(
+                    10_000L + index,
+                    index % 2 == 0 ? "FUNDING_FEE" : "TRANSFER",
+                    "USDT",
+                    index % 2 == 0 ? "BTCUSDT" : "",
+                    BigDecimal.ONE,
+                    openedAt.toEpochMilli()
+                ));
+            }
+            repository.saveFills(connectionA, additionalFillsA);
+            repository.saveLedgerEvents(connectionA, additionalLedgerA);
+            repository.replaceEpisodes(
+                connectionA,
+                new PositionEpisodeReconstructor().reconstruct(repository.findAllFills(connectionA)),
+                Map.of()
+            );
+            repository.saveFills(connectionB, List.of(fill(102L, "SELL", "1", fillAtB.plusSeconds(3_600))));
+            repository.replaceEpisodes(
+                connectionB,
+                new PositionEpisodeReconstructor().reconstruct(repository.findAllFills(connectionB)),
+                Map.of()
+            );
+
+            var episodePage1 = (TradingJournalResponses.EpisodePage) query.episodes(
+                1L, null, null, null, null, 1, null, null, null, null
+            );
+            var episodePage2 = (TradingJournalResponses.EpisodePage) query.episodes(
+                1L, null, null, null, null, 2, 10, null, null, null
+            );
+            var episodePage3 = (TradingJournalResponses.EpisodePage) query.episodes(
+                1L, null, null, null, null, 3, 10, null, null, null
+            );
+            var episodePage4 = (TradingJournalResponses.EpisodePage) query.episodes(
+                1L, null, null, null, null, 4, 10, null, null, null
+            );
+            assertThat(episodePage1.items()).hasSize(10);
+            assertThat(episodePage1.page()).isOne();
+            assertThat(episodePage1.size()).isEqualTo(10);
+            assertThat(episodePage1.totalItems()).isEqualTo(23);
+            assertThat(episodePage1.totalPages()).isEqualTo(3);
+            assertThat(episodePage1.hasPrevious()).isFalse();
+            assertThat(episodePage1.hasNext()).isTrue();
+            assertThat(episodePage1.items()).extracting(TradingJournalResponses.Episode::openedAt)
+                .isSortedAccordingTo(Comparator.reverseOrder());
+            assertThat(episodePage2.items()).hasSize(10);
+            assertThat(episodePage2.hasPrevious()).isTrue();
+            assertThat(episodePage2.hasNext()).isTrue();
+            assertThat(episodePage1.items().getLast().openedAt())
+                .isAfterOrEqualTo(episodePage2.items().getFirst().openedAt());
+            assertThat(episodePage3.items()).hasSize(3);
+            assertThat(episodePage3.hasPrevious()).isTrue();
+            assertThat(episodePage3.hasNext()).isFalse();
+            assertThat(episodePage4.items()).isEmpty();
+            assertThat(episodePage4.totalItems()).isEqualTo(23);
+            assertThat(episodePage1.items()).extracting(TradingJournalResponses.Episode::id)
+                .doesNotContain(episodeB);
+
+            var emptyEpisodes = (TradingJournalResponses.EpisodePage) query.episodes(
+                1L, null, null, null, null, 1, 10, "ETHUSDT", null, null
+            );
+            assertThat(emptyEpisodes.items()).isEmpty();
+            assertThat(emptyEpisodes.totalItems()).isZero();
+            assertThat(emptyEpisodes.totalPages()).isZero();
+            var profitableEpisodes = (TradingJournalResponses.EpisodePage) query.episodes(
+                1L, null, null, null, null, 1, 100, "BTCUSDT", "BOTH", "PROFIT"
+            );
+            assertThat(profitableEpisodes.totalItems()).isEqualTo(12);
+            var selectedDayEpisodes = (TradingJournalResponses.EpisodePage) query.episodes(
+                1L,
+                Instant.parse("2026-03-01T00:00:00Z").toEpochMilli(),
+                Instant.parse("2026-03-02T00:00:00Z").toEpochMilli(),
+                null, null, 1, 10, null, null, null
+            );
+            assertThat(selectedDayEpisodes.totalItems()).isOne();
+            var userBEpisodes = (TradingJournalResponses.EpisodePage) query.episodes(
+                2L, null, null, null, null, 1, 10, null, null, null
+            );
+            assertThat(userBEpisodes.totalItems()).isOne();
+            assertThat(userBEpisodes.items()).extracting(TradingJournalResponses.Episode::id)
+                .containsExactly(episodeB);
+
+            var ledgerPage = (TradingJournalResponses.LedgerPage) query.ledger(
+                1L, null, null, null, null, 1, 10, null
+            );
+            var ledgerPage2 = (TradingJournalResponses.LedgerPage) query.ledger(
+                1L, null, null, null, null, 2, 10, null
+            );
+            var ledgerPage3 = (TradingJournalResponses.LedgerPage) query.ledger(
+                1L, null, null, null, null, 3, 10, null
+            );
+            var ledgerPage4 = (TradingJournalResponses.LedgerPage) query.ledger(
+                1L, null, null, null, null, 4, 10, null
+            );
+            assertThat(ledgerPage.items()).hasSize(10);
+            assertThat(ledgerPage.totalItems()).isEqualTo(23);
+            assertThat(ledgerPage.totalPages()).isEqualTo(3);
+            assertThat(ledgerPage.items()).extracting(TradingJournalResponses.LedgerEvent::occurredAt)
+                .isSortedAccordingTo(Comparator.reverseOrder());
+            assertThat(ledgerPage2.items()).hasSize(10);
+            assertThat(ledgerPage2.hasPrevious()).isTrue();
+            assertThat(ledgerPage2.hasNext()).isTrue();
+            assertThat(ledgerPage3.items()).hasSize(3);
+            assertThat(ledgerPage3.hasPrevious()).isTrue();
+            assertThat(ledgerPage3.hasNext()).isFalse();
+            assertThat(ledgerPage4.items()).isEmpty();
+            assertThat(ledgerPage4.totalItems()).isEqualTo(23);
+            var fundingPage = (TradingJournalResponses.LedgerPage) query.ledger(
+                1L, null, null, null, null, 1, 100, "FUNDING_FEE"
+            );
+            assertThat(fundingPage.totalItems()).isEqualTo(11);
+            var emptyLedger = (TradingJournalResponses.LedgerPage) query.ledger(
+                1L, null, null, null, null, 1, 10, "OTHER"
+            );
+            assertThat(emptyLedger.items()).isEmpty();
+            assertThat(emptyLedger.totalItems()).isZero();
+            assertThat(emptyLedger.totalPages()).isZero();
+            var selectedDayLedger = (TradingJournalResponses.LedgerPage) query.ledger(
+                1L,
+                Instant.parse("2026-03-01T00:00:00Z").toEpochMilli(),
+                Instant.parse("2026-03-02T00:00:00Z").toEpochMilli(),
+                null, null, 1, 10, null
+            );
+            assertThat(selectedDayLedger.totalItems()).isOne();
+            var userBLedger = (TradingJournalResponses.LedgerPage) query.ledger(
+                2L, null, null, null, null, 1, 10, null
+            );
+            assertThat(userBLedger.totalItems()).isOne();
+            assertThat(userBLedger.items()).singleElement()
+                .satisfies(event -> assertThat(event.amount()).isEqualByComparingTo("20"));
         } finally {
             flyway.clean();
         }
@@ -303,6 +451,14 @@ class TradingJournalRepositoryIntegrationTest {
             connectionId, repository.maxEpisodeId(connectionId), null, null, null, null,
             "BTCUSDT", "BOTH", null, 10
         ).getFirst().id();
+    }
+
+    private ImportedFill fill(long tradeId, String side, String realizedPnl, Instant executedAt) {
+        return new ImportedFill(
+            tradeId, tradeId + 100_000L, "BTCUSDT", side, "BOTH", new BigDecimal("60000"),
+            new BigDecimal("0.01"), new BigDecimal("600"), BigDecimal.ZERO, "USDT",
+            new BigDecimal(realizedPnl), executedAt.toEpochMilli(), false
+        );
     }
 
     private void assertApiCode(org.assertj.core.api.ThrowableAssert.ThrowingCallable callable, String code) {

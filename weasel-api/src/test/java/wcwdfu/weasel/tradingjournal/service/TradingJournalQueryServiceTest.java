@@ -3,6 +3,7 @@ package wcwdfu.weasel.tradingjournal.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -23,7 +24,7 @@ class TradingJournalQueryServiceTest {
 
     @Test
     void episodesRejectMissingRangeBeforeReadingConnection() {
-        assertInvalid(() -> service.episodes(7L, null, null, null, null, null, null, null),
+        assertInvalid(() -> service.episodes(7L, null, null, null, null, null, null, null, null, null),
             "from and to are required.");
 
         verifyNoInteractions(repository);
@@ -33,7 +34,7 @@ class TradingJournalQueryServiceTest {
     void ledgerRejectsNonIncreasingRangeBeforeReadingConnection() {
         long instant = Instant.parse("2026-01-01T00:00:00Z").toEpochMilli();
 
-        assertInvalid(() -> service.ledger(7L, instant, instant, null, null, null),
+        assertInvalid(() -> service.ledger(7L, instant, instant, null, null, null, null, null),
             "from must be before to.");
 
         verifyNoInteractions(repository);
@@ -58,9 +59,81 @@ class TradingJournalQueryServiceTest {
             "fingerprint", "ACTIVE", null, Instant.parse("2026-01-01T00:00:00Z")
         )));
 
-        var result = service.episodes(7L, from, to, null, null, null, null, null);
+        var result = service.episodes(7L, from, to, null, null, null, null, null, null, null);
 
         assertThat(result.items()).isEmpty();
+    }
+
+    @Test
+    void episodePageDefaultsToTenAndNeedsNoDateRange() {
+        connection();
+
+        var result = service.episodes(7L, null, null, null, null, 1, null, null, null, null);
+
+        assertThat(result).isInstanceOfSatisfying(
+            wcwdfu.weasel.tradingjournal.api.TradingJournalResponses.EpisodePage.class,
+            page -> {
+                assertThat(page.items()).isEmpty();
+                assertThat(page.page()).isOne();
+                assertThat(page.size()).isEqualTo(10);
+                assertThat(page.totalItems()).isZero();
+                assertThat(page.totalPages()).isZero();
+                assertThat(page.hasPrevious()).isFalse();
+                assertThat(page.hasNext()).isFalse();
+            }
+        );
+        verify(repository).countEpisodes(11L, null, null, null, null, null);
+    }
+
+    @Test
+    void episodePageAcceptsOneLocalCalendarDayRange() {
+        connection();
+        Instant from = Instant.parse("2026-11-01T04:00:00Z");
+        Instant to = Instant.parse("2026-11-02T05:00:00Z");
+
+        service.episodes(
+            7L, from.toEpochMilli(), to.toEpochMilli(), null, null, 1, 10, "btcusdt", "both", "profit"
+        );
+
+        verify(repository).countEpisodes(11L, from, to, "BTCUSDT", "BOTH", "PROFIT");
+    }
+
+    @Test
+    void pageModeRejectsPartialDateOverTwentySixHoursCursorAndLegacyLimit() {
+        long from = Instant.parse("2026-01-01T00:00:00Z").toEpochMilli();
+        long to = Instant.parse("2026-01-02T02:00:00.001Z").toEpochMilli();
+
+        assertInvalid(() -> service.episodes(7L, from, null, null, null, 1, 10, null, null, null),
+            "from and to must be provided together.");
+        assertInvalid(() -> service.episodes(7L, from, to, null, null, 1, 10, null, null, null),
+            "page date range must not exceed 26 hours.");
+        assertInvalid(() -> service.episodes(7L, null, null, null, "cursor", 1, 10, null, null, null),
+            "page mode cannot be combined with limit or cursor.");
+        assertInvalid(() -> service.episodes(7L, null, null, 10, null, 1, 10, null, null, null),
+            "page mode cannot be combined with limit or cursor.");
+
+        verifyNoInteractions(repository);
+    }
+
+    @Test
+    void pageModeValidatesPageAndSize() {
+        assertInvalid(() -> service.ledger(7L, null, null, null, null, 0, 10, null),
+            "page must be at least 1.");
+        assertInvalid(() -> service.ledger(7L, null, null, null, null, 1, 0, null),
+            "size must be between 1 and 100.");
+        assertInvalid(() -> service.ledger(7L, null, null, null, null, 1, 101, null),
+            "size must be between 1 and 100.");
+        assertInvalid(() -> service.ledger(7L, null, null, null, null, null, 10, null),
+            "size requires page.");
+
+        verifyNoInteractions(repository);
+    }
+
+    private void connection() {
+        when(repository.findConnection(7L)).thenReturn(Optional.of(new ConnectionRecord(
+            11L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4},
+            "fingerprint", "ACTIVE", null, Instant.parse("2026-01-01T00:00:00Z")
+        )));
     }
 
     private void assertInvalid(org.assertj.core.api.ThrowableAssert.ThrowingCallable callable, String message) {

@@ -82,31 +82,35 @@ public class TradingJournalController {
     }
 
     @GetMapping("/episodes")
-    public TradingJournalResponses.EpisodeList episodes(
+    public TradingJournalResponses.EpisodeCollection episodes(
         @AuthenticationPrincipal OAuth2User principal,
         @RequestParam(required = false) Long from,
         @RequestParam(required = false) Long to,
         @RequestParam(required = false) Integer limit,
         @RequestParam(required = false) String cursor,
+        @RequestParam(required = false) Integer page,
+        @RequestParam(required = false) Integer size,
         @RequestParam(required = false) String symbol,
         @RequestParam(required = false) String positionSide,
         @RequestParam(required = false) String outcome
     ) {
         return queryService.episodes(
-            userId(principal), from, to, limit, cursor, symbol, positionSide, outcome
+            userId(principal), from, to, limit, cursor, page, size, symbol, positionSide, outcome
         );
     }
 
     @GetMapping("/ledger")
-    public TradingJournalResponses.LedgerList ledger(
+    public TradingJournalResponses.LedgerCollection ledger(
         @AuthenticationPrincipal OAuth2User principal,
         @RequestParam(required = false) Long from,
         @RequestParam(required = false) Long to,
         @RequestParam(required = false) Integer limit,
         @RequestParam(required = false) String cursor,
+        @RequestParam(required = false) Integer page,
+        @RequestParam(required = false) Integer size,
         @RequestParam(required = false) String eventType
     ) {
-        return queryService.ledger(userId(principal), from, to, limit, cursor, eventType);
+        return queryService.ledger(userId(principal), from, to, limit, cursor, page, size, eventType);
     }
 
     @GetMapping("/episodes/{episodeId}")

@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -14,6 +15,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -33,6 +35,7 @@ public class TradingJournalQueryService {
 
     private static final int DEFAULT_LIMIT = 30;
     private static final int MAX_LIMIT = 100;
+    private static final int DEFAULT_PAGE_SIZE = 10;
     private static final int MAX_RANGE_YEARS = 3;
     private static final int CHART_CANDLE_LIMIT = 240;
     private static final List<String> FULL_CHART_TIMEFRAMES = List.of("5m", "1h", "4h", "1d", "1w");
@@ -79,25 +82,51 @@ public class TradingJournalQueryService {
         );
     }
 
-    public TradingJournalResponses.EpisodeList episodes(
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public TradingJournalResponses.EpisodeCollection episodes(
         long userAccountId,
         Long fromEpochMs,
         Long toEpochMs,
         Integer requestedLimit,
         String cursor,
+        Integer requestedPage,
+        Integer requestedSize,
         String symbol,
         String positionSide,
         String outcome
     ) {
+        String normalizedSymbol = normalizeOptional(symbol);
+        String normalizedPositionSide = normalizeEnum(positionSide, List.of("BOTH", "LONG", "SHORT"), "positionSide");
+        String normalizedOutcome = normalizeEnum(outcome, List.of("PROFIT", "LOSS", "BREAKEVEN"), "outcome");
+        if (requestedPage != null) {
+            QueryRange pageRange = validatePageMode(
+                fromEpochMs, toEpochMs, requestedLimit, cursor, requestedPage, requestedSize
+            );
+            ConnectionRecord connection = requireConnectionForRead(userAccountId);
+            int size = requestedSize == null ? DEFAULT_PAGE_SIZE : requestedSize;
+            long totalItems = repository.countEpisodes(
+                connection.id(), pageRange.from(), pageRange.to(),
+                normalizedSymbol, normalizedPositionSide, normalizedOutcome
+            );
+            long totalPages = totalPages(totalItems, size);
+            List<EpisodeRecord> rows = requestedPage > totalPages
+                ? List.of()
+                : repository.findEpisodePage(
+                    connection.id(), pageRange.from(), pageRange.to(), normalizedSymbol,
+                    normalizedPositionSide, normalizedOutcome, size, offset(requestedPage, size)
+                );
+            return new TradingJournalResponses.EpisodePage(
+                rows.stream().map(this::episode).toList(), requestedPage, size, totalItems, totalPages,
+                requestedPage > 1 && totalPages > 0, requestedPage < totalPages
+            );
+        }
+        if (requestedSize != null) invalid("size requires page.");
         QueryRange range = validateRange(fromEpochMs, toEpochMs);
         ConnectionRecord connection = requireConnectionForRead(userAccountId);
         Instant from = range.from();
         Instant to = range.to();
         int limit = requestedLimit == null ? DEFAULT_LIMIT : requestedLimit;
         if (limit < 1 || limit > MAX_LIMIT) invalid("limit must be between 1 and 100.");
-        String normalizedSymbol = normalizeOptional(symbol);
-        String normalizedPositionSide = normalizeEnum(positionSide, List.of("BOTH", "LONG", "SHORT"), "positionSide");
-        String normalizedOutcome = normalizeEnum(outcome, List.of("PROFIT", "LOSS", "BREAKEVEN"), "outcome");
         String filterHash = filterHash(fromEpochMs, toEpochMs, normalizedSymbol, normalizedPositionSide, normalizedOutcome);
         Cursor decoded = cursor == null || cursor.isBlank() ? null : decodeCursor(cursor, filterHash);
         long snapshot = decoded == null ? repository.maxEpisodeId(connection.id()) : decoded.snapshotMaxId();
@@ -118,23 +147,48 @@ public class TradingJournalQueryService {
         return new TradingJournalResponses.EpisodeList(page.stream().map(this::episode).toList(), next, hasMore);
     }
 
-    public TradingJournalResponses.LedgerList ledger(
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public TradingJournalResponses.LedgerCollection ledger(
         long userAccountId,
         Long fromEpochMs,
         Long toEpochMs,
         Integer requestedLimit,
         String cursor,
+        Integer requestedPage,
+        Integer requestedSize,
         String eventType
     ) {
+        String normalizedType = normalizeEnum(
+            eventType, List.of("FUNDING_FEE", "FUTURES_WALLET_TRANSFER", "OTHER"), "eventType"
+        );
+        if (requestedPage != null) {
+            QueryRange pageRange = validatePageMode(
+                fromEpochMs, toEpochMs, requestedLimit, cursor, requestedPage, requestedSize
+            );
+            ConnectionRecord connection = requireConnectionForRead(userAccountId);
+            int size = requestedSize == null ? DEFAULT_PAGE_SIZE : requestedSize;
+            long totalItems = repository.countLedgerEvents(
+                connection.id(), pageRange.from(), pageRange.to(), normalizedType
+            );
+            long totalPages = totalPages(totalItems, size);
+            var rows = requestedPage > totalPages
+                ? List.<TradingJournalRepository.LedgerEventRecord>of()
+                : repository.findLedgerEventPage(
+                    connection.id(), pageRange.from(), pageRange.to(), normalizedType,
+                    size, offset(requestedPage, size)
+                );
+            return new TradingJournalResponses.LedgerPage(
+                rows.stream().map(this::ledgerEvent).toList(), requestedPage, size, totalItems, totalPages,
+                requestedPage > 1 && totalPages > 0, requestedPage < totalPages
+            );
+        }
+        if (requestedSize != null) invalid("size requires page.");
         QueryRange range = validateRange(fromEpochMs, toEpochMs);
         ConnectionRecord connection = requireConnectionForRead(userAccountId);
         Instant from = range.from();
         Instant to = range.to();
         int limit = requestedLimit == null ? DEFAULT_LIMIT : requestedLimit;
         if (limit < 1 || limit > MAX_LIMIT) invalid("limit must be between 1 and 100.");
-        String normalizedType = normalizeEnum(
-            eventType, List.of("FUNDING_FEE", "FUTURES_WALLET_TRANSFER", "OTHER"), "eventType"
-        );
         String filterHash = filterHash(fromEpochMs, toEpochMs, normalizedType);
         Cursor decoded = cursor == null || cursor.isBlank() ? null : decodeCursor(cursor, filterHash);
         long snapshot = decoded == null ? repository.maxLedgerEventId(connection.id()) : decoded.snapshotMaxId();
@@ -148,11 +202,7 @@ public class TradingJournalQueryService {
         String next = hasMore ? encodeCursor(new Cursor(
             1, snapshot, page.getLast().occurredAt().toEpochMilli(), page.getLast().id(), filterHash
         )) : null;
-        return new TradingJournalResponses.LedgerList(page.stream().map(event ->
-            new TradingJournalResponses.LedgerEvent(
-                event.id(), event.transactionId(), event.eventType(), event.incomeType(), event.asset(),
-                event.symbol(), event.amount(), event.occurredAtEpochMs(), event.occurredAt()
-            )).toList(), next, hasMore);
+        return new TradingJournalResponses.LedgerList(page.stream().map(this::ledgerEvent).toList(), next, hasMore);
     }
 
     public TradingJournalResponses.EpisodeDetail detail(long userAccountId, long episodeId) {
@@ -335,6 +385,44 @@ public class TradingJournalQueryService {
         String normalized = normalizeOptional(value);
         if (normalized != null && !allowed.contains(normalized)) invalid("Unsupported " + parameter + ".");
         return normalized;
+    }
+
+    private QueryRange validatePageMode(
+        Long fromEpochMs,
+        Long toEpochMs,
+        Integer requestedLimit,
+        String cursor,
+        int page,
+        Integer requestedSize
+    ) {
+        if (requestedLimit != null || cursor != null) invalid("page mode cannot be combined with limit or cursor.");
+        if (page < 1) invalid("page must be at least 1.");
+        int size = requestedSize == null ? DEFAULT_PAGE_SIZE : requestedSize;
+        if (size < 1 || size > MAX_LIMIT) invalid("size must be between 1 and 100.");
+        if ((fromEpochMs == null) != (toEpochMs == null)) invalid("from and to must be provided together.");
+        if (fromEpochMs == null) return new QueryRange(null, null);
+        Instant from = Instant.ofEpochMilli(fromEpochMs);
+        Instant to = Instant.ofEpochMilli(toEpochMs);
+        if (!from.isBefore(to)) invalid("from must be before to.");
+        if (Duration.between(from, to).compareTo(Duration.ofHours(26)) > 0) {
+            invalid("page date range must not exceed 26 hours.");
+        }
+        return new QueryRange(from, to);
+    }
+
+    private long totalPages(long totalItems, int size) {
+        return totalItems / size + (totalItems % size == 0 ? 0 : 1);
+    }
+
+    private long offset(int page, int size) {
+        return (long) (page - 1) * size;
+    }
+
+    private TradingJournalResponses.LedgerEvent ledgerEvent(TradingJournalRepository.LedgerEventRecord event) {
+        return new TradingJournalResponses.LedgerEvent(
+            event.id(), event.transactionId(), event.eventType(), event.incomeType(), event.asset(),
+            event.symbol(), event.amount(), event.occurredAtEpochMs(), event.occurredAt()
+        );
     }
 
     private QueryRange validateRange(Long fromEpochMs, Long toEpochMs) {
