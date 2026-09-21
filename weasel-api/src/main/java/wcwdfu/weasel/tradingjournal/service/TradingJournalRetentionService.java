@@ -16,6 +16,7 @@ import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeReconstructor.EventDra
 import wcwdfu.weasel.tradingjournal.domain.TradingFill;
 import wcwdfu.weasel.tradingjournal.domain.TradingJournalFillRetentionPolicy;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository;
+import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.EpisodeSnapshot;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalPolicy;
 
 @Service
@@ -46,10 +47,14 @@ public class TradingJournalRetentionService {
         Instant cutoff = policyService.cutoff(policy, now);
         List<TradingFill> allFills = repository.findAllFills(connectionId);
         List<EpisodeDraft> allEpisodes = reconstructor.reconstruct(allFills);
-        Set<Long> importantFillIds = new java.util.LinkedHashSet<>(repository.findImportantFillIds(connectionId));
-        Set<Long> importantOpeningFillIds = Set.copyOf(repository.findImportantOpeningFillIds(connectionId));
+        List<EpisodeSnapshot> importantSnapshots = repository.findEpisodeSnapshots(connectionId).stream()
+            .filter(EpisodeSnapshot::important)
+            .toList();
+        Set<Long> importantFillIds = importantSnapshots.stream()
+            .flatMap(snapshot -> snapshot.fillIds().stream())
+            .collect(java.util.stream.Collectors.toCollection(java.util.LinkedHashSet::new));
         List<TradingJournalRepository.LedgerRecord> importantFundingEvents = importantFundingEvents(
-            allEpisodes, importantOpeningFillIds, repository.findFundingEvents(connectionId)
+            allEpisodes, importantSnapshots, repository.findFundingEvents(connectionId)
         );
         importantFillIds.addAll(fundingDependencyFillIds(allEpisodes, importantFundingEvents));
         List<Long> importantFundingEventIds = importantFundingEvents.stream()
@@ -75,12 +80,13 @@ public class TradingJournalRetentionService {
 
     private List<TradingJournalRepository.LedgerRecord> importantFundingEvents(
         List<EpisodeDraft> episodes,
-        Set<Long> importantOpeningFillIds,
+        List<EpisodeSnapshot> importantSnapshots,
         List<TradingJournalRepository.LedgerRecord> fundingEvents
     ) {
         Map<Long, TradingJournalRepository.LedgerRecord> retained = new java.util.LinkedHashMap<>();
         for (EpisodeDraft episode : episodes) {
-            if (!importantOpeningFillIds.contains(episode.events().getFirst().fillId())) continue;
+            boolean important = importantSnapshots.stream().anyMatch(snapshot -> matches(snapshot, episode));
+            if (!important) continue;
             for (var funding : fundingEvents) {
                 boolean within = !funding.occurredAt().isBefore(episode.openedAt())
                     && (episode.closedAt() == null || funding.occurredAt().isBefore(episode.closedAt()));
@@ -88,6 +94,13 @@ public class TradingJournalRetentionService {
             }
         }
         return List.copyOf(retained.values());
+    }
+
+    private boolean matches(EpisodeSnapshot snapshot, EpisodeDraft episode) {
+        if (snapshot.marketSymbolId() != episode.marketSymbolId()
+            || !snapshot.positionKey().equals(episode.positionKey())
+            || !snapshot.direction().equals(episode.direction())) return false;
+        return episode.events().stream().anyMatch(event -> snapshot.fillIds().contains(event.fillId()));
     }
 
     private Set<Long> fundingDependencyFillIds(

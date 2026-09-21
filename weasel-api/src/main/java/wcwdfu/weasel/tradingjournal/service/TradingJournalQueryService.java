@@ -163,7 +163,7 @@ public class TradingJournalQueryService {
         }
         if (requestedSize != null) invalid("size requires page.");
         QueryRange range = Boolean.TRUE.equals(important)
-            ? validateImportantRange(fromEpochMs, toEpochMs)
+            ? validateImportantRange(fromEpochMs, toEpochMs, cutoff, policy)
             : validateRange(fromEpochMs, toEpochMs, cutoff, policy);
         ConnectionRecord connection = requireConnectionForRead(userAccountId);
         Instant from = range.from();
@@ -420,6 +420,11 @@ public class TradingJournalQueryService {
         EpisodeRecord episode = repository.findEpisode(connection.id(), episodeId).orElseThrow(() ->
             new TradingJournalApiException(HttpStatus.NOT_FOUND, "TRADING_EPISODE_NOT_FOUND",
                 "Trading episode was not found."));
+        Instant cutoff = policyService.cutoff(policy, clock.instant());
+        if (episode.openedAt().isBefore(cutoff) && !episode.important()) {
+            throw new TradingJournalApiException(HttpStatus.NOT_FOUND, "TRADING_EPISODE_NOT_FOUND",
+                "Trading episode was not found.");
+        }
         long current = repository.countImportantEpisodesForUser(userAccountId);
         if (Boolean.TRUE.equals(important) && !episode.important()
             && policy.tier() == TradingJournalPolicyService.JournalTier.FREE
@@ -696,11 +701,18 @@ public class TradingJournalQueryService {
         return new QueryRange(from, to);
     }
 
-    private QueryRange validateImportantRange(Long fromEpochMs, Long toEpochMs) {
+    private QueryRange validateImportantRange(
+        Long fromEpochMs,
+        Long toEpochMs,
+        Instant cutoff,
+        JournalPolicy policy
+    ) {
         if (fromEpochMs == null || toEpochMs == null) invalid("from and to are required.");
         Instant from = Instant.ofEpochMilli(fromEpochMs);
         Instant to = Instant.ofEpochMilli(toEpochMs);
         if (!from.isBefore(to)) invalid("from must be before to.");
+        Instant maximumTo = from.atZone(ZoneOffset.UTC).plusYears(3).toInstant();
+        if (to.isAfter(maximumTo)) policyRangeExceeded(policy, cutoff);
         return new QueryRange(from, to);
     }
 
@@ -718,7 +730,7 @@ public class TradingJournalQueryService {
                 : new QueryRange(cutoff, clock.instant().plusMillis(1));
         }
         return Boolean.TRUE.equals(important)
-            ? validateImportantRange(fromEpochMs, toEpochMs)
+            ? validateImportantRange(fromEpochMs, toEpochMs, cutoff, policy)
             : validateRange(fromEpochMs, toEpochMs, cutoff, policy);
     }
 
