@@ -12,6 +12,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -20,9 +22,12 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
 import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeReconstructor;
+import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeActionAggregator;
 import wcwdfu.weasel.tradingjournal.domain.TradingJournalFillRetentionPolicy;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ImportedFill;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService;
+import wcwdfu.weasel.tradingjournal.service.TradingJournalApiException;
+import wcwdfu.weasel.tradingjournal.service.TradingJournalQueryService;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalPolicy;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalTier;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalRetentionService;
@@ -71,7 +76,11 @@ class TradingJournalRetentionIntegrationTest {
                           timestamptz '2026-01-01T00:00:00Z', now(), now())
                 """, connectionA, connectionB);
 
-            repository.pruneFinancialEvents(connectionA, cutoff, 100_000);
+            DriverManagerDataSource dataSource = (DriverManagerDataSource) jdbc.getDataSource();
+            TransactionTemplate transactions = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+            transactions.executeWithoutResult(ignored ->
+                repository.pruneFinancialEvents(connectionA, cutoff, 100_000)
+            );
             assertThat(financialCount(jdbc, connectionA)).isEqualTo(100_000);
             assertThat(walletCount(jdbc, connectionB)).isOne();
             assertThat(jdbc.queryForObject("""
@@ -79,7 +88,9 @@ class TradingJournalRetentionIntegrationTest {
                 where connection_id = ? and exchange_record_id = 'old'
                 """, Integer.class, connectionA)).isZero();
 
-            repository.pruneFinancialEvents(connectionA, cutoff, 15_000);
+            transactions.executeWithoutResult(ignored ->
+                repository.pruneFinancialEvents(connectionA, cutoff, 15_000)
+            );
             assertThat(financialCount(jdbc, connectionA)).isEqualTo(15_000);
             assertThat(walletCount(jdbc, connectionB)).isOne();
 
@@ -135,6 +146,227 @@ class TradingJournalRetentionIntegrationTest {
         });
     }
 
+    @Test
+    void importantEpisodeAndItsFundingSurviveDateAndFillCapsWithoutConsumingOrdinaryCaps() throws Exception {
+        withSchema((jdbc, repository) -> {
+            long connectionId = repository.upsertConnection(
+                1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "a"
+            );
+            Instant importantOpenedAt = Instant.parse("2024-01-01T00:00:00Z");
+            repository.saveFills(connectionId, List.of(
+                hedgeFill(10L, "BUY", "LONG", BigDecimal.ZERO, importantOpenedAt),
+                hedgeFill(11L, "SELL", "LONG", BigDecimal.ONE, importantOpenedAt.plusSeconds(60)),
+                hedgeFill(12L, "SELL", "SHORT", BigDecimal.ZERO, importantOpenedAt),
+                hedgeFill(13L, "BUY", "SHORT", BigDecimal.ONE, importantOpenedAt.plusSeconds(60))
+            ));
+            saveRoundTrip(repository, connectionId, 20L, Instant.parse("2026-02-01T00:00:00Z"));
+            saveRoundTrip(repository, connectionId, 30L, Instant.parse("2026-03-01T00:00:00Z"));
+            PositionEpisodeReconstructor reconstructor = new PositionEpisodeReconstructor();
+            repository.replaceEpisodes(
+                connectionId, reconstructor.reconstruct(repository.findAllFills(connectionId)), Map.of()
+            );
+            long importantEpisodeId = jdbc.queryForObject("""
+                select id from trading_position_episode
+                where connection_id = ? and opened_at = ? and direction = 'LONG'
+                """, Long.class, connectionId, java.sql.Timestamp.from(importantOpenedAt));
+            repository.updateMemo(connectionId, importantEpisodeId, "keep all user state");
+            repository.updateEpisodeState(connectionId, importantEpisodeId, true, true);
+            jdbc.update("""
+                insert into trading_ledger_event (
+                    connection_id, exchange_transaction_id, event_type, income_type, asset, symbol,
+                    amount, occurred_at_epoch_ms, occurred_at, created_at
+                ) values
+                    (?, 101, 'FUNDING_FEE', 'FUNDING_FEE', 'USDT', 'BTCUSDT', -0.25, ?, ?, now()),
+                    (?, 102, 'OTHER', 'TEST', 'USDT', null, 1, ?, ?, now()),
+                    (?, 103, 'OTHER', 'TEST', 'USDT', null, 1, ?, ?, now())
+                """,
+                connectionId, importantOpenedAt.plusSeconds(30).toEpochMilli(),
+                java.sql.Timestamp.from(importantOpenedAt.plusSeconds(30)),
+                connectionId, Instant.parse("2026-02-01T00:00:00Z").toEpochMilli(),
+                java.sql.Timestamp.from(Instant.parse("2026-02-01T00:00:00Z")),
+                connectionId, Instant.parse("2026-03-01T00:00:00Z").toEpochMilli(),
+                java.sql.Timestamp.from(Instant.parse("2026-03-01T00:00:00Z"))
+            );
+
+            DriverManagerDataSource dataSource = (DriverManagerDataSource) jdbc.getDataSource();
+            TransactionTemplate transactions = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+            JournalPolicy policy = new JournalPolicy(JournalTier.FREE, 1, 2, 1);
+            TradingJournalRetentionService service = retentionService(repository, reconstructor);
+            transactions.executeWithoutResult(ignored ->
+                service.applyAndRebuild(connectionId, policy, Instant.parse("2026-09-21T00:00:00Z"))
+            );
+
+            assertThat(fillCount(jdbc, connectionId)).isEqualTo(6);
+            assertThat(episodeCount(jdbc, connectionId)).isEqualTo(3);
+            assertThat(repository.findEpisode(connectionId, importantEpisodeId)).get().satisfies(episode -> {
+                assertThat(episode.memo()).isEqualTo("keep all user state");
+                assertThat(episode.important()).isTrue();
+                assertThat(episode.hidden()).isTrue();
+                assertThat(episode.fundingFee()).isEqualByComparingTo("-0.125");
+                assertThat(episode.netPnl()).isEqualByComparingTo("0.875");
+            });
+            assertThat(jdbc.queryForObject(
+                "select count(*) from trading_ledger_event where connection_id = ?",
+                Integer.class,
+                connectionId
+            )).isEqualTo(2);
+            assertThat(jdbc.queryForObject("""
+                select count(*) from trading_ledger_event
+                where connection_id = ? and exchange_transaction_id = 101
+                """, Integer.class, connectionId)).isOne();
+        });
+    }
+
+    @Test
+    void freeLimitIsAtomicWhileAdminAndPaidRemainUnlimited() throws Exception {
+        withSchema((jdbc, repository) -> {
+            long connectionId = repository.upsertConnection(
+                1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "a"
+            );
+            Instant openedAt = Instant.parse("2026-01-01T00:00:00Z");
+            for (int index = 0; index < 102; index++) {
+                saveRoundTrip(repository, connectionId, 1_000L + index * 2L, openedAt.plusSeconds(index * 120L));
+            }
+            PositionEpisodeReconstructor reconstructor = new PositionEpisodeReconstructor();
+            repository.replaceEpisodes(
+                connectionId, reconstructor.reconstruct(repository.findAllFills(connectionId)), Map.of()
+            );
+            List<Long> episodeIds = jdbc.queryForList("""
+                select id from trading_position_episode where connection_id = ? order by opened_at
+                """, Long.class, connectionId);
+            for (int index = 0; index < 99; index++) {
+                repository.updateEpisodeState(connectionId, episodeIds.get(index), true, null);
+            }
+
+            DriverManagerDataSource dataSource = (DriverManagerDataSource) jdbc.getDataSource();
+            DataSourceTransactionManager transactionManager = new DataSourceTransactionManager(dataSource);
+            TradingJournalPolicyService policyService = new TradingJournalPolicyService(
+                repository, Clock.fixed(Instant.parse("2026-09-21T00:00:00Z"), java.time.ZoneOffset.UTC)
+            );
+            TradingJournalQueryService query = new TradingJournalQueryService(
+                repository, new tools.jackson.databind.ObjectMapper(),
+                new PositionEpisodeActionAggregator(), policyService,
+                Clock.fixed(Instant.parse("2026-09-21T00:00:00Z"), java.time.ZoneOffset.UTC)
+            );
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch start = new CountDownLatch(1);
+            try (var executor = Executors.newFixedThreadPool(2)) {
+                var first = executor.submit(() -> updateImportant(
+                    transactionManager, query, episodeIds.get(99), ready, start
+                ));
+                var second = executor.submit(() -> updateImportant(
+                    transactionManager, query, episodeIds.get(100), ready, start
+                ));
+                ready.await();
+                start.countDown();
+                List<Object> results = List.of(first.get(), second.get());
+                assertThat(results.stream().filter(result -> result instanceof TradingJournalApiException))
+                    .singleElement().satisfies(result -> assertThat(((TradingJournalApiException) result).getCode())
+                        .isEqualTo("TRADING_IMPORTANT_EPISODE_LIMIT_EXCEEDED"));
+                assertThat(results.stream().filter(result -> !(result instanceof RuntimeException)))
+                    .hasSize(1);
+            }
+            assertThat(repository.countImportantEpisodes(connectionId)).isEqualTo(100);
+
+            jdbc.update("update user_account set role = 'ADMIN' where id = 1");
+            TransactionTemplate transactions = new TransactionTemplate(transactionManager);
+            transactions.executeWithoutResult(ignored ->
+                query.updateEpisodeState(1L, episodeIds.get(99), true, null)
+            );
+            transactions.executeWithoutResult(ignored ->
+                query.updateEpisodeState(1L, episodeIds.get(100), true, null)
+            );
+            assertThat(repository.countImportantEpisodes(connectionId)).isEqualTo(101);
+
+            jdbc.update("update user_account set role = 'USER' where id = 1");
+            jdbc.update("""
+                insert into trading_journal_entitlement (
+                    user_account_id, tier, valid_from, valid_until, source,
+                    updated_by_user_account_id, created_at, updated_at
+                ) values (1, 'PAID', timestamptz '2026-01-01T00:00:00Z', null, 'TEST', 1, now(), now())
+                """);
+            transactions.executeWithoutResult(ignored ->
+                query.updateEpisodeState(1L, episodeIds.get(101), true, null)
+            );
+            assertThat(repository.countImportantEpisodes(connectionId)).isEqualTo(102);
+        });
+    }
+
+    @Test
+    void retentionWaitsForPreferenceUpdateAndPreservesTheNewImportantState() throws Exception {
+        withSchema((jdbc, repository) -> {
+            long connectionId = repository.upsertConnection(
+                1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "a"
+            );
+            Instant openedAt = Instant.parse("2024-01-01T00:00:00Z");
+            saveRoundTrip(repository, connectionId, 10L, openedAt);
+            PositionEpisodeReconstructor reconstructor = new PositionEpisodeReconstructor();
+            repository.replaceEpisodes(
+                connectionId, reconstructor.reconstruct(repository.findAllFills(connectionId)), Map.of()
+            );
+            long episodeId = jdbc.queryForObject(
+                "select id from trading_position_episode where connection_id = ?",
+                Long.class,
+                connectionId
+            );
+            DriverManagerDataSource dataSource = (DriverManagerDataSource) jdbc.getDataSource();
+            DataSourceTransactionManager transactionManager = new DataSourceTransactionManager(dataSource);
+            TradingJournalRetentionService service = retentionService(repository, reconstructor);
+            JournalPolicy policy = new JournalPolicy(JournalTier.FREE, 1, 10_000, 15_000);
+            CountDownLatch stateUpdated = new CountDownLatch(1);
+            CountDownLatch allowCommit = new CountDownLatch(1);
+            try (var executor = Executors.newFixedThreadPool(2)) {
+                var preference = executor.submit(() -> new TransactionTemplate(transactionManager)
+                    .executeWithoutResult(ignored -> {
+                        repository.lockUserAccount(1L);
+                        repository.lockConnection(connectionId);
+                        repository.updateEpisodeState(connectionId, episodeId, true, true);
+                        stateUpdated.countDown();
+                        try {
+                            allowCommit.await();
+                        } catch (InterruptedException exception) {
+                            Thread.currentThread().interrupt();
+                            throw new IllegalStateException(exception);
+                        }
+                    }));
+                stateUpdated.await();
+                var retention = executor.submit(() -> new TransactionTemplate(transactionManager)
+                    .executeWithoutResult(ignored -> service.applyAndRebuild(
+                        connectionId, policy, Instant.parse("2026-09-21T00:00:00Z")
+                    )));
+                Thread.sleep(200);
+                assertThat(retention.isDone()).isFalse();
+                allowCommit.countDown();
+                preference.get();
+                retention.get();
+            }
+
+            assertThat(repository.findEpisode(connectionId, episodeId)).get().satisfies(episode -> {
+                assertThat(episode.important()).isTrue();
+                assertThat(episode.hidden()).isTrue();
+            });
+            assertThat(fillCount(jdbc, connectionId)).isEqualTo(2);
+        });
+    }
+
+    private Object updateImportant(
+        DataSourceTransactionManager transactionManager,
+        TradingJournalQueryService query,
+        long episodeId,
+        CountDownLatch ready,
+        CountDownLatch start
+    ) throws InterruptedException {
+        ready.countDown();
+        start.await();
+        try {
+            return new TransactionTemplate(transactionManager).execute(ignored ->
+                query.updateEpisodeState(1L, episodeId, true, null)
+            );
+        } catch (RuntimeException exception) {
+            return exception;
+        }
+    }
+
     private TradingJournalRetentionService retentionService(
         TradingJournalRepository repository,
         PositionEpisodeReconstructor reconstructor
@@ -160,6 +392,20 @@ class TradingJournalRetentionIntegrationTest {
     private ImportedFill fill(long tradeId, String side, BigDecimal realizedPnl, Instant at) {
         return new ImportedFill(
             tradeId, tradeId + 100_000, "BTCUSDT", side, "BOTH", new BigDecimal("100"),
+            BigDecimal.ONE, new BigDecimal("100"), BigDecimal.ZERO, "USDT", realizedPnl,
+            at.toEpochMilli(), false
+        );
+    }
+
+    private ImportedFill hedgeFill(
+        long tradeId,
+        String side,
+        String positionSide,
+        BigDecimal realizedPnl,
+        Instant at
+    ) {
+        return new ImportedFill(
+            tradeId, tradeId + 100_000, "BTCUSDT", side, positionSide, new BigDecimal("100"),
             BigDecimal.ONE, new BigDecimal("100"), BigDecimal.ZERO, "USDT", realizedPnl,
             at.toEpochMilli(), false
         );

@@ -16,6 +16,15 @@ import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeReconstructor.EpisodeD
 public class TradingJournalFillRetentionPolicy {
 
     public List<Long> retainedFillIds(List<EpisodeDraft> episodes, Instant cutoff, int maximumFills) {
+        return retainedFillIds(episodes, cutoff, maximumFills, Set.of());
+    }
+
+    public List<Long> retainedFillIds(
+        List<EpisodeDraft> episodes,
+        Instant cutoff,
+        int maximumFills,
+        Set<Long> protectedFillIds
+    ) {
         if (episodes.isEmpty()) return List.of();
         int[] parent = new int[episodes.size()];
         Map<Long, Integer> firstEpisodeByFill = new HashMap<>();
@@ -39,6 +48,9 @@ public class TradingJournalFillRetentionPolicy {
                 || episode.openedAt().isAfter(component.latestOpenedAt)
                 ? episode.openedAt() : component.latestOpenedAt;
             episode.events().forEach(event -> component.fillIds.add(event.fillId()));
+            if (episode.events().stream().anyMatch(event -> protectedFillIds.contains(event.fillId()))) {
+                component.protectedByImportantEpisode = true;
+            }
         }
         List<MutableComponent> newestFirst = new ArrayList<>(components.values());
         newestFirst.sort(Comparator
@@ -46,12 +58,18 @@ public class TradingJournalFillRetentionPolicy {
             .thenComparing(component -> component.fillIds.stream().min(Long::compareTo).orElse(0L),
                 Comparator.reverseOrder()));
         Set<Long> retained = new LinkedHashSet<>();
+        newestFirst.stream()
+            .filter(component -> component.protectedByImportantEpisode)
+            .forEach(component -> retained.addAll(component.fillIds));
+        int ordinaryRetained = 0;
         for (MutableComponent component : newestFirst) {
+            if (component.protectedByImportantEpisode) continue;
             if (component.earliestOpenedAt.isBefore(cutoff)) break;
             Set<Long> additions = new HashSet<>(component.fillIds);
             additions.removeAll(retained);
-            if (retained.size() + additions.size() > maximumFills) break;
+            if (ordinaryRetained + additions.size() > maximumFills) break;
             retained.addAll(component.fillIds);
+            ordinaryRetained += additions.size();
         }
         return List.copyOf(retained);
     }
@@ -71,5 +89,6 @@ public class TradingJournalFillRetentionPolicy {
         private final Set<Long> fillIds = new LinkedHashSet<>();
         private Instant earliestOpenedAt;
         private Instant latestOpenedAt;
+        private boolean protectedByImportantEpisode;
     }
 }

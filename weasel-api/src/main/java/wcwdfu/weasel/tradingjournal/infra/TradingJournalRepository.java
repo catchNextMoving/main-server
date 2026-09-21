@@ -5,6 +5,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -447,6 +448,22 @@ public class TradingJournalRepository {
             ), connectionId);
     }
 
+    public List<Long> findImportantFillIds(long connectionId) {
+        return jdbc.queryForList("""
+            select distinct pe.fill_id
+            from trading_position_episode e
+            join trading_position_event pe on pe.episode_id = e.id
+            where e.connection_id = ? and e.important
+            """, Long.class, connectionId);
+    }
+
+    public List<Long> findImportantOpeningFillIds(long connectionId) {
+        return jdbc.queryForList("""
+            select opening_fill_id from trading_position_episode
+            where connection_id = ? and important
+            """, Long.class, connectionId);
+    }
+
     public void pruneFillsTo(long connectionId, List<Long> retainedFillIds) {
         jdbc.execute("""
             create temporary table trading_retained_fill_id (
@@ -475,11 +492,33 @@ public class TradingJournalRepository {
             """, connectionId);
     }
 
-    public void pruneFinancialEvents(long connectionId, Instant cutoff, int maximumEvents) {
-        jdbc.update(
-            "delete from trading_ledger_event where connection_id = ? and occurred_at < ?",
-            connectionId, Timestamp.from(cutoff)
-        );
+    @Transactional
+    public void pruneFinancialEvents(
+        long connectionId,
+        Instant cutoff,
+        int maximumEvents,
+        List<Long> retainedLedgerEventIds
+    ) {
+        jdbc.execute("""
+            create temporary table trading_retained_ledger_event_id (
+                id bigint primary key
+            ) on commit drop
+            """);
+        if (!retainedLedgerEventIds.isEmpty()) {
+            jdbc.batchUpdate(
+                "insert into trading_retained_ledger_event_id (id) values (?)",
+                retainedLedgerEventIds,
+                retainedLedgerEventIds.size(),
+                (statement, id) -> statement.setLong(1, id)
+            );
+        }
+        jdbc.update("""
+            delete from trading_ledger_event le
+            where le.connection_id = ? and le.occurred_at < ?
+              and not exists (
+                  select 1 from trading_retained_ledger_event_id retained where retained.id = le.id
+              )
+            """, connectionId, Timestamp.from(cutoff));
         jdbc.update(
             "delete from trading_wallet_transaction where connection_id = ? and occurred_at < ?",
             connectionId, Timestamp.from(cutoff)
@@ -487,7 +526,10 @@ public class TradingJournalRepository {
         List<FinancialBoundary> boundary = jdbc.query("""
             select occurred_at, source_order, source_id from (
                 select occurred_at, 0 source_order, id source_id
-                from trading_ledger_event where connection_id = ?
+                from trading_ledger_event le where connection_id = ?
+                  and not exists (
+                      select 1 from trading_retained_ledger_event_id retained where retained.id = le.id
+                  )
                 union all
                 select occurred_at, 1 source_order, id source_id
                 from trading_wallet_transaction where connection_id = ?
@@ -500,8 +542,11 @@ public class TradingJournalRepository {
         if (boundary.isEmpty()) return;
         FinancialBoundary firstDropped = boundary.getFirst();
         jdbc.update("""
-            delete from trading_ledger_event where connection_id = ?
+            delete from trading_ledger_event le where connection_id = ?
               and (occurred_at, 0, id) <= (?, ?, ?)
+              and not exists (
+                  select 1 from trading_retained_ledger_event_id retained where retained.id = le.id
+              )
             """, connectionId, Timestamp.from(firstDropped.occurredAt()),
             firstDropped.sourceOrder(), firstDropped.sourceId());
         jdbc.update("""
@@ -509,6 +554,11 @@ public class TradingJournalRepository {
               and (occurred_at, 1, id) <= (?, ?, ?)
             """, connectionId, Timestamp.from(firstDropped.occurredAt()),
             firstDropped.sourceOrder(), firstDropped.sourceId());
+    }
+
+    @Transactional
+    public void pruneFinancialEvents(long connectionId, Instant cutoff, int maximumEvents) {
+        pruneFinancialEvents(connectionId, cutoff, maximumEvents, List.of());
     }
 
     @Transactional
@@ -565,10 +615,12 @@ public class TradingJournalRepository {
 
     public List<LedgerRecord> findFundingEvents(long connectionId) {
         return jdbc.query("""
-            select symbol, amount, occurred_at from trading_ledger_event
+            select id, symbol, amount, occurred_at from trading_ledger_event
             where connection_id = ? and event_type = 'FUNDING_FEE' order by occurred_at, id
-            """, (rs, row) -> new LedgerRecord(rs.getString("symbol"), rs.getBigDecimal("amount"),
-                instant(rs, "occurred_at")), connectionId);
+            """, (rs, row) -> new LedgerRecord(
+                rs.getLong("id"), rs.getString("symbol"), rs.getBigDecimal("amount"),
+                instant(rs, "occurred_at")
+            ), connectionId);
     }
 
     public void updateMemo(long connectionId, long episodeId, String memo) {
@@ -576,6 +628,66 @@ public class TradingJournalRepository {
             update trading_position_episode set memo = ?, updated_at = current_timestamp
             where id = ? and connection_id = ?
             """, memo, episodeId, connectionId);
+        if (changed == 0) throw new org.springframework.dao.EmptyResultDataAccessException(1);
+    }
+
+    public void lockConnection(long connectionId) {
+        jdbc.queryForObject(
+            "select id from trading_exchange_connection where id = ? for update",
+            Long.class,
+            connectionId
+        );
+    }
+
+    public long findConnectionOwnerId(long connectionId) {
+        Long userAccountId = jdbc.queryForObject(
+            "select user_account_id from trading_exchange_connection where id = ?",
+            Long.class,
+            connectionId
+        );
+        if (userAccountId == null) throw new org.springframework.dao.EmptyResultDataAccessException(1);
+        return userAccountId;
+    }
+
+    public void lockUserAccount(long userAccountId) {
+        jdbc.queryForObject(
+            "select id from user_account where id = ? for update",
+            Long.class,
+            userAccountId
+        );
+    }
+
+    public long countImportantEpisodes(long connectionId) {
+        Long count = jdbc.queryForObject(
+            "select count(*) from trading_position_episode where connection_id = ? and important",
+            Long.class,
+            connectionId
+        );
+        return count == null ? 0L : count;
+    }
+
+    public long countImportantEpisodesForUser(long userAccountId) {
+        Long count = jdbc.queryForObject("""
+            select count(*)
+            from trading_position_episode e
+            join trading_exchange_connection c on c.id = e.connection_id
+            where c.user_account_id = ? and e.important
+            """, Long.class, userAccountId);
+        return count == null ? 0L : count;
+    }
+
+    public void updateEpisodeState(
+        long connectionId,
+        long episodeId,
+        Boolean important,
+        Boolean hidden
+    ) {
+        int changed = jdbc.update("""
+            update trading_position_episode
+            set important = coalesce(?, important), hidden = coalesce(?, hidden),
+                updated_at = current_timestamp
+            where id = ? and connection_id = ?
+            """, important, hidden, episodeId, connectionId);
         if (changed == 0) throw new org.springframework.dao.EmptyResultDataAccessException(1);
     }
 
@@ -598,6 +710,8 @@ public class TradingJournalRepository {
         String symbol,
         String positionSide,
         String outcome,
+        Boolean important,
+        String visibility,
         int limit
     ) {
         StringBuilder sql = new StringBuilder(EPISODE_SELECT);
@@ -629,9 +743,50 @@ public class TradingJournalRepository {
             sql.append(" and e.outcome = ?");
             args.add(outcome);
         }
+        appendEpisodeStateFilters(sql, args, important, visibility);
         sql.append(" order by e.opened_at desc, e.id desc limit ?");
         args.add(limit);
         return jdbc.query(sql.toString(), (rs, row) -> episode(rs), args.toArray());
+    }
+
+    public List<EpisodeRecord> findEpisodes(
+        long connectionId,
+        long snapshotMaxId,
+        Instant from,
+        Instant to,
+        Instant cursorOpenedAt,
+        Long cursorId,
+        String symbol,
+        String positionSide,
+        String outcome,
+        int limit
+    ) {
+        return findEpisodes(
+            connectionId, snapshotMaxId, from, to, cursorOpenedAt, cursorId,
+            symbol, positionSide, outcome, null, "VISIBLE", limit
+        );
+    }
+
+    public long countEpisodes(
+        long connectionId,
+        Instant from,
+        Instant to,
+        String symbol,
+        String positionSide,
+        String outcome,
+        Boolean important,
+        String visibility
+    ) {
+        StringBuilder sql = new StringBuilder("""
+            select count(*) from trading_position_episode e
+            join market_symbol s on s.id = e.market_symbol_id
+            where e.connection_id = ?
+            """);
+        List<Object> args = new ArrayList<>(List.of(connectionId));
+        appendEpisodeRange(sql, args, from, to);
+        appendEpisodeFilters(sql, args, symbol, positionSide, outcome, important, visibility);
+        Long value = jdbc.queryForObject(sql.toString(), Long.class, args.toArray());
+        return value == null ? 0L : value;
     }
 
     public long countEpisodes(
@@ -642,16 +797,30 @@ public class TradingJournalRepository {
         String positionSide,
         String outcome
     ) {
-        StringBuilder sql = new StringBuilder("""
-            select count(*) from trading_position_episode e
-            join market_symbol s on s.id = e.market_symbol_id
-            where e.connection_id = ?
-            """);
+        return countEpisodes(connectionId, from, to, symbol, positionSide, outcome, null, "VISIBLE");
+    }
+
+    public List<EpisodeRecord> findEpisodePage(
+        long connectionId,
+        Instant from,
+        Instant to,
+        String symbol,
+        String positionSide,
+        String outcome,
+        Boolean important,
+        String visibility,
+        int limit,
+        long offset
+    ) {
+        StringBuilder sql = new StringBuilder(EPISODE_SELECT);
+        sql.append(" where e.connection_id = ?");
         List<Object> args = new ArrayList<>(List.of(connectionId));
         appendEpisodeRange(sql, args, from, to);
-        appendEpisodeFilters(sql, args, symbol, positionSide, outcome);
-        Long value = jdbc.queryForObject(sql.toString(), Long.class, args.toArray());
-        return value == null ? 0L : value;
+        appendEpisodeFilters(sql, args, symbol, positionSide, outcome, important, visibility);
+        sql.append(" order by e.opened_at desc, e.id desc limit ? offset ?");
+        args.add(limit);
+        args.add(offset);
+        return jdbc.query(sql.toString(), (rs, row) -> episode(rs), args.toArray());
     }
 
     public List<EpisodeRecord> findEpisodePage(
@@ -664,15 +833,9 @@ public class TradingJournalRepository {
         int limit,
         long offset
     ) {
-        StringBuilder sql = new StringBuilder(EPISODE_SELECT);
-        sql.append(" where e.connection_id = ?");
-        List<Object> args = new ArrayList<>(List.of(connectionId));
-        appendEpisodeRange(sql, args, from, to);
-        appendEpisodeFilters(sql, args, symbol, positionSide, outcome);
-        sql.append(" order by e.opened_at desc, e.id desc limit ? offset ?");
-        args.add(limit);
-        args.add(offset);
-        return jdbc.query(sql.toString(), (rs, row) -> episode(rs), args.toArray());
+        return findEpisodePage(
+            connectionId, from, to, symbol, positionSide, outcome, null, "VISIBLE", limit, offset
+        );
     }
 
     public long maxLedgerEventId(long connectionId) {
@@ -758,6 +921,31 @@ public class TradingJournalRepository {
             (rs, row) -> episode(rs), connectionId, episodeId
         );
         return results.stream().findFirst();
+    }
+
+    public List<HiddenEpisodeCountRecord> countHiddenEpisodesByDate(
+        long connectionId,
+        Instant from,
+        Instant to,
+        String symbol,
+        String positionSide,
+        String outcome,
+        Boolean important,
+        String groupTimeZone
+    ) {
+        StringBuilder sql = new StringBuilder("""
+            select date(e.opened_at at time zone ?) trading_date, count(*) hidden_count
+            from trading_position_episode e
+            join market_symbol s on s.id = e.market_symbol_id
+            where e.connection_id = ? and e.hidden
+            """);
+        List<Object> args = new ArrayList<>(List.of(groupTimeZone, connectionId));
+        appendEpisodeRange(sql, args, from, to);
+        appendEpisodeFilters(sql, args, symbol, positionSide, outcome, important, "ALL");
+        sql.append(" group by trading_date order by trading_date desc");
+        return jdbc.query(sql.toString(), (rs, row) -> new HiddenEpisodeCountRecord(
+            rs.getObject("trading_date", LocalDate.class), rs.getLong("hidden_count")
+        ), args.toArray());
     }
 
     public List<EventRecord> findEpisodeEvents(long connectionId, long episodeId) {
@@ -877,7 +1065,8 @@ public class TradingJournalRepository {
             rs.getBigDecimal("realized_pnl"), rs.getBigDecimal("commission"),
             rs.getBigDecimal("funding_fee"), rs.getBigDecimal("net_pnl"), rs.getString("pnl_asset"),
             rs.getString("commission_by_asset"), rs.getBoolean("financials_complete"),
-            rs.getString("funding_allocation_status"), rs.getString("outcome"), rs.getString("memo")
+            rs.getString("funding_allocation_status"), rs.getString("outcome"), rs.getString("memo"),
+            rs.getBoolean("important"), rs.getBoolean("hidden")
         );
     }
 
@@ -894,7 +1083,9 @@ public class TradingJournalRepository {
         List<Object> args,
         String symbol,
         String positionSide,
-        String outcome
+        String outcome,
+        Boolean important,
+        String visibility
     ) {
         if (symbol != null) {
             sql.append(" and s.symbol = ?");
@@ -908,6 +1099,21 @@ public class TradingJournalRepository {
             sql.append(" and e.outcome = ?");
             args.add(outcome);
         }
+        appendEpisodeStateFilters(sql, args, important, visibility);
+    }
+
+    private void appendEpisodeStateFilters(
+        StringBuilder sql,
+        List<Object> args,
+        Boolean important,
+        String visibility
+    ) {
+        if (important != null) {
+            sql.append(" and e.important = ?");
+            args.add(important);
+        }
+        if ("VISIBLE".equals(visibility)) sql.append(" and not e.hidden");
+        if ("HIDDEN".equals(visibility)) sql.append(" and e.hidden");
     }
 
     private void appendEpisodeRange(StringBuilder sql, List<Object> args, Instant from, Instant to) {
@@ -1059,7 +1265,10 @@ public class TradingJournalRepository {
     private record FinancialBoundary(Instant occurredAt, int sourceOrder, long sourceId) {
     }
 
-    public record LedgerRecord(String symbol, BigDecimal amount, Instant occurredAt) {
+    public record LedgerRecord(long id, String symbol, BigDecimal amount, Instant occurredAt) {
+        public LedgerRecord(String symbol, BigDecimal amount, Instant occurredAt) {
+            this(0L, symbol, amount, occurredAt);
+        }
     }
 
     public record LedgerEventRecord(
@@ -1074,8 +1283,26 @@ public class TradingJournalRepository {
         BigDecimal averageEntryPrice, BigDecimal averageExitPrice, int fillCount,
         BigDecimal realizedPnl, BigDecimal commission, BigDecimal fundingFee, BigDecimal netPnl,
         String pnlAsset, String commissionByAsset, boolean financialsComplete,
-        String fundingAllocationStatus, String outcome, String memo
+        String fundingAllocationStatus, String outcome, String memo, boolean important, boolean hidden
     ) {
+        public EpisodeRecord(
+            long id, long marketSymbolId, String symbol, String positionKey, String direction, String status,
+            Instant openedAt, Instant closedAt, BigDecimal entryQuantity, BigDecimal exitQuantity,
+            BigDecimal averageEntryPrice, BigDecimal averageExitPrice, int fillCount,
+            BigDecimal realizedPnl, BigDecimal commission, BigDecimal fundingFee, BigDecimal netPnl,
+            String pnlAsset, String commissionByAsset, boolean financialsComplete,
+            String fundingAllocationStatus, String outcome, String memo
+        ) {
+            this(
+                id, marketSymbolId, symbol, positionKey, direction, status, openedAt, closedAt,
+                entryQuantity, exitQuantity, averageEntryPrice, averageExitPrice, fillCount,
+                realizedPnl, commission, fundingFee, netPnl, pnlAsset, commissionByAsset,
+                financialsComplete, fundingAllocationStatus, outcome, memo, false, false
+            );
+        }
+    }
+
+    public record HiddenEpisodeCountRecord(LocalDate date, long count) {
     }
 
     public record EventRecord(

@@ -10,4 +10,7 @@ public final class TradingJournalRequests {
 
     public record UpdateMemo(String memo) {
     }
+
+    public record UpdateEpisodeState(Boolean important, Boolean hidden) {
+    }
 }

@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
@@ -40,6 +41,7 @@ public class TradingJournalQueryService {
     private static final int DEFAULT_PAGE_SIZE = 10;
     private static final int CHART_CANDLE_LIMIT = 240;
     private static final int ENTRY_CONTINUATION_CANDLE_LIMIT = 120;
+    private static final int FREE_IMPORTANT_EPISODE_LIMIT = 100;
     private static final List<String> FULL_CHART_TIMEFRAMES = List.of("5m", "1h", "4h", "1d", "1w");
     private final TradingJournalRepository repository;
     private final ObjectMapper objectMapper;
@@ -108,27 +110,51 @@ public class TradingJournalQueryService {
         String positionSide,
         String outcome
     ) {
+        return episodes(
+            userAccountId, fromEpochMs, toEpochMs, requestedLimit, cursor, requestedPage, requestedSize,
+            symbol, positionSide, outcome, null, null
+        );
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public TradingJournalResponses.EpisodeCollection episodes(
+        long userAccountId,
+        Long fromEpochMs,
+        Long toEpochMs,
+        Integer requestedLimit,
+        String cursor,
+        Integer requestedPage,
+        Integer requestedSize,
+        String symbol,
+        String positionSide,
+        String outcome,
+        Boolean important,
+        String visibility
+    ) {
         JournalPolicy policy = policyService.resolve(userAccountId);
         Instant cutoff = policyService.cutoff(policy, clock.instant());
         String normalizedSymbol = normalizeOptional(symbol);
         String normalizedPositionSide = normalizeEnum(positionSide, List.of("BOTH", "LONG", "SHORT"), "positionSide");
         String normalizedOutcome = normalizeEnum(outcome, List.of("PROFIT", "LOSS", "BREAKEVEN"), "outcome");
+        String normalizedVisibility = visibility == null || visibility.isBlank()
+            ? "VISIBLE" : normalizeEnum(visibility, List.of("VISIBLE", "HIDDEN", "ALL"), "visibility");
         if (requestedPage != null) {
             QueryRange pageRange = policyPageRange(validatePageMode(
                 fromEpochMs, toEpochMs, requestedLimit, cursor, requestedPage, requestedSize
-            ), cutoff, policy);
+            ), cutoff, policy, important);
             ConnectionRecord connection = requireConnectionForRead(userAccountId);
             int size = requestedSize == null ? DEFAULT_PAGE_SIZE : requestedSize;
             long totalItems = repository.countEpisodes(
                 connection.id(), pageRange.from(), pageRange.to(),
-                normalizedSymbol, normalizedPositionSide, normalizedOutcome
+                normalizedSymbol, normalizedPositionSide, normalizedOutcome, important, normalizedVisibility
             );
             long totalPages = totalPages(totalItems, size);
             List<EpisodeRecord> rows = requestedPage > totalPages
                 ? List.of()
                 : repository.findEpisodePage(
                     connection.id(), pageRange.from(), pageRange.to(), normalizedSymbol,
-                    normalizedPositionSide, normalizedOutcome, size, offset(requestedPage, size)
+                    normalizedPositionSide, normalizedOutcome, important, normalizedVisibility,
+                    size, offset(requestedPage, size)
                 );
             return new TradingJournalResponses.EpisodePage(
                 rows.stream().map(this::episode).toList(), requestedPage, size, totalItems, totalPages,
@@ -136,13 +162,18 @@ public class TradingJournalQueryService {
             );
         }
         if (requestedSize != null) invalid("size requires page.");
-        QueryRange range = validateRange(fromEpochMs, toEpochMs, cutoff, policy);
+        QueryRange range = Boolean.TRUE.equals(important)
+            ? validateImportantRange(fromEpochMs, toEpochMs)
+            : validateRange(fromEpochMs, toEpochMs, cutoff, policy);
         ConnectionRecord connection = requireConnectionForRead(userAccountId);
         Instant from = range.from();
         Instant to = range.to();
         int limit = requestedLimit == null ? DEFAULT_LIMIT : requestedLimit;
         if (limit < 1 || limit > MAX_LIMIT) invalid("limit must be between 1 and 100.");
-        String filterHash = filterHash(fromEpochMs, toEpochMs, normalizedSymbol, normalizedPositionSide, normalizedOutcome);
+        String filterHash = filterHash(
+            fromEpochMs, toEpochMs, normalizedSymbol, normalizedPositionSide, normalizedOutcome,
+            important, normalizedVisibility
+        );
         Cursor decoded = cursor == null || cursor.isBlank() ? null : decodeCursor(cursor, filterHash);
         long snapshot = decoded == null ? repository.maxEpisodeId(connection.id()) : decoded.snapshotMaxId();
         List<EpisodeRecord> rows = repository.findEpisodes(
@@ -152,6 +183,8 @@ public class TradingJournalQueryService {
             normalizedSymbol,
             normalizedPositionSide,
             normalizedOutcome,
+            important,
+            normalizedVisibility,
             limit + 1
         );
         boolean hasMore = rows.size() > limit;
@@ -229,7 +262,7 @@ public class TradingJournalQueryService {
         EpisodeRecord episode = repository.findEpisode(connection.id(), episodeId).orElseThrow(() ->
             new TradingJournalApiException(HttpStatus.NOT_FOUND, "TRADING_EPISODE_NOT_FOUND",
                 "Trading episode was not found."));
-        if (episode.openedAt().isBefore(cutoff)) {
+        if (episode.openedAt().isBefore(cutoff) && !episode.important()) {
             throw new TradingJournalApiException(HttpStatus.NOT_FOUND, "TRADING_EPISODE_NOT_FOUND",
                 "Trading episode was not found.");
         }
@@ -358,7 +391,7 @@ public class TradingJournalQueryService {
         EpisodeRecord episode = repository.findEpisode(connection.id(), episodeId).orElseThrow(() ->
             new TradingJournalApiException(HttpStatus.NOT_FOUND, "TRADING_EPISODE_NOT_FOUND",
                 "Trading episode was not found."));
-        if (episode.openedAt().isBefore(cutoff)) {
+        if (episode.openedAt().isBefore(cutoff) && !episode.important()) {
             throw new TradingJournalApiException(HttpStatus.NOT_FOUND, "TRADING_EPISODE_NOT_FOUND",
                 "Trading episode was not found.");
         }
@@ -370,6 +403,86 @@ public class TradingJournalQueryService {
             throw new TradingJournalApiException(HttpStatus.NOT_FOUND, "TRADING_EPISODE_NOT_FOUND",
                 "Trading episode was not found.");
         }
+    }
+
+    @Transactional
+    public TradingJournalResponses.EpisodeState updateEpisodeState(
+        long userAccountId,
+        long episodeId,
+        Boolean important,
+        Boolean hidden
+    ) {
+        if (important == null && hidden == null) invalid("important or hidden must be provided.");
+        ConnectionRecord connection = requireConnectionForRead(userAccountId);
+        JournalPolicy policy = policyService.resolve(userAccountId);
+        repository.lockUserAccount(userAccountId);
+        repository.lockConnection(connection.id());
+        EpisodeRecord episode = repository.findEpisode(connection.id(), episodeId).orElseThrow(() ->
+            new TradingJournalApiException(HttpStatus.NOT_FOUND, "TRADING_EPISODE_NOT_FOUND",
+                "Trading episode was not found."));
+        long current = repository.countImportantEpisodesForUser(userAccountId);
+        if (Boolean.TRUE.equals(important) && !episode.important()
+            && policy.tier() == TradingJournalPolicyService.JournalTier.FREE
+            && current >= FREE_IMPORTANT_EPISODE_LIMIT) {
+            throw new TradingJournalApiException(
+                HttpStatus.CONFLICT,
+                "TRADING_IMPORTANT_EPISODE_LIMIT_EXCEEDED",
+                "The free important episode limit has been reached.",
+                Map.of("limit", FREE_IMPORTANT_EPISODE_LIMIT, "current", current),
+                null
+            );
+        }
+        repository.updateEpisodeState(connection.id(), episodeId, important, hidden);
+        boolean updatedImportant = important == null ? episode.important() : important;
+        boolean updatedHidden = hidden == null ? episode.hidden() : hidden;
+        long updatedCount = updatedImportant == episode.important()
+            ? current : current + (updatedImportant ? 1 : -1);
+        return new TradingJournalResponses.EpisodeState(
+            episodeId,
+            updatedImportant,
+            updatedHidden,
+            importantUsage(policy, updatedCount)
+        );
+    }
+
+    public TradingJournalResponses.HiddenEpisodeCounts hiddenEpisodeCounts(
+        long userAccountId,
+        Long fromEpochMs,
+        Long toEpochMs,
+        String symbol,
+        String positionSide,
+        String outcome,
+        Boolean important,
+        String groupTimeZone
+    ) {
+        JournalPolicy policy = policyService.resolve(userAccountId);
+        Instant cutoff = policyService.cutoff(policy, clock.instant());
+        QueryRange range = optionalEpisodeRange(fromEpochMs, toEpochMs, cutoff, policy, important);
+        String normalizedSymbol = normalizeOptional(symbol);
+        String normalizedPositionSide = normalizeEnum(positionSide, List.of("BOTH", "LONG", "SHORT"), "positionSide");
+        String normalizedOutcome = normalizeEnum(outcome, List.of("PROFIT", "LOSS", "BREAKEVEN"), "outcome");
+        String normalizedTimeZone;
+        try {
+            normalizedTimeZone = ZoneId.of(groupTimeZone).getId();
+        } catch (RuntimeException exception) {
+            invalid("groupTimeZone must be a valid IANA time zone.");
+            return null;
+        }
+        ConnectionRecord connection = requireConnectionForRead(userAccountId);
+        var counts = repository.countHiddenEpisodesByDate(
+            connection.id(), range.from(), range.to(), normalizedSymbol, normalizedPositionSide,
+            normalizedOutcome, important, normalizedTimeZone
+        ).stream().map(record -> new TradingJournalResponses.HiddenEpisodeCount(
+            record.date(), record.count()
+        )).toList();
+        return new TradingJournalResponses.HiddenEpisodeCounts(normalizedTimeZone, counts);
+    }
+
+    private TradingJournalResponses.ImportantUsage importantUsage(JournalPolicy policy, long current) {
+        boolean unlimited = policy.tier() == TradingJournalPolicyService.JournalTier.PAID;
+        return new TradingJournalResponses.ImportantUsage(
+            current, unlimited ? null : FREE_IMPORTANT_EPISODE_LIMIT, unlimited
+        );
     }
 
     public TradingJournalResponses.Summary summary(long userAccountId, Long fromEpochMs, Long toEpochMs) {
@@ -480,7 +593,8 @@ public class TradingJournalQueryService {
             episode.averageEntryPrice(), episode.averageExitPrice(), episode.fillCount(),
             episode.realizedPnl(), episode.commission(), episode.fundingFee(), episode.netPnl(),
             episode.pnlAsset(), parseMap(episode.commissionByAsset()), episode.financialsComplete(),
-            episode.fundingAllocationStatus(), episode.outcome(), episode.memo() == null ? "" : episode.memo()
+            episode.fundingAllocationStatus(), episode.outcome(), episode.memo() == null ? "" : episode.memo(),
+            episode.important(), episode.hidden()
         );
     }
 
@@ -582,7 +696,43 @@ public class TradingJournalQueryService {
         return new QueryRange(from, to);
     }
 
+    private QueryRange validateImportantRange(Long fromEpochMs, Long toEpochMs) {
+        if (fromEpochMs == null || toEpochMs == null) invalid("from and to are required.");
+        Instant from = Instant.ofEpochMilli(fromEpochMs);
+        Instant to = Instant.ofEpochMilli(toEpochMs);
+        if (!from.isBefore(to)) invalid("from must be before to.");
+        return new QueryRange(from, to);
+    }
+
+    private QueryRange optionalEpisodeRange(
+        Long fromEpochMs,
+        Long toEpochMs,
+        Instant cutoff,
+        JournalPolicy policy,
+        Boolean important
+    ) {
+        if ((fromEpochMs == null) != (toEpochMs == null)) invalid("from and to must be provided together.");
+        if (fromEpochMs == null) {
+            return Boolean.TRUE.equals(important)
+                ? new QueryRange(null, clock.instant().plusMillis(1))
+                : new QueryRange(cutoff, clock.instant().plusMillis(1));
+        }
+        return Boolean.TRUE.equals(important)
+            ? validateImportantRange(fromEpochMs, toEpochMs)
+            : validateRange(fromEpochMs, toEpochMs, cutoff, policy);
+    }
+
     private QueryRange policyPageRange(QueryRange requested, Instant cutoff, JournalPolicy policy) {
+        return policyPageRange(requested, cutoff, policy, false);
+    }
+
+    private QueryRange policyPageRange(
+        QueryRange requested,
+        Instant cutoff,
+        JournalPolicy policy,
+        Boolean important
+    ) {
+        if (Boolean.TRUE.equals(important)) return requested;
         if (requested.from() == null) return new QueryRange(cutoff, clock.instant().plusMillis(1));
         if (requested.from().isBefore(cutoff)) policyRangeExceeded(policy, cutoff);
         return requested;
