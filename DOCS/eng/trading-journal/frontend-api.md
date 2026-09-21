@@ -2,7 +2,7 @@
 
 All endpoints are under `/api/v1/trading-journal` and use the authenticated session and SPA CSRF contract. The MVP supports Binance USDⓈ-M Futures only. API keys and secrets are never returned or logged and are stored only as AES-256-GCM ciphertext. `TRADING_JOURNAL_ENCRYPTION_KEY` must be a base64-encoded 32-byte value; missing keys and decryption failures fail closed.
 
-Users must create a Binance key with trading and withdrawal disabled. The server validates it with a read-only account request, but users must still verify permission toggles in the Binance console.
+Users must create a Binance key with trading and withdrawal disabled. The server validates both the USD-M account and Wallet `apiRestrictions.enableReading=true`; trading and withdrawal permissions are not required. Users must still verify that those permission toggles remain disabled in the Binance console.
 
 The current model allows at most one `BINANCE + USD_M_FUTURES` connection per user. Reconnecting replaces that user's stored credentials. Connections, sync status, episode lists/details/notes, and ledger entries are all scoped through the authenticated `userAccountId`; one user cannot read or mutate another user's resources by supplying their IDs.
 
@@ -14,13 +14,14 @@ The current model allows at most one `BINANCE + USD_M_FUTURES` connection per us
 - `GET /episodes/{episodeId}`
 - `PATCH /episodes/{episodeId}/memo`
 - `GET /ledger?page={1..}&size={1..100}&from=&to=&eventType=`
+- `GET /wallet-transactions?page={1..}&size={1..100}&from=&to=&direction=`
 - `GET /summary?from={epochMs}&to={epochMs}`
 
 Disconnecting destroys credential ciphertext but retains imported fills, ledger entries, episodes, and notes.
 
-An initial sync fixes its upper bound and divides at most three years into three non-overlapping yearly ranges. Each range requests both `/fapi/v1/trade/asyn` and `/fapi/v1/income/asyn`, for six tracked archive windows. An ambiguous request failure is not automatically retried because it can consume the monthly quota. Re-imports are idempotent through exchange identity keys.
+An initial sync fixes its upper bound at the current journal tier's retention cutoff. Trade and income data use archive windows of at most one year. Actual crypto deposits and withdrawals use separate 89-day Wallet API windows and paginate each window with `limit=1000` and `offset` until an empty page. An ambiguous archive request failure is not automatically retried because it can consume the monthly quota. Re-imports are idempotent through exchange identity keys.
 
-Retrying a failed initial sync resumes the most recent failed initial job instead of creating six replacement windows. Imported windows are skipped, polling windows reuse their stored `downloadId`, and only windows that remain `REQUESTED` create a new archive request. `REQUESTING` and `REQUEST_UNCERTAIN` windows are never automatically resubmitted because doing so could consume the monthly quota twice. Archive downloads allow HTTPS Binance hosts and the explicitly known Binance CloudFront distribution only. The CSV parser accepts both API-style camelCase headers and the human-readable headers, BOM, UTC date-time strings, and asset-suffixed amounts returned by live download archives.
+Retrying a failed initial sync resumes the most recent failed initial job whose windows fully cover the current policy range instead of creating a replacement window set. Imported windows are skipped, polling windows reuse their stored `downloadId`, and only windows that remain `REQUESTED` create a new archive request. `REQUESTING` and `REQUEST_UNCERTAIN` windows are never automatically resubmitted because doing so could consume the monthly quota twice. Archive downloads allow HTTPS Binance hosts and the explicitly known Binance CloudFront distribution only. The CSV parser accepts both API-style camelCase headers and the human-readable headers, BOM, UTC date-time strings, and asset-suffixed amounts returned by live download archives.
 
 The new list contract uses one-based `page` and `size`; `size` defaults to 10 and accepts 1 through 100. Omitting `from` and `to` queries the authenticated user's complete retained history. For one selected local calendar day, the frontend sends its start as inclusive epoch-millisecond `from` and the next day's start as exclusive `to`. They must be supplied together, satisfy `from < to`, and span no more than 26 hours to cover daylight-saving transitions. Changing the selected date starts a new `page=1` request.
 
@@ -30,7 +31,19 @@ For deployment compatibility, requests without `page` retain the previous `from`
 
 Only `GET /summary` always requires `from` and `to`. Its range remains inclusive/exclusive, requires `from < to`, and allows at most three calendar years. Summary trade PnL and commission use fill `executedAt`; funding and futures-wallet transfers use ledger-event `occurredAt`.
 
-`GET /connection` includes `activeSyncId`. `GET /sync/{syncId}` includes `completedWindows`, `totalWindows`, and every TRADE/INCOME window with its range, status, attempt count, and public error code, allowing progress restoration after refresh.
+`GET /connection` includes `activeSyncId`, `journalTier`, and `limits`. `GET /sync/{syncId}` includes `importedDeposits`, `importedWithdrawals`, `completedWindows`, `totalWindows`, and every `TRADE | INCOME | DEPOSIT | WITHDRAWAL` window with its range, status, attempt count, and public error code, allowing progress restoration after refresh. Sync type is `INITIAL | INCREMENTAL | BACKFILL`.
+
+## Journal tier and retention
+
+The journal entitlement is independent from search `AccountTier`. An `ADMIN` role or an active `PAID` journal entitlement receives the paid policy; every other user receives the free policy.
+
+- `FREE`: one UTC calendar year, at most 10,000 fills, and 15,000 combined financial events.
+- `PAID` and `ADMIN`: three UTC calendar years, at most 50,000 fills, and 100,000 combined financial events.
+- The financial-event cap is the deterministic union of futures income-ledger events and Wallet deposit/withdrawal events.
+- Retention runs after every sync and before episode reconstruction. A complete episode and both sides of a shared flip-fill component are retained or removed together.
+- A free-to-paid transition creates a three-year `BACKFILL` from explicit connection coverage. A downgrade or entitlement expiry applies free retention on the next sync.
+
+Administrators use `GET|PUT /api/v1/admin/trading-journal/users/{userId}/entitlement` to read or set `FREE | PAID`, `validFrom`, nullable `validUntil`, and `source`. With no configured entitlement, configured fields including `updatedByUserId` are `null`; `effectiveJournalTier` and `limits` are always returned. A `FREE` PUT explicitly resets a paid entitlement.
 
 ```json
 {
@@ -139,6 +152,8 @@ The marker is exact, but a five-minute candle cannot reconstruct the tick path o
 
 The summary includes realized PnL, settlement-asset commission, funding, positive/negative futures-wallet transfers, net change, and a cumulative daily series. A futures-wallet transfer is not an on-chain deposit or withdrawal.
 
+`GET /wallet-transactions?page=1&size=10&from=&to=&direction=` returns actual Binance crypto deposits and withdrawals. `direction` is `DEPOSIT | WITHDRAWAL`. Items contain `id`, `direction`, `recordId`, `asset`, `amount`, nullable `withdrawalFee`, `network`, `statusOriginal`, `statusNormalized`, nullable `txId`, `occurredAt`, and nullable `completedAt`. Addresses and address tags are never stored, returned, or logged. These Wallet records must not be merged with `/ledger` `FUTURES_WALLET_TRANSFER` records in the UI.
+
 Raw commission is retained by asset. `commission` and `netPnl` include only commission in `pnlAsset`; other assets remain in `commissionByAsset` and set `financialsComplete=false`. Binance income does not carry hedge position side, so funding during simultaneous hedge episodes is allocated proportionally by absolute exposure. This is deterministic, not an exchange-provided exact position-side attribution.
 
-Errors use `{"code":"...","message":"...","details":{}}`. Important codes include `TRADING_CONNECTION_NOT_FOUND`, `TRADING_CONNECTION_NOT_ACTIVE`, `TRADING_ENCRYPTION_KEY_UNAVAILABLE`, `TRADING_CREDENTIAL_DECRYPTION_FAILED`, `BINANCE_CREDENTIAL_VALIDATION_FAILED`, `TRADING_INVALID_REQUEST`, `TRADING_INVALID_CURSOR`, `TRADING_SYNC_NOT_FOUND`, and `TRADING_EPISODE_NOT_FOUND`.
+Errors use `{"code":"...","message":"...","details":{}}`. A request before the retained cutoff returns `TRADING_JOURNAL_POLICY_RANGE_EXCEEDED` with `journalTier`, `historyYears`, `maxFills`, `maxLedgerEvents`, and `earliestAllowedAt`. Other important codes include `TRADING_CONNECTION_NOT_FOUND`, `TRADING_CONNECTION_NOT_ACTIVE`, `TRADING_ENCRYPTION_KEY_UNAVAILABLE`, `TRADING_CREDENTIAL_DECRYPTION_FAILED`, `BINANCE_CREDENTIAL_VALIDATION_FAILED`, `TRADING_INVALID_REQUEST`, `TRADING_INVALID_CURSOR`, `TRADING_SYNC_NOT_FOUND`, and `TRADING_EPISODE_NOT_FOUND`.

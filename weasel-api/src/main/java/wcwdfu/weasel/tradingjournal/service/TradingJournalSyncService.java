@@ -1,13 +1,10 @@
 package wcwdfu.weasel.tradingjournal.service;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.Period;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -16,19 +13,19 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeReconstructor;
-import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeReconstructor.EpisodeDraft;
-import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeReconstructor.EventDraft;
-import wcwdfu.weasel.tradingjournal.domain.TradingFill;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ConnectionRecord;
+import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ConnectionCoverageRecord;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.DownloadWindow;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.DownloadWindowRecord;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceJournalClientException;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient.ArchiveStatus;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient.Credentials;
+import wcwdfu.weasel.tradingjournal.infra.binance.BinanceWalletUserDataClient;
 import wcwdfu.weasel.tradingjournal.security.TradingCredentialCipher;
+import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalPolicy;
+import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalTier;
 
 @Service
 public class TradingJournalSyncService {
@@ -36,7 +33,9 @@ public class TradingJournalSyncService {
     private final TradingJournalRepository repository;
     private final TradingCredentialCipher cipher;
     private final BinanceUsdmUserDataClient client;
-    private final PositionEpisodeReconstructor reconstructor;
+    private final BinanceWalletUserDataClient walletClient;
+    private final TradingJournalPolicyService policyService;
+    private final TradingJournalRetentionService retentionService;
     private final TaskExecutor executor;
     private final int pollAttempts;
     private final Duration pollInterval;
@@ -45,7 +44,9 @@ public class TradingJournalSyncService {
         TradingJournalRepository repository,
         TradingCredentialCipher cipher,
         BinanceUsdmUserDataClient client,
-        PositionEpisodeReconstructor reconstructor,
+        BinanceWalletUserDataClient walletClient,
+        TradingJournalPolicyService policyService,
+        TradingJournalRetentionService retentionService,
         @Qualifier("tradingJournalTaskExecutor") TaskExecutor executor,
         @Value("${app.trading-journal.archive-poll-attempts:60}") int pollAttempts,
         @Value("${app.trading-journal.archive-poll-interval:10s}") Duration pollInterval
@@ -53,7 +54,9 @@ public class TradingJournalSyncService {
         this.repository = repository;
         this.cipher = cipher;
         this.client = client;
-        this.reconstructor = reconstructor;
+        this.walletClient = walletClient;
+        this.policyService = policyService;
+        this.retentionService = retentionService;
         this.executor = executor;
         this.pollAttempts = pollAttempts;
         this.pollInterval = pollInterval;
@@ -69,6 +72,7 @@ public class TradingJournalSyncService {
         var encryptedSecret = cipher.encrypt(credentials.apiSecret());
         try {
             client.validateCredentials(credentials);
+            walletClient.validateReadPermission(credentials);
         } catch (RuntimeException exception) {
             throw new TradingJournalApiException(HttpStatus.BAD_GATEWAY, "BINANCE_CREDENTIAL_VALIDATION_FAILED",
                 "Binance rejected the read-only account connection.", Map.of(), exception);
@@ -81,6 +85,7 @@ public class TradingJournalSyncService {
 
     public UUID start(long userAccountId, Instant now) {
         ConnectionRecord connection = requireConnection(userAccountId);
+        JournalPolicy policy = policyService.resolve(userAccountId);
         repository.findActiveJobId(connection.id()).ifPresent(activeId -> {
             throw new TradingJournalApiException(
                 HttpStatus.CONFLICT,
@@ -91,31 +96,45 @@ public class TradingJournalSyncService {
             );
         });
         boolean initial = connection.lastSyncedAt() == null;
-        if (initial) {
-            var failedJobId = repository.findLatestFailedInitialJobId(connection.id());
+        ConnectionCoverageRecord coverage = repository.findConnectionCoverage(connection.id());
+        boolean upgradeBackfill = !initial
+            && policy.tier() == JournalTier.PAID
+            && !JournalTier.PAID.name().equals(coverage.lastSyncedJournalTier());
+        boolean fullSync = initial || upgradeBackfill;
+        String type = initial ? "INITIAL" : upgradeBackfill ? "BACKFILL" : "INCREMENTAL";
+        if (fullSync) {
+            var failedJobId = repository.findLatestFailedFullJobId(connection.id(), type);
             if (failedJobId.isPresent()) {
                 UUID jobId = failedJobId.get();
                 List<DownloadWindowRecord> existingWindows = repository.findDownloadWindows(jobId);
-                if (!repository.resumeJob(jobId)) {
-                    UUID activeId = repository.findActiveJobId(connection.id()).orElse(jobId);
-                    throw new TradingJournalApiException(
-                        HttpStatus.CONFLICT,
-                        "TRADING_SYNC_ALREADY_RUNNING",
-                        "A trading journal sync is already running.",
-                        Map.of("syncId", activeId.toString()),
-                        null
-                    );
+                boolean coversPolicy = existingWindows.stream()
+                    .map(DownloadWindowRecord::from)
+                    .min(Instant::compareTo)
+                    .map(oldest -> !oldest.isAfter(policyService.cutoff(policy, now)))
+                    .orElse(false);
+                if (coversPolicy) {
+                    if (!repository.resumeJob(jobId)) {
+                        UUID activeId = repository.findActiveJobId(connection.id()).orElse(jobId);
+                        throw new TradingJournalApiException(
+                            HttpStatus.CONFLICT,
+                            "TRADING_SYNC_ALREADY_RUNNING",
+                            "A trading journal sync is already running.",
+                            Map.of("syncId", activeId.toString()),
+                            null
+                        );
+                    }
+                    executor.execute(() -> run(jobId, connection.id(), existingWindows, policy));
+                    return jobId;
                 }
-                executor.execute(() -> run(jobId, connection.id(), existingWindows));
-                return jobId;
             }
         }
-        Instant from = initial
-            ? now.atZone(ZoneOffset.UTC).minus(Period.ofYears(3)).toInstant()
-            : connection.lastSyncedAt().minus(Duration.ofMinutes(5));
+        Instant cutoff = policyService.cutoff(policy, now);
+        Instant from = fullSync
+            ? cutoff
+            : connection.lastSyncedAt().minus(Duration.ofMinutes(5)).isBefore(cutoff)
+                ? cutoff : connection.lastSyncedAt().minus(Duration.ofMinutes(5));
         UUID jobId = UUID.randomUUID();
-        String type = initial ? "INITIAL" : "INCREMENTAL";
-        List<DownloadWindow> windows = windows(from, now, initial);
+        List<DownloadWindow> windows = windows(from, now, fullSync);
         try {
             repository.createJob(jobId, connection.id(), type, from, now);
         } catch (org.springframework.dao.DataIntegrityViolationException exception) {
@@ -128,7 +147,7 @@ public class TradingJournalSyncService {
                 window.kind(), window.from(), window.to(), null, "REQUESTED", 0, null
             ))
             .toList();
-        executor.execute(() -> run(jobId, connection.id(), executionWindows));
+        executor.execute(() -> run(jobId, connection.id(), executionWindows, policy));
         return jobId;
     }
 
@@ -155,16 +174,33 @@ public class TradingJournalSyncService {
             result.add(new DownloadWindow("INCOME", cursor, end));
             cursor = end.plusMillis(1);
         } while (!cursor.isAfter(to));
+        cursor = from;
+        do {
+            Instant boundary = cursor.plus(Duration.ofDays(89));
+            Instant end = boundary.isBefore(to) ? boundary.minusMillis(1) : to;
+            result.add(new DownloadWindow("DEPOSIT", cursor, end));
+            result.add(new DownloadWindow("WITHDRAWAL", cursor, end));
+            cursor = end.plusMillis(1);
+        } while (!cursor.isAfter(to));
         return result;
     }
 
-    private void run(UUID jobId, long connectionId, List<DownloadWindowRecord> windows) {
+    private void run(
+        UUID jobId,
+        long connectionId,
+        List<DownloadWindowRecord> windows,
+        JournalPolicy policy
+    ) {
         repository.markJobRunning(jobId);
         try {
             ConnectionRecord connection = repository.findConnectionById(connectionId).orElseThrow();
             Credentials credentials = decrypt(connection);
             for (DownloadWindowRecord window : windows) {
                 if ("IMPORTED".equals(window.status())) continue;
+                if ("DEPOSIT".equals(window.kind()) || "WITHDRAWAL".equals(window.kind())) {
+                    importWalletWindow(jobId, connectionId, window, credentials);
+                    continue;
+                }
                 String id = window.downloadId();
                 if (!"POLLING".equals(window.status()) || id == null || id.isBlank()) {
                     if ("REQUESTING".equals(window.status()) || "REQUEST_UNCERTAIN".equals(window.status())) {
@@ -189,16 +225,38 @@ public class TradingJournalSyncService {
                 } else {
                     ledger = repository.saveLedgerEvents(connectionId, client.parseIncomeArchive(archive));
                 }
-                repository.addImportedCounts(jobId, fills, ledger);
+                repository.addImportedCounts(jobId, fills, ledger, 0, 0);
                 repository.updateDownload(jobId, window.kind(), window.from(), id, "IMPORTED");
             }
-            rebuild(connectionId);
-            repository.completeJob(jobId, connectionId);
+            Instant retentionAt = windows.stream().map(DownloadWindowRecord::to).max(Instant::compareTo)
+                .orElse(Instant.now());
+            retentionService.applyAndRebuild(connectionId, policy, retentionAt);
+            Instant coverageFrom = windows.stream().map(DownloadWindowRecord::from).min(Instant::compareTo)
+                .orElse(retentionAt);
+            repository.completeJob(jobId, connectionId, policy.tier().name(), coverageFrom, retentionAt);
         } catch (RuntimeException exception) {
             String code = exception instanceof BinanceJournalClientException clientException
                 ? clientException.getCode() : "TRADING_SYNC_FAILED";
             repository.failJob(jobId, code);
         }
+    }
+
+    private void importWalletWindow(
+        UUID jobId,
+        long connectionId,
+        DownloadWindowRecord window,
+        Credentials credentials
+    ) {
+        repository.updateDownload(jobId, window.kind(), window.from(), null, "REQUESTING");
+        var transactions = "DEPOSIT".equals(window.kind())
+            ? walletClient.deposits(window.from(), window.to(), credentials)
+            : walletClient.withdrawals(window.from(), window.to(), credentials);
+        int imported = repository.saveWalletTransactions(connectionId, transactions);
+        repository.addImportedCounts(
+            jobId, 0, 0, "DEPOSIT".equals(window.kind()) ? imported : 0,
+            "WITHDRAWAL".equals(window.kind()) ? imported : 0
+        );
+        repository.updateDownload(jobId, window.kind(), window.from(), null, "IMPORTED");
     }
 
     private byte[] awaitArchive(String kind, String id, Credentials credentials) {
@@ -226,58 +284,4 @@ public class TradingJournalSyncService {
         );
     }
 
-    private void rebuild(long connectionId) {
-        List<TradingFill> fills = repository.findAllFills(connectionId);
-        List<EpisodeDraft> episodes = reconstructor.reconstruct(fills);
-        Map<Long, TradingFill> fillById = fills.stream()
-            .collect(java.util.stream.Collectors.toMap(TradingFill::id, fill -> fill));
-        Map<Integer, BigDecimal> funding = allocateFunding(
-            episodes, fillById, repository.findFundingEvents(connectionId)
-        );
-        repository.replaceEpisodes(connectionId, episodes, funding);
-    }
-
-    private Map<Integer, BigDecimal> allocateFunding(
-        List<EpisodeDraft> episodes,
-        Map<Long, TradingFill> fillById,
-        List<TradingJournalRepository.LedgerRecord> fundingEvents
-    ) {
-        Map<Integer, BigDecimal> result = new HashMap<>();
-        for (var funding : fundingEvents) {
-            List<Integer> active = new ArrayList<>();
-            for (int index = 0; index < episodes.size(); index++) {
-                EpisodeDraft episode = episodes.get(index);
-                boolean within = !funding.occurredAt().isBefore(episode.openedAt())
-                    && (episode.closedAt() == null || funding.occurredAt().isBefore(episode.closedAt()));
-                if (within && episode.symbol().equals(funding.symbol())) active.add(index);
-            }
-            if (active.isEmpty()) continue;
-            Map<Integer, BigDecimal> quantities = new HashMap<>();
-            BigDecimal total = BigDecimal.ZERO;
-            for (Integer index : active) {
-                BigDecimal quantity = positionAt(episodes.get(index), fillById, funding.occurredAt());
-                quantities.put(index, quantity);
-                total = total.add(quantity);
-            }
-            BigDecimal allocated = BigDecimal.ZERO;
-            for (int offset = 0; offset < active.size(); offset++) {
-                int index = active.get(offset);
-                BigDecimal amount = offset == active.size() - 1
-                    ? funding.amount().subtract(allocated)
-                    : funding.amount().multiply(quantities.get(index)).divide(total, 18, RoundingMode.HALF_UP);
-                allocated = allocated.add(amount);
-                result.merge(index, amount, BigDecimal::add);
-            }
-        }
-        return result;
-    }
-
-    private BigDecimal positionAt(EpisodeDraft episode, Map<Long, TradingFill> fills, Instant time) {
-        BigDecimal result = BigDecimal.ZERO;
-        for (EventDraft event : episode.events()) {
-            TradingFill fill = fills.get(event.fillId());
-            if (fill != null && !fill.executedAt().isAfter(time)) result = event.positionQuantityAfter();
-        }
-        return result;
-    }
 }

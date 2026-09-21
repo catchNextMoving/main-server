@@ -8,6 +8,7 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.Statement;
 import java.time.Instant;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -24,9 +25,11 @@ import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeReconstructor;
 import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeActionAggregator;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ImportedFill;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ImportedLedgerEvent;
+import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ImportedWalletTransaction;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.DownloadWindow;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalApiException;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalQueryService;
+import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService;
 
 @Tag("medium")
 class TradingJournalRepositoryIntegrationTest {
@@ -136,6 +139,13 @@ class TradingJournalRepositoryIntegrationTest {
             assertThat(rebuilt.averageEntryPrice()).isEqualByComparingTo("60000.123456789012345678");
             assertThat(rebuilt.averageExitPrice()).isNull();
             assertThat(rebuilt.fillCount()).isOne();
+            repository.completeJob(jobId, connectionId, "FREE", from, to);
+            assertThat(repository.findConnectionCoverage(connectionId)).satisfies(coverage -> {
+                assertThat(coverage.lastSyncedJournalTier()).isEqualTo("FREE");
+                assertThat(coverage.coverageFrom()).isEqualTo(from);
+                assertThat(coverage.coverageTo()).isEqualTo(to);
+            });
+            assertThat(repository.findConnectionById(connectionId).orElseThrow().lastSyncedAt()).isEqualTo(to);
         } finally {
             flyway.clean();
         }
@@ -160,9 +170,9 @@ class TradingJournalRepositoryIntegrationTest {
                         id, google_sub, email, email_verified, nickname, name, status, role,
                         last_login_at, created_at, updated_at
                     ) values
-                        (1, 'sub-a', 'a@example.com', true, 'journal-a', 'User A', 'ACTIVE', 'USER',
+                        (1, 'sub-a', 'a@example.com', true, 'journal-a', 'User A', 'ACTIVE', 'ADMIN',
                             now(), now(), now()),
-                        (2, 'sub-b', 'b@example.com', true, 'journal-b', 'User B', 'ACTIVE', 'USER',
+                        (2, 'sub-b', 'b@example.com', true, 'journal-b', 'User B', 'ACTIVE', 'ADMIN',
                             now(), now(), now())
                     """);
                 statement.executeUpdate("""
@@ -188,7 +198,11 @@ class TradingJournalRepositoryIntegrationTest {
             JdbcTemplate jdbc = new JdbcTemplate(dataSource);
             TradingJournalRepository repository = new TradingJournalRepository(jdbc);
             TradingJournalQueryService query = new TradingJournalQueryService(
-                repository, new ObjectMapper(), new PositionEpisodeActionAggregator()
+                repository,
+                new ObjectMapper(),
+                new PositionEpisodeActionAggregator(),
+                new TradingJournalPolicyService(repository, Clock.systemUTC()),
+                Clock.systemUTC()
             );
             long connectionA = repository.upsertConnection(
                 1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "fingerprint-a"
@@ -213,6 +227,14 @@ class TradingJournalRepositoryIntegrationTest {
             )));
             repository.saveLedgerEvents(connectionB, List.of(new ImportedLedgerEvent(
                 301L, "TRANSFER", "USDT", "", new BigDecimal("20"), fillAtB.toEpochMilli()
+            )));
+            repository.saveWalletTransactions(connectionA, List.of(new ImportedWalletTransaction(
+                "DEPOSIT", "shared-record", "USDT", new BigDecimal("30"), null, "ETH",
+                "1", "COMPLETED", "tx-a", fillAtA, fillAtA.plusSeconds(60)
+            )));
+            repository.saveWalletTransactions(connectionB, List.of(new ImportedWalletTransaction(
+                "DEPOSIT", "shared-record", "USDT", new BigDecimal("40"), null, "ETH",
+                "1", "COMPLETED", "tx-b", fillAtB, fillAtB.plusSeconds(60)
             )));
             UUID jobA = UUID.randomUUID();
             UUID jobB = UUID.randomUUID();
@@ -267,6 +289,12 @@ class TradingJournalRepositoryIntegrationTest {
             assertThat(query.ledger(2L, fromEpochMs, toEpochMs, 30, null, null, null, null).items())
                 .singleElement()
                 .satisfies(event -> assertThat(event.amount()).isEqualByComparingTo("20"));
+            assertThat(query.walletTransactions(1L, null, null, 1, 10, null).items())
+                .singleElement()
+                .satisfies(event -> assertThat(event.amount()).isEqualByComparingTo("30"));
+            assertThat(query.walletTransactions(2L, null, null, 1, 10, null).items())
+                .singleElement()
+                .satisfies(event -> assertThat(event.amount()).isEqualByComparingTo("40"));
 
             var detailA = query.detail(1L, episodeA);
             var chart = detailA.events().getFirst().charts().get("5m");

@@ -98,6 +98,53 @@ public class TradingJournalRepository {
         return results.stream().findFirst();
     }
 
+    public Optional<String> findUserRole(long userAccountId) {
+        List<String> roles = jdbc.query(
+            "select role from user_account where id = ?",
+            (rs, row) -> rs.getString("role"),
+            userAccountId
+        );
+        return roles.stream().findFirst();
+    }
+
+    public Optional<JournalEntitlementRecord> findJournalEntitlement(long userAccountId) {
+        return jdbc.query("""
+            select user_account_id, tier, valid_from, valid_until, source,
+                   updated_by_user_account_id, created_at, updated_at
+            from trading_journal_entitlement where user_account_id = ?
+            """, (rs, row) -> new JournalEntitlementRecord(
+                rs.getLong("user_account_id"), rs.getString("tier"), instant(rs, "valid_from"),
+                nullableInstant(rs, "valid_until"), rs.getString("source"),
+                rs.getLong("updated_by_user_account_id"), instant(rs, "created_at"),
+                instant(rs, "updated_at")
+            ), userAccountId).stream().findFirst();
+    }
+
+    public JournalEntitlementRecord upsertJournalEntitlement(
+        long userAccountId,
+        String tier,
+        Instant validFrom,
+        Instant validUntil,
+        String source,
+        long actorUserAccountId
+    ) {
+        jdbc.update("""
+            insert into trading_journal_entitlement (
+                user_account_id, tier, valid_from, valid_until, source,
+                updated_by_user_account_id, created_at, updated_at
+            ) values (?, ?, ?, ?, ?, ?, current_timestamp, current_timestamp)
+            on conflict (user_account_id) do update set
+                tier = excluded.tier,
+                valid_from = excluded.valid_from,
+                valid_until = excluded.valid_until,
+                source = excluded.source,
+                updated_by_user_account_id = excluded.updated_by_user_account_id,
+                updated_at = current_timestamp
+            """, userAccountId, tier, Timestamp.from(validFrom),
+            validUntil == null ? null : Timestamp.from(validUntil), source, actorUserAccountId);
+        return findJournalEntitlement(userAccountId).orElseThrow();
+    }
+
     public void disableConnection(long userAccountId) {
         jdbc.update("""
             update trading_exchange_connection set encrypted_api_key = null, api_key_iv = null,
@@ -132,12 +179,14 @@ public class TradingJournalRepository {
     public Optional<SyncJobRecord> findJob(long connectionId, UUID jobId) {
         List<SyncJobRecord> results = jdbc.query("""
             select id, sync_type, status, requested_from, requested_to, imported_fill_count,
-                   imported_ledger_count, error_code, created_at, started_at, completed_at
+                   imported_ledger_count, imported_deposit_count, imported_withdrawal_count,
+                   error_code, created_at, started_at, completed_at
             from trading_sync_job where connection_id = ? and id = ?
             """, (rs, row) -> new SyncJobRecord(
                 rs.getObject("id", UUID.class), rs.getString("sync_type"), rs.getString("status"),
                 instant(rs, "requested_from"), instant(rs, "requested_to"),
                 rs.getInt("imported_fill_count"), rs.getInt("imported_ledger_count"),
+                rs.getInt("imported_deposit_count"), rs.getInt("imported_withdrawal_count"),
                 rs.getString("error_code"), instant(rs, "created_at"), nullableInstant(rs, "started_at"),
                 nullableInstant(rs, "completed_at")
             ), connectionId, jobId);
@@ -153,12 +202,12 @@ public class TradingJournalRepository {
         return ids.stream().findFirst();
     }
 
-    public Optional<UUID> findLatestFailedInitialJobId(long connectionId) {
+    public Optional<UUID> findLatestFailedFullJobId(long connectionId, String syncType) {
         List<UUID> ids = jdbc.query("""
             select id from trading_sync_job
-            where connection_id = ? and sync_type = 'INITIAL' and status = 'FAILED'
+            where connection_id = ? and sync_type = ? and status = 'FAILED'
             order by created_at desc limit 1
-            """, (rs, row) -> rs.getObject(1, UUID.class), connectionId);
+            """, (rs, row) -> rs.getObject(1, UUID.class), connectionId, syncType);
         return ids.stream().findFirst();
     }
 
@@ -196,22 +245,49 @@ public class TradingJournalRepository {
             """, downloadId, status, jobId, kind, Timestamp.from(from));
     }
 
-    public void addImportedCounts(UUID jobId, int fills, int ledger) {
+    public void addImportedCounts(UUID jobId, int fills, int ledger, int deposits, int withdrawals) {
         jdbc.update("""
             update trading_sync_job set imported_fill_count = imported_fill_count + ?,
-                imported_ledger_count = imported_ledger_count + ? where id = ?
-            """, fills, ledger, jobId);
+                imported_ledger_count = imported_ledger_count + ?,
+                imported_deposit_count = imported_deposit_count + ?,
+                imported_withdrawal_count = imported_withdrawal_count + ? where id = ?
+            """, fills, ledger, deposits, withdrawals, jobId);
     }
 
-    public void completeJob(UUID jobId, long connectionId) {
+    public void completeJob(
+        UUID jobId,
+        long connectionId,
+        String journalTier,
+        Instant coverageFrom,
+        Instant coverageTo
+    ) {
         jdbc.update("""
             update trading_sync_job set status = 'COMPLETED', error_code = null,
                 completed_at = current_timestamp where id = ?
             """, jobId);
         jdbc.update("""
-            update trading_exchange_connection set last_synced_at = current_timestamp, status = 'ACTIVE',
+            update trading_exchange_connection set last_synced_at = ?, status = 'ACTIVE',
+                last_synced_journal_tier = ?,
+                journal_coverage_from = case
+                    when journal_coverage_from is null or ? < journal_coverage_from then ?
+                    else journal_coverage_from end,
+                journal_coverage_to = case
+                    when journal_coverage_to is null or ? > journal_coverage_to then ?
+                    else journal_coverage_to end,
                 updated_at = current_timestamp where id = ?
-            """, connectionId);
+            """, Timestamp.from(coverageTo), journalTier, Timestamp.from(coverageFrom), Timestamp.from(coverageFrom),
+            Timestamp.from(coverageTo), Timestamp.from(coverageTo), connectionId);
+    }
+
+    public ConnectionCoverageRecord findConnectionCoverage(long connectionId) {
+        return jdbc.queryForObject("""
+            select last_synced_journal_tier, journal_coverage_from, journal_coverage_to
+            from trading_exchange_connection where id = ?
+            """, (rs, row) -> new ConnectionCoverageRecord(
+                rs.getString("last_synced_journal_tier"),
+                nullableInstant(rs, "journal_coverage_from"),
+                nullableInstant(rs, "journal_coverage_to")
+            ), connectionId);
     }
 
     public void failJob(UUID jobId, String code) {
@@ -268,6 +344,95 @@ public class TradingJournalRepository {
         return imported;
     }
 
+    public int saveWalletTransactions(long connectionId, List<ImportedWalletTransaction> events) {
+        int imported = 0;
+        for (ImportedWalletTransaction event : events) {
+            int inserted = jdbc.update("""
+                insert into trading_wallet_transaction (
+                    connection_id, direction, exchange_record_id, asset, amount, withdrawal_fee,
+                    network, status_original, status_normalized, tx_id, occurred_at, completed_at,
+                    created_at, updated_at
+                ) values (?, ?, ?, ?, ?, ?, nullif(?, ''), ?, ?, nullif(?, ''), ?, ?,
+                    current_timestamp, current_timestamp)
+                on conflict (connection_id, direction, exchange_record_id) do nothing
+                """, connectionId, event.direction(), event.recordId(), event.asset(), event.amount(),
+                event.withdrawalFee(), event.network(), event.statusOriginal(), event.statusNormalized(),
+                event.txId(), Timestamp.from(event.occurredAt()),
+                event.completedAt() == null ? null : Timestamp.from(event.completedAt()));
+            imported += inserted;
+            if (inserted == 0) {
+                jdbc.update("""
+                    update trading_wallet_transaction set asset = ?, amount = ?, withdrawal_fee = ?,
+                        network = nullif(?, ''), status_original = ?, status_normalized = ?,
+                        tx_id = nullif(?, ''), occurred_at = ?, completed_at = ?, updated_at = current_timestamp
+                    where connection_id = ? and direction = ? and exchange_record_id = ?
+                    """, event.asset(), event.amount(), event.withdrawalFee(), event.network(),
+                    event.statusOriginal(), event.statusNormalized(), event.txId(),
+                    Timestamp.from(event.occurredAt()),
+                    event.completedAt() == null ? null : Timestamp.from(event.completedAt()),
+                    connectionId, event.direction(), event.recordId());
+            }
+        }
+        return imported;
+    }
+
+    public long countWalletTransactions(
+        long connectionId,
+        Instant from,
+        Instant to,
+        String direction
+    ) {
+        StringBuilder sql = new StringBuilder(
+            "select count(*) from trading_wallet_transaction where connection_id = ?"
+        );
+        List<Object> args = new ArrayList<>(List.of(connectionId));
+        appendWalletFilters(sql, args, from, to, direction);
+        Long count = jdbc.queryForObject(sql.toString(), Long.class, args.toArray());
+        return count == null ? 0L : count;
+    }
+
+    public List<WalletTransactionRecord> findWalletTransactionPage(
+        long connectionId,
+        Instant from,
+        Instant to,
+        String direction,
+        int limit,
+        long offset
+    ) {
+        StringBuilder sql = new StringBuilder(
+            "select * from trading_wallet_transaction where connection_id = ?"
+        );
+        List<Object> args = new ArrayList<>(List.of(connectionId));
+        appendWalletFilters(sql, args, from, to, direction);
+        sql.append(" order by occurred_at desc, id desc limit ? offset ?");
+        args.add(limit);
+        args.add(offset);
+        return jdbc.query(sql.toString(), (rs, row) -> new WalletTransactionRecord(
+            rs.getLong("id"), rs.getString("direction"), rs.getString("exchange_record_id"),
+            rs.getString("asset"), rs.getBigDecimal("amount"), rs.getBigDecimal("withdrawal_fee"),
+            rs.getString("network"), rs.getString("status_original"), rs.getString("status_normalized"),
+            rs.getString("tx_id"), instant(rs, "occurred_at"), nullableInstant(rs, "completed_at")
+        ), args.toArray());
+    }
+
+    private void appendWalletFilters(
+        StringBuilder sql,
+        List<Object> args,
+        Instant from,
+        Instant to,
+        String direction
+    ) {
+        if (from != null) {
+            sql.append(" and occurred_at >= ? and occurred_at < ?");
+            args.add(Timestamp.from(from));
+            args.add(Timestamp.from(to));
+        }
+        if (direction != null) {
+            sql.append(" and direction = ?");
+            args.add(direction);
+        }
+    }
+
     public List<TradingFill> findAllFills(long connectionId) {
         return jdbc.query("""
             select f.*, s.symbol from trading_fill f join market_symbol s on s.id = f.market_symbol_id
@@ -280,6 +445,70 @@ public class TradingJournalRepository {
                 rs.getBigDecimal("quote_quantity"), rs.getBigDecimal("commission"),
                 rs.getString("commission_asset"), rs.getBigDecimal("realized_pnl"), rs.getBoolean("maker")
             ), connectionId);
+    }
+
+    public void pruneFillsTo(long connectionId, List<Long> retainedFillIds) {
+        jdbc.execute("""
+            create temporary table trading_retained_fill_id (
+                id bigint primary key
+            ) on commit drop
+            """);
+        if (!retainedFillIds.isEmpty()) {
+            jdbc.batchUpdate(
+                "insert into trading_retained_fill_id (id) values (?)",
+                retainedFillIds,
+                retainedFillIds.size(),
+                (statement, id) -> statement.setLong(1, id)
+            );
+        }
+        jdbc.update("""
+            delete from trading_position_episode e
+            where e.connection_id = ? and exists (
+                select 1 from trading_position_event pe
+                where pe.episode_id = e.id
+                  and not exists (select 1 from trading_retained_fill_id r where r.id = pe.fill_id)
+            )
+            """, connectionId);
+        jdbc.update("""
+            delete from trading_fill f where f.connection_id = ?
+              and not exists (select 1 from trading_retained_fill_id r where r.id = f.id)
+            """, connectionId);
+    }
+
+    public void pruneFinancialEvents(long connectionId, Instant cutoff, int maximumEvents) {
+        jdbc.update(
+            "delete from trading_ledger_event where connection_id = ? and occurred_at < ?",
+            connectionId, Timestamp.from(cutoff)
+        );
+        jdbc.update(
+            "delete from trading_wallet_transaction where connection_id = ? and occurred_at < ?",
+            connectionId, Timestamp.from(cutoff)
+        );
+        List<FinancialBoundary> boundary = jdbc.query("""
+            select occurred_at, source_order, source_id from (
+                select occurred_at, 0 source_order, id source_id
+                from trading_ledger_event where connection_id = ?
+                union all
+                select occurred_at, 1 source_order, id source_id
+                from trading_wallet_transaction where connection_id = ?
+            ) financial_event
+            order by occurred_at desc, source_order desc, source_id desc
+            offset ? limit 1
+            """, (rs, row) -> new FinancialBoundary(
+                instant(rs, "occurred_at"), rs.getInt("source_order"), rs.getLong("source_id")
+            ), connectionId, connectionId, maximumEvents);
+        if (boundary.isEmpty()) return;
+        FinancialBoundary firstDropped = boundary.getFirst();
+        jdbc.update("""
+            delete from trading_ledger_event where connection_id = ?
+              and (occurred_at, 0, id) <= (?, ?, ?)
+            """, connectionId, Timestamp.from(firstDropped.occurredAt()),
+            firstDropped.sourceOrder(), firstDropped.sourceId());
+        jdbc.update("""
+            delete from trading_wallet_transaction where connection_id = ?
+              and (occurred_at, 1, id) <= (?, ?, ?)
+            """, connectionId, Timestamp.from(firstDropped.occurredAt()),
+            firstDropped.sourceOrder(), firstDropped.sourceId());
     }
 
     @Transactional
@@ -748,9 +977,29 @@ public class TradingJournalRepository {
     ) {
     }
 
+    public record JournalEntitlementRecord(
+        long userAccountId,
+        String tier,
+        Instant validFrom,
+        Instant validUntil,
+        String source,
+        long updatedByUserAccountId,
+        Instant createdAt,
+        Instant updatedAt
+    ) {
+    }
+
     public record SyncJobRecord(
         UUID id, String type, String status, Instant from, Instant to, int importedFills,
-        int importedLedgerEvents, String errorCode, Instant createdAt, Instant startedAt, Instant completedAt
+        int importedLedgerEvents, int importedDeposits, int importedWithdrawals,
+        String errorCode, Instant createdAt, Instant startedAt, Instant completedAt
+    ) {
+    }
+
+    public record ConnectionCoverageRecord(
+        String lastSyncedJournalTier,
+        Instant coverageFrom,
+        Instant coverageTo
     ) {
     }
 
@@ -774,6 +1023,40 @@ public class TradingJournalRepository {
         long transactionId, String incomeType, String asset, String symbol, BigDecimal amount,
         long occurredAtEpochMs
     ) {
+    }
+
+    public record ImportedWalletTransaction(
+        String direction,
+        String recordId,
+        String asset,
+        BigDecimal amount,
+        BigDecimal withdrawalFee,
+        String network,
+        String statusOriginal,
+        String statusNormalized,
+        String txId,
+        Instant occurredAt,
+        Instant completedAt
+    ) {
+    }
+
+    public record WalletTransactionRecord(
+        long id,
+        String direction,
+        String recordId,
+        String asset,
+        BigDecimal amount,
+        BigDecimal withdrawalFee,
+        String network,
+        String statusOriginal,
+        String statusNormalized,
+        String txId,
+        Instant occurredAt,
+        Instant completedAt
+    ) {
+    }
+
+    private record FinancialBoundary(Instant occurredAt, int sourceOrder, long sourceId) {
     }
 
     public record LedgerRecord(String symbol, BigDecimal amount, Instant occurredAt) {

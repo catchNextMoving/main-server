@@ -113,6 +113,18 @@ public class TradingJournalController {
         return queryService.ledger(userId(principal), from, to, limit, cursor, page, size, eventType);
     }
 
+    @GetMapping("/wallet-transactions")
+    public TradingJournalResponses.WalletTransactionPage walletTransactions(
+        @AuthenticationPrincipal OAuth2User principal,
+        @RequestParam(required = false) Long from,
+        @RequestParam(required = false) Long to,
+        @RequestParam(defaultValue = "1") int page,
+        @RequestParam(defaultValue = "10") int size,
+        @RequestParam(required = false) String direction
+    ) {
+        return queryService.walletTransactions(userId(principal), from, to, page, size, direction);
+    }
+
     @GetMapping("/episodes/{episodeId}")
     public TradingJournalResponses.EpisodeDetail detail(
         @AuthenticationPrincipal OAuth2User principal,
