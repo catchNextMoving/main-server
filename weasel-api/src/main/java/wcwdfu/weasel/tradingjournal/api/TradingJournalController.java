@@ -130,8 +130,8 @@ public class TradingJournalController {
     @GetMapping("/summary")
     public TradingJournalResponses.Summary summary(
         @AuthenticationPrincipal OAuth2User principal,
-        @RequestParam long from,
-        @RequestParam long to
+        @RequestParam(required = false) Long from,
+        @RequestParam(required = false) Long to
     ) {
         return queryService.summary(userId(principal), from, to);
     }

@@ -463,15 +463,17 @@ public class TradingJournalRepository {
         return results.stream().findFirst();
     }
 
-    public List<EventRecord> findEpisodeEvents(long episodeId) {
+    public List<EventRecord> findEpisodeEvents(long connectionId, long episodeId) {
         return jdbc.query("""
             select pe.event_sequence, pe.event_type, pe.allocated_quantity, pe.position_quantity_after,
                    pe.allocated_realized_pnl, pe.allocated_commission,
                    f.id fill_id, f.exchange_trade_id, f.exchange_order_id, f.executed_at_epoch_ms,
                    f.executed_at, f.side, f.position_side, f.price, f.quantity, f.quote_quantity,
                    f.commission, f.commission_asset, f.realized_pnl, f.maker
-            from trading_position_event pe join trading_fill f on f.id = pe.fill_id
-            where pe.episode_id = ? order by pe.event_sequence
+            from trading_position_event pe
+            join trading_position_episode e on e.id = pe.episode_id
+            join trading_fill f on f.id = pe.fill_id
+            where e.connection_id = ? and pe.episode_id = ? order by pe.event_sequence
             """, (rs, row) -> new EventRecord(
                 rs.getInt("event_sequence"), rs.getString("event_type"), rs.getBigDecimal("allocated_quantity"),
                 rs.getBigDecimal("position_quantity_after"), rs.getBigDecimal("allocated_realized_pnl"),
@@ -481,7 +483,7 @@ public class TradingJournalRepository {
                 rs.getString("position_side"), rs.getBigDecimal("price"), rs.getBigDecimal("quantity"),
                 rs.getBigDecimal("quote_quantity"), rs.getBigDecimal("commission"),
                 rs.getString("commission_asset"), rs.getBigDecimal("realized_pnl"), rs.getBoolean("maker")
-            ), episodeId);
+            ), connectionId, episodeId);
     }
 
     public List<CandleRecord> findCandles(long marketSymbolId, String timeframe, Instant executedAt, int limit) {

@@ -4,6 +4,8 @@ All endpoints are under `/api/v1/trading-journal` and use the authenticated sess
 
 Users must create a Binance key with trading and withdrawal disabled. The server validates it with a read-only account request, but users must still verify permission toggles in the Binance console.
 
+The current model allows at most one `BINANCE + USD_M_FUTURES` connection per user. Reconnecting replaces that user's stored credentials. Connections, sync status, episode lists/details/notes, and ledger entries are all scoped through the authenticated `userAccountId`; one user cannot read or mutate another user's resources by supplying their IDs.
+
 ## Endpoints
 
 - `POST /connection`, `GET /connection`, `DELETE /connection`
@@ -20,7 +22,9 @@ An initial sync fixes its upper bound and divides at most three years into three
 
 Retrying a failed initial sync resumes the most recent failed initial job instead of creating six replacement windows. Imported windows are skipped, polling windows reuse their stored `downloadId`, and only windows that remain `REQUESTED` create a new archive request. `REQUESTING` and `REQUEST_UNCERTAIN` windows are never automatically resubmitted because doing so could consume the monthly quota twice. Archive downloads allow HTTPS Binance hosts and the explicitly known Binance CloudFront distribution only. The CSV parser accepts both API-style camelCase headers and the human-readable headers, BOM, UTC date-time strings, and asset-suffixed amounts returned by live download archives.
 
-Episode pages use stable `(openedAt DESC, id DESC)` keyset pagination and optional `symbol`, `positionSide`, and `outcome` filters. Ledger pages use `(occurredAt DESC, id DESC)` and optional `eventType=FUNDING_FEE|FUTURES_WALLET_TRANSFER|OTHER`. Each cursor fixes the first-page snapshot and complete filter hash. `from` is inclusive and `to` is exclusive.
+The frontend defaults to the most recent month and lets users choose presets or a custom range of at most three calendar years. `from` and `to` are required epoch-millisecond parameters on episode, ledger, and summary range queries. `from` is inclusive, `to` is exclusive, `from < to`, and the range must not exceed three calendar years; violations return `TRADING_INVALID_REQUEST`. The UI presents the end date as inclusive and converts it to the next boundary for the exclusive API `to` value.
+
+Episode pages filter by the initial-entry `openedAt` and use stable `(openedAt DESC, id DESC)` keyset pagination with optional `symbol`, `positionSide`, and `outcome` filters. Ledger pages filter by `occurredAt`, use `(occurredAt DESC, id DESC)`, and accept optional `eventType=FUNDING_FEE|FUTURES_WALLET_TRANSFER|OTHER`. Each cursor fixes the first-page snapshot and complete filter hash. Summary trade PnL and commission use fill `executedAt`; funding and futures-wallet transfers use ledger-event `occurredAt`.
 
 `GET /connection` includes `activeSyncId`. `GET /sync/{syncId}` includes `completedWindows`, `totalWindows`, and every TRADE/INCOME window with its range, status, attempt count, and public error code, allowing progress restoration after refresh.
 
@@ -53,11 +57,12 @@ Episode pages use stable `(openedAt DESC, id DESC)` keyset pagination and option
 
 ## Event chart policy
 
-- `INITIAL_ENTRY` and `FINAL_EXIT`: up to 120 candles for each of `5m`, `1h`, `4h`, `1d`, and `1w`.
-- `SCALE_IN` and `PARTIAL_EXIT`: up to 120 `5m` candles.
+- `INITIAL_ENTRY` and `FINAL_EXIT`: up to 240 candles for each of `5m`, `1h`, `4h`, `1d`, and `1w`.
+- `SCALE_IN` and `PARTIAL_EXIT`: up to 240 `5m` candles.
 - Candles are ascending and end with the candle containing the fill.
 - Candle times follow the existing market API and use epoch seconds.
 - The separate marker preserves the exact fill `executedAtEpochMs` and price.
+- Rendering the marker dot and positioning it on the chart are frontend responsibilities.
 
 ```json
 {
