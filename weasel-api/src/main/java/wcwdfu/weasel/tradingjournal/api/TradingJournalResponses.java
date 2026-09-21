@@ -97,7 +97,21 @@ public final class TradingJournalResponses {
     ) {
     }
 
-    public record Chart(String timeframe, FillMarker marker, List<Candle> candles) {
+    public record Chart(
+        String timeframe,
+        FillMarker marker,
+        List<Candle> candles,
+        int continuationStartIndex,
+        FillMarker finalExitMarker,
+        ChartContinuationStatus continuationStatus
+    ) {
+    }
+
+    public enum ChartContinuationStatus {
+        NONE,
+        FINAL_EXIT_INCLUDED,
+        CAPPED_120,
+        OPEN_POSITION_120
     }
 
     public record FillMarker(long executedAtEpochMs, BigDecimal price) {

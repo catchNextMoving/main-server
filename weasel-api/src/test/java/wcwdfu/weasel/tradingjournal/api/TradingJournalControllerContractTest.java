@@ -235,7 +235,9 @@ class TradingJournalControllerContractTest {
             "4102:10-19", 3, "FINAL_EXIT", 881L, 10, new BigDecimal("0.5"),
             new BigDecimal("60123.45"), new BigDecimal("42.10"), new BigDecimal("0.28"),
             1_789_691_402_100L, 1_789_691_402_999L, BigDecimal.ZERO, true, 19,
-            Map.of("5m", new TradingJournalResponses.Chart("5m", marker, List.of()))
+            Map.of("5m", new TradingJournalResponses.Chart(
+                "5m", marker, List.of(), 0, null, TradingJournalResponses.ChartContinuationStatus.NONE
+            ))
         );
         when(query.detail(7L, 4102L)).thenReturn(
             new TradingJournalResponses.EpisodeDetail(episode, List.of(), List.of(action))
@@ -262,7 +264,10 @@ class TradingJournalControllerContractTest {
             .andExpect(jsonPath("$.actions[0].representativeEventSequence").value(19))
             .andExpect(jsonPath("$.actions[0].charts.5m.marker.executedAtEpochMs")
                 .value(1_789_691_402_999L))
-            .andExpect(jsonPath("$.actions[0].charts.5m.marker.price").value(60123.45));
+            .andExpect(jsonPath("$.actions[0].charts.5m.marker.price").value(60123.45))
+            .andExpect(jsonPath("$.actions[0].charts.5m.continuationStartIndex").value(0))
+            .andExpect(jsonPath("$.actions[0].charts.5m.finalExitMarker").doesNotExist())
+            .andExpect(jsonPath("$.actions[0].charts.5m.continuationStatus").value("NONE"));
     }
 
     private static final class OAuth2PrincipalResolver

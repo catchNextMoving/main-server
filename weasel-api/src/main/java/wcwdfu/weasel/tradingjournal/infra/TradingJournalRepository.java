@@ -560,13 +560,42 @@ public class TradingJournalRepository {
             from kline_candle
             where market_symbol_id = ? and interval_code = ? and open_time <= ?
             order by open_time desc limit ?
-            """, (rs, row) -> new CandleRecord(
-                instant(rs, "open_time"), instant(rs, "close_time"), rs.getBigDecimal("open_price"),
-                rs.getBigDecimal("high_price"), rs.getBigDecimal("low_price"),
-                rs.getBigDecimal("close_price"), rs.getBigDecimal("volume")
-            ), marketSymbolId, timeframe, Timestamp.from(executedAt), limit));
+            """, (rs, row) -> candle(rs), marketSymbolId, timeframe, Timestamp.from(executedAt), limit));
         java.util.Collections.reverse(candles);
         return candles;
+    }
+
+    public List<CandleRecord> findCandlesAfter(
+        long marketSymbolId,
+        String timeframe,
+        Instant executedAt,
+        Instant finalExitAt,
+        int limit
+    ) {
+        if (finalExitAt == null) {
+            return jdbc.query("""
+                select open_time, close_time, open_price, high_price, low_price, close_price, volume
+                from kline_candle
+                where market_symbol_id = ? and interval_code = ? and open_time > ?
+                order by open_time asc limit ?
+                """, (rs, row) -> candle(rs),
+                marketSymbolId, timeframe, Timestamp.from(executedAt), limit);
+        }
+        return jdbc.query("""
+            select open_time, close_time, open_price, high_price, low_price, close_price, volume
+            from kline_candle
+            where market_symbol_id = ? and interval_code = ? and open_time > ? and open_time <= ?
+            order by open_time asc limit ?
+            """, (rs, row) -> candle(rs),
+            marketSymbolId, timeframe, Timestamp.from(executedAt), Timestamp.from(finalExitAt), limit);
+    }
+
+    private CandleRecord candle(ResultSet rs) throws SQLException {
+        return new CandleRecord(
+            instant(rs, "open_time"), instant(rs, "close_time"), rs.getBigDecimal("open_price"),
+            rs.getBigDecimal("high_price"), rs.getBigDecimal("low_price"),
+            rs.getBigDecimal("close_price"), rs.getBigDecimal("volume")
+        );
     }
 
     public List<DailyFinancialRecord> dailyTradeFinancials(long connectionId, Instant from, Instant to) {

@@ -38,6 +38,7 @@ public class TradingJournalQueryService {
     private static final int DEFAULT_PAGE_SIZE = 10;
     private static final int MAX_RANGE_YEARS = 3;
     private static final int CHART_CANDLE_LIMIT = 240;
+    private static final int ENTRY_CONTINUATION_CANDLE_LIMIT = 120;
     private static final List<String> FULL_CHART_TIMEFRAMES = List.of("5m", "1h", "4h", "1d", "1w");
     private final TradingJournalRepository repository;
     private final ObjectMapper objectMapper;
@@ -216,21 +217,28 @@ public class TradingJournalQueryService {
             .toList();
         Map<Integer, TradingJournalResponses.Event> eventsBySequence = events.stream()
             .collect(java.util.stream.Collectors.toMap(TradingJournalResponses.Event::sequence, event -> event));
-        var actions = actionAggregator.aggregate(eventRecords.stream()
+        List<ActionDraft> actionDrafts = actionAggregator.aggregate(eventRecords.stream()
                 .map(event -> new ActionEvent(
                     event.sequence(), event.type(), event.orderId(), event.executedAtEpochMs(), event.price(),
                     event.allocatedQuantity(), event.allocatedRealizedPnl(), event.allocatedCommission(),
                     event.positionQuantityAfter()
                 ))
-                .toList())
-            .stream()
+                .toList());
+        ActionDraft finalExitAction = actionDrafts.stream()
+            .filter(action -> "FINAL_EXIT".equals(action.type()))
+            .findFirst()
+            .orElse(null);
+        var actions = actionDrafts.stream()
             .map(action -> new TradingJournalResponses.PresentationAction(
                 actionId(episode.id(), action), action.sequence(), action.type(), action.orderId(), action.fillCount(),
                 action.totalAllocatedQuantity(), action.weightedAveragePrice(),
                 action.summedAllocatedRealizedPnl(), action.summedAllocatedCommission(),
                 action.firstExecutedAtEpochMs(), action.lastExecutedAtEpochMs(),
                 action.positionQuantityAfter(), action.aggregated(), action.representativeEventSequence(),
-                actionCharts(action, eventsBySequence.get(action.representativeEventSequence()).charts())
+                actionCharts(
+                    episode, action, finalExitAction,
+                    eventsBySequence.get(action.representativeEventSequence()).charts()
+                )
             ))
             .toList();
         return new TradingJournalResponses.EpisodeDetail(episode(episode), events, actions);
@@ -241,18 +249,83 @@ public class TradingJournalQueryService {
     }
 
     private Map<String, TradingJournalResponses.Chart> actionCharts(
+        EpisodeRecord episode,
         ActionDraft action,
+        ActionDraft finalExitAction,
         Map<String, TradingJournalResponses.Chart> sourceCharts
     ) {
+        if ("INITIAL_ENTRY".equals(action.type())) {
+            return initialEntryActionCharts(episode, action, finalExitAction);
+        }
         Map<String, TradingJournalResponses.Chart> charts = new LinkedHashMap<>();
         var marker = new TradingJournalResponses.FillMarker(
             action.lastExecutedAtEpochMs(), action.weightedAveragePrice()
         );
         sourceCharts.forEach((timeframe, chart) -> charts.put(
             timeframe,
-            new TradingJournalResponses.Chart(timeframe, marker, chart.candles())
+            new TradingJournalResponses.Chart(
+                timeframe, marker, chart.candles(), chart.candles().size(), null,
+                TradingJournalResponses.ChartContinuationStatus.NONE
+            )
         ));
         return charts;
+    }
+
+    private Map<String, TradingJournalResponses.Chart> initialEntryActionCharts(
+        EpisodeRecord episode,
+        ActionDraft action,
+        ActionDraft finalExitAction
+    ) {
+        Map<String, TradingJournalResponses.Chart> charts = new LinkedHashMap<>();
+        Instant entryAt = Instant.ofEpochMilli(action.lastExecutedAtEpochMs());
+        Instant finalExitAt = finalExitAction == null
+            ? episode.closedAt()
+            : Instant.ofEpochMilli(finalExitAction.lastExecutedAtEpochMs());
+        boolean openPosition = episode.closedAt() == null;
+        var entryMarker = new TradingJournalResponses.FillMarker(
+            action.lastExecutedAtEpochMs(), action.weightedAveragePrice()
+        );
+        for (String timeframe : FULL_CHART_TIMEFRAMES) {
+            var context = repository.findCandles(
+                episode.marketSymbolId(), timeframe, entryAt, CHART_CANDLE_LIMIT
+            );
+            var continuation = repository.findCandlesAfter(
+                episode.marketSymbolId(), timeframe, entryAt, finalExitAt, ENTRY_CONTINUATION_CANDLE_LIMIT
+            );
+            List<TradingJournalResponses.Candle> candles = new ArrayList<>(context.size() + continuation.size());
+            context.stream().map(this::candle).forEach(candles::add);
+            int continuationStartIndex = candles.size();
+            continuation.stream().map(this::candle).forEach(candles::add);
+            boolean finalExitIncluded = !openPosition && finalExitAction != null
+                && (context.stream().anyMatch(candle -> contains(candle, finalExitAt))
+                    || continuation.stream().anyMatch(candle -> contains(candle, finalExitAt)));
+            TradingJournalResponses.FillMarker finalExitMarker = finalExitIncluded
+                ? new TradingJournalResponses.FillMarker(
+                    finalExitAction.lastExecutedAtEpochMs(), finalExitAction.weightedAveragePrice()
+                )
+                : null;
+            TradingJournalResponses.ChartContinuationStatus continuationStatus = openPosition
+                ? TradingJournalResponses.ChartContinuationStatus.OPEN_POSITION_120
+                : finalExitIncluded
+                    ? TradingJournalResponses.ChartContinuationStatus.FINAL_EXIT_INCLUDED
+                    : TradingJournalResponses.ChartContinuationStatus.CAPPED_120;
+            charts.put(timeframe, new TradingJournalResponses.Chart(
+                timeframe, entryMarker, List.copyOf(candles), continuationStartIndex,
+                finalExitMarker, continuationStatus
+            ));
+        }
+        return charts;
+    }
+
+    private boolean contains(TradingJournalRepository.CandleRecord candle, Instant executedAt) {
+        return !executedAt.isBefore(candle.openTime()) && !executedAt.isAfter(candle.closeTime());
+    }
+
+    private TradingJournalResponses.Candle candle(TradingJournalRepository.CandleRecord candle) {
+        return new TradingJournalResponses.Candle(
+            candle.openTime().getEpochSecond(), candle.closeTime().getEpochSecond(), candle.open(),
+            candle.high(), candle.low(), candle.close(), candle.volume()
+        );
     }
 
     @Transactional
@@ -309,14 +382,14 @@ public class TradingJournalQueryService {
                 episode.marketSymbolId(), timeframe, event.executedAt(), CHART_CANDLE_LIMIT
             )
                 .stream()
-                .map(candle -> new TradingJournalResponses.Candle(
-                    candle.openTime().getEpochSecond(), candle.closeTime().getEpochSecond(), candle.open(),
-                    candle.high(), candle.low(), candle.close(), candle.volume()
-                )).toList();
+                .map(this::candle).toList();
             charts.put(timeframe, new TradingJournalResponses.Chart(
                 timeframe,
                 new TradingJournalResponses.FillMarker(event.executedAtEpochMs(), event.price()),
-                candles
+                candles,
+                candles.size(),
+                null,
+                TradingJournalResponses.ChartContinuationStatus.NONE
             ));
         }
         return new TradingJournalResponses.Event(

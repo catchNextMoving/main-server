@@ -34,6 +34,45 @@ class PositionEpisodeActionAggregatorTest {
     }
 
     @Test
+    void splitInitialEntryOrderBecomesOneInitialEntryAction() {
+        var actions = aggregator.aggregate(List.of(
+            event(0, "INITIAL_ENTRY", 700L, 1_000L, "100", "0.2", "0", "0.01", "0.2"),
+            event(1, "SCALE_IN", 700L, 1_100L, "110", "0.3", "0", "0.02", "0.5"),
+            event(2, "SCALE_IN", 701L, 2_000L, "120", "0.1", "0", "0.01", "0.6")
+        ));
+
+        assertThat(actions).hasSize(2);
+        assertThat(actions.getFirst()).satisfies(action -> {
+            assertThat(action.sequence()).isZero();
+            assertThat(action.type()).isEqualTo("INITIAL_ENTRY");
+            assertThat(action.orderId()).isEqualTo(700L);
+            assertThat(action.fillCount()).isEqualTo(2);
+            assertThat(action.totalAllocatedQuantity()).isEqualByComparingTo("0.5");
+            assertThat(action.weightedAveragePrice()).isEqualByComparingTo("106");
+            assertThat(action.representativeEventSequence()).isOne();
+        });
+        assertThat(actions.get(1).type()).isEqualTo("SCALE_IN");
+        assertThat(actions.get(1).orderId()).isEqualTo(701L);
+    }
+
+    @Test
+    void consecutiveScaleInFillsGroupOnlyWithinTheSameLaterOrder() {
+        var actions = aggregator.aggregate(List.of(
+            event(0, "INITIAL_ENTRY", 700L, 1_000L, "100", "0.2", "0", "0.01", "0.2"),
+            event(1, "SCALE_IN", 701L, 2_000L, "110", "0.1", "0", "0.01", "0.3"),
+            event(2, "SCALE_IN", 701L, 2_100L, "112", "0.1", "0", "0.01", "0.4"),
+            event(3, "SCALE_IN", 702L, 2_200L, "114", "0.1", "0", "0.01", "0.5")
+        ));
+
+        assertThat(actions).extracting(PositionEpisodeActionAggregator.ActionDraft::type)
+            .containsExactly("INITIAL_ENTRY", "SCALE_IN", "SCALE_IN");
+        assertThat(actions.get(1).fillCount()).isEqualTo(2);
+        assertThat(actions.get(1).orderId()).isEqualTo(701L);
+        assertThat(actions.get(2).fillCount()).isOne();
+        assertThat(actions.get(2).orderId()).isEqualTo(702L);
+    }
+
+    @Test
     void partialOrderFollowedByFinalOrderRemainTwoActions() {
         var actions = aggregator.aggregate(List.of(
             event(0, "PARTIAL_EXIT", 100L, 1_000L, "100", "0.5", "5", "0.1", "0.5"),

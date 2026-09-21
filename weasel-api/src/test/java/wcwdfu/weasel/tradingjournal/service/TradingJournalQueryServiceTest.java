@@ -2,18 +2,30 @@ package wcwdfu.weasel.tradingjournal.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
+import wcwdfu.weasel.tradingjournal.api.TradingJournalResponses.ChartContinuationStatus;
 import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeActionAggregator;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository;
+import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.CandleRecord;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ConnectionRecord;
+import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.EpisodeRecord;
+import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.EventRecord;
 
 class TradingJournalQueryServiceTest {
 
@@ -129,11 +141,144 @@ class TradingJournalQueryServiceTest {
         verifyNoInteractions(repository);
     }
 
+    @Test
+    void initialEntryActionIncludesFinalExitAtTimeframeBoundaryAcrossEveryTimeframe() {
+        connection();
+        Instant entryAt = Instant.parse("2026-01-01T00:02:00Z");
+        Instant exitAt = Instant.parse("2026-01-01T00:05:00Z");
+        when(repository.findEpisode(11L, 99L)).thenReturn(Optional.of(episode(entryAt, exitAt)));
+        when(repository.findEpisodeEvents(11L, 99L)).thenReturn(List.of(
+            event(0, "INITIAL_ENTRY", 700L, entryAt, "0.25", "100"),
+            event(1, "SCALE_IN", 700L, entryAt.plusSeconds(1), "0.5", "104"),
+            event(2, "PARTIAL_EXIT", 800L, exitAt.minusSeconds(1), "0.25", "108"),
+            event(3, "FINAL_EXIT", 800L, exitAt, "0", "112")
+        ));
+        when(repository.findCandles(anyLong(), anyString(), any(Instant.class), anyInt()))
+            .thenReturn(List.of(candle(
+                Instant.parse("2026-01-01T00:00:00Z"), Instant.parse("2026-01-01T00:04:59.999Z")
+            )));
+        when(repository.findCandlesAfter(
+            anyLong(), anyString(), any(Instant.class), nullable(Instant.class), anyInt()
+        )).thenReturn(List.of(candle(exitAt, exitAt.plusSeconds(299))));
+
+        var result = service.detail(7L, 99L);
+
+        assertThat(result.actions().getFirst().type()).isEqualTo("INITIAL_ENTRY");
+        assertThat(result.actions().getFirst().fillCount()).isEqualTo(2);
+        assertThat(result.actions().getFirst().charts()).containsOnlyKeys("5m", "1h", "4h", "1d", "1w");
+        assertThat(result.actions().getFirst().charts().values()).allSatisfy(chart -> {
+            assertThat(chart.marker().executedAtEpochMs()).isEqualTo(entryAt.plusSeconds(1).toEpochMilli());
+            assertThat(chart.marker().price()).isEqualByComparingTo("102");
+            assertThat(chart.continuationStartIndex()).isOne();
+            assertThat(chart.candles()).hasSize(2);
+            assertThat(chart.continuationStatus()).isEqualTo(ChartContinuationStatus.FINAL_EXIT_INCLUDED);
+            assertThat(chart.finalExitMarker()).isNotNull();
+            assertThat(chart.finalExitMarker().executedAtEpochMs()).isEqualTo(exitAt.toEpochMilli());
+            assertThat(chart.finalExitMarker().price()).isEqualByComparingTo("110");
+        });
+        assertThat(result.events().getFirst().charts().values()).allSatisfy(chart -> {
+            assertThat(chart.candles()).hasSize(1);
+            assertThat(chart.continuationStartIndex()).isOne();
+            assertThat(chart.finalExitMarker()).isNull();
+            assertThat(chart.continuationStatus()).isEqualTo(ChartContinuationStatus.NONE);
+        });
+        assertThat(result.actions().getLast().charts().values()).allSatisfy(chart ->
+            assertThat(chart.continuationStatus()).isEqualTo(ChartContinuationStatus.NONE)
+        );
+    }
+
+    @Test
+    void closedInitialEntryActionStopsAfterOneHundredTwentyCandlesWhenExitIsBeyondCap() {
+        connection();
+        Instant entryAt = Instant.parse("2026-01-01T00:02:00Z");
+        Instant exitAt = entryAt.plusSeconds(121L * 300L);
+        when(repository.findEpisode(11L, 99L)).thenReturn(Optional.of(episode(entryAt, exitAt)));
+        when(repository.findEpisodeEvents(11L, 99L)).thenReturn(List.of(
+            event(0, "INITIAL_ENTRY", 700L, entryAt, "1", "100"),
+            event(1, "FINAL_EXIT", 800L, exitAt, "0", "110")
+        ));
+        when(repository.findCandles(anyLong(), anyString(), any(Instant.class), anyInt()))
+            .thenReturn(List.of(candle(entryAt.minusSeconds(120), entryAt.plusSeconds(179))));
+        List<CandleRecord> continuation = new ArrayList<>();
+        for (int index = 1; index <= 120; index++) {
+            Instant openTime = entryAt.plusSeconds(index * 300L);
+            continuation.add(candle(openTime, openTime.plusSeconds(299)));
+        }
+        when(repository.findCandlesAfter(
+            anyLong(), anyString(), any(Instant.class), nullable(Instant.class), anyInt()
+        )).thenReturn(continuation);
+
+        var chart = service.detail(7L, 99L).actions().getFirst().charts().get("5m");
+
+        assertThat(chart.continuationStartIndex()).isOne();
+        assertThat(chart.candles()).hasSize(121);
+        assertThat(chart.continuationStatus()).isEqualTo(ChartContinuationStatus.CAPPED_120);
+        assertThat(chart.finalExitMarker()).isNull();
+    }
+
+    @Test
+    void openInitialEntryActionIncludesAvailableContinuationWithoutExitMarker() {
+        connection();
+        Instant entryAt = Instant.parse("2026-01-01T00:02:00Z");
+        when(repository.findEpisode(11L, 99L)).thenReturn(Optional.of(episode(entryAt, null)));
+        when(repository.findEpisodeEvents(11L, 99L)).thenReturn(List.of(
+            event(0, "INITIAL_ENTRY", 700L, entryAt, "1", "100")
+        ));
+        when(repository.findCandles(anyLong(), anyString(), any(Instant.class), anyInt()))
+            .thenReturn(List.of(candle(entryAt.minusSeconds(120), entryAt.plusSeconds(179))));
+        when(repository.findCandlesAfter(
+            anyLong(), anyString(), any(Instant.class), nullable(Instant.class), anyInt()
+        )).thenReturn(List.of(
+            candle(entryAt.plusSeconds(300), entryAt.plusSeconds(599)),
+            candle(entryAt.plusSeconds(600), entryAt.plusSeconds(899))
+        ));
+
+        var chart = service.detail(7L, 99L).actions().getFirst().charts().get("5m");
+
+        assertThat(chart.continuationStartIndex()).isOne();
+        assertThat(chart.candles()).hasSize(3);
+        assertThat(chart.continuationStatus()).isEqualTo(ChartContinuationStatus.OPEN_POSITION_120);
+        assertThat(chart.finalExitMarker()).isNull();
+    }
+
     private void connection() {
         when(repository.findConnection(7L)).thenReturn(Optional.of(new ConnectionRecord(
             11L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4},
             "fingerprint", "ACTIVE", null, Instant.parse("2026-01-01T00:00:00Z")
         )));
+    }
+
+    private EpisodeRecord episode(Instant openedAt, Instant closedAt) {
+        return new EpisodeRecord(
+            99L, 1L, "BTCUSDT", "BOTH", "LONG", closedAt == null ? "OPEN" : "CLOSED",
+            openedAt, closedAt, BigDecimal.ONE, closedAt == null ? BigDecimal.ZERO : BigDecimal.ONE,
+            new BigDecimal("100"), closedAt == null ? null : new BigDecimal("110"),
+            closedAt == null ? 1 : 2, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+            "USDT", "{}", true, "ALLOCATED", closedAt == null ? null : "BREAKEVEN", null
+        );
+    }
+
+    private EventRecord event(
+        int sequence,
+        String type,
+        long orderId,
+        Instant executedAt,
+        String positionQuantityAfter,
+        String price
+    ) {
+        return new EventRecord(
+            sequence, type, BigDecimal.ONE, new BigDecimal(positionQuantityAfter), BigDecimal.ZERO,
+            BigDecimal.ZERO, sequence + 1L, sequence + 100L, orderId, executedAt.toEpochMilli(), executedAt,
+            "FINAL_EXIT".equals(type) ? "SELL" : "BUY", "BOTH", new BigDecimal(price), BigDecimal.ONE,
+            new BigDecimal(price), BigDecimal.ZERO, "USDT", BigDecimal.ZERO, false
+        );
+    }
+
+    private CandleRecord candle(Instant openTime, Instant closeTime) {
+        return new CandleRecord(
+            openTime, closeTime, new BigDecimal("100"), new BigDecimal("110"),
+            new BigDecimal("90"), new BigDecimal("105"), BigDecimal.ONE
+        );
     }
 
     private void assertInvalid(org.assertj.core.api.ThrowableAssert.ThrowingCallable callable, String message) {

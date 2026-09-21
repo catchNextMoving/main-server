@@ -95,6 +95,7 @@
 - candle time은 기존 시장 API와 같은 epoch seconds, marker는 정확한 `executedAtEpochMs`와 fill 가격이다.
 - marker의 점 렌더링과 위치 계산은 프론트엔드 책임이다.
 - marker는 정확하지만 5분 내부 tick 경로와 고가/저가 발생 순서는 복원하지 않는다.
+- 위 규칙은 raw `events[].charts` 계약이다. 모든 raw chart는 `continuationStartIndex=candles.length`, `finalExitMarker=null`, `continuationStatus=NONE`이며 미래 캔들을 포함하지 않는다.
 
 ```json
 {
@@ -120,7 +121,7 @@
 }
 ```
 
-상세 응답의 기존 `events`는 raw fill/event 계약을 필드와 의미 변경 없이 유지한다. 새 `actions`는 표시 전용 additive 배열이며 없을 때도 `null`이 아니라 `[]`다. 각 action 필드는 모두 non-null이다.
+상세 응답의 기존 `events`는 raw fill/event의 기존 캔들 범위와 의미를 유지한다. 새 `actions`는 표시 전용 additive 배열이며 없을 때도 `null`이 아니라 `[]`다. `charts.*.finalExitMarker`만 종료가 표시 범위에 없을 때 nullable이다.
 
 ```json
 {
@@ -144,7 +145,10 @@
     "charts": {"5m": {
       "timeframe": "5m",
       "marker": {"executedAtEpochMs": 1789691402999, "price": 60123.45},
-      "candles": []
+      "candles": [],
+      "continuationStartIndex": 0,
+      "finalExitMarker": null,
+      "continuationStatus": "NONE"
     }}
   }]
 }
@@ -152,11 +156,13 @@
 
 - `id`는 `{episodeId}:{firstRawEventSequence}-{lastRawEventSequence}` 형태의 opaque string이며 프론트는 파싱하지 않는다.
 - `type`은 `INITIAL_ENTRY | SCALE_IN | PARTIAL_EXIT | FINAL_EXIT`다.
-- 같은 episode 안에서 연속된 종료 event이고 `orderId`가 같을 때만 한 action으로 묶는다. 마지막 `positionQuantityAfter`가 0이면 `FINAL_EXIT`, 0보다 크면 `PARTIAL_EXIT`다.
+- 같은 episode 안에서 연속된 진입 event 또는 연속된 종료 event이고 `orderId`가 같을 때 한 action으로 묶는다. `INITIAL_ENTRY`로 시작한 동일 주문의 후속 `SCALE_IN` fill은 하나의 `INITIAL_ENTRY` action이다. 이후 별도 주문의 `SCALE_IN`은 별도 action이며, 동일한 후속 진입 주문의 연속 fill끼리는 하나의 `SCALE_IN` action이다. 종료 action은 마지막 `positionQuantityAfter`가 0이면 `FINAL_EXIT`, 0보다 크면 `PARTIAL_EXIT`다.
 - 서로 다른 `orderId`는 실행 시각이 같아도 합치지 않는다. flip의 반대편 신규 진입이나 Hedge `LONG`/`SHORT` lane 등 episode 경계도 넘지 않는다.
-- `INITIAL_ENTRY`와 `SCALE_IN`은 raw event당 action 하나다.
 - 집계 action의 수량은 allocated quantity 합, 가격은 allocated quantity 가중평균, 손익·수수료는 allocated 값의 합이다.
-- `representativeEventSequence`는 마지막 raw event를 가리킨다. action `charts`는 그 event의 candle을 재사용하고 marker만 `lastExecutedAtEpochMs`와 `weightedAveragePrice`로 바꾼다. `aggregated=true`면 UI는 raw marker 대신 이 marker를 표시한다.
+- `representativeEventSequence`는 마지막 raw event를 가리킨다. `INITIAL_ENTRY` 이외의 action `charts`는 그 event의 candle을 재사용하고 marker만 `lastExecutedAtEpochMs`와 `weightedAveragePrice`로 바꾼다. `aggregated=true`면 UI는 raw marker 대신 이 marker를 표시한다.
+- `INITIAL_ENTRY` action은 `5m`, `1h`, `4h`, `1d`, `1w` 각각 진입 시점까지의 최대 240봉에 진입 다음 캔들부터 최대 120봉을 덧붙인다. `continuationStartIndex`가 흐림 영역의 첫 index다.
+- 종료 episode에서 최종 종료 캔들이 각 timeframe의 120개 연장 범위 안에 있으면 그 캔들까지 포함하고 정확한 최종 종료 action의 시간·가중평균 가격을 `finalExitMarker`로 반환하며 `continuationStatus=FINAL_EXIT_INCLUDED`다. 범위를 넘으면 120봉에서 멈추고 marker 없이 `CAPPED_120`이다. 열린 episode는 현재 존재하는 캔들을 최대 120개까지 붙이고 marker 없이 `OPEN_POSITION_120`이다.
+- 나머지 action chart는 `continuationStartIndex=candles.length`, `finalExitMarker=null`, `continuationStatus=NONE`이다. `continuationStatus` 값은 `NONE | FINAL_EXIT_INCLUDED | CAPPED_120 | OPEN_POSITION_120`이다.
 - 원본 fills는 `events[].fill`에 그대로 남으며 삭제하거나 집계값으로 대체하지 않는다.
 
 One-way `BOTH`에서 한 fill이 0을 넘어 반대 포지션을 열면 종료와 신규 진입 allocation으로 나눈다. realized PnL은 종료 에피소드에 전액 귀속하고 수수료만 수량 비율로 나눈다. Hedge `LONG`/`SHORT` lane은 독립적이며 over-close를 정상 flip으로 만들지 않는다.
