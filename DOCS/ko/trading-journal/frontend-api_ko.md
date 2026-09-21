@@ -6,6 +6,8 @@
 
 사용자는 Binance에서 **거래 및 출금 권한을 끈 조회 전용 key**를 발급해야 한다. 서버는 계정 조회로 key를 검증하지만 Binance 응답만으로 모든 권한 설정을 증명할 수 없으므로 사용자가 Binance 콘솔에서 권한을 확인해야 한다.
 
+현재 연결 모델은 사용자당 `BINANCE + USD_M_FUTURES` 연결을 최대 1개 허용한다. 같은 사용자가 다시 연결하면 기존 연결의 자격 증명을 교체한다. 연결, 동기화 상태, 에피소드 목록·상세·메모, 원장은 모두 로그인한 `userAccountId`의 연결 ID로 범위를 제한하며 다른 사용자의 ID를 전달해도 조회하거나 수정할 수 없다.
+
 ## 연결과 동기화
 
 - `POST /connection`: `{"apiKey":"...","apiSecret":"..."}`로 연결한다.
@@ -35,7 +37,11 @@
 
 `GET /episodes?from={epochMs}&to={epochMs}&limit=30&cursor={opaque}&symbol=BTCUSDT&positionSide=BOTH&outcome=PROFIT`
 
-- `from` 포함, `to` 미포함이며 `limit`은 1~100이다.
+- 프론트엔드는 최초 진입 시 최근 1개월을 기본 조회하고, 프리셋 또는 사용자 지정으로 최대 3년까지 선택하게 한다.
+- `from`과 `to`는 필수 epoch milliseconds다. `from` 포함, `to` 미포함이고 `from < to`, 최대 3 calendar years를 만족해야 한다. 위반 시 `TRADING_INVALID_REQUEST`다.
+- UI의 종료일은 포함으로 표시한다. 예를 들어 사용자가 9월 30일까지 선택하면 프론트는 다음 날 경계인 10월 1일 00:00을 exclusive `to`로 보낸다.
+- 기간 필터는 에피소드의 최초 진입 시각인 `openedAt`을 기준으로 한다.
+- `limit`은 1~100이다.
 - `openedAt DESC, id DESC` keyset과 첫 페이지 snapshot을 사용한다.
 - `symbol`, `positionSide(BOTH|LONG|SHORT)`, `outcome(PROFIT|LOSS|BREAKEVEN)`은 선택 필터다.
 - cursor는 날짜와 위 필터의 hash를 포함한다. 다른 필터 조합에 재사용하면 `TRADING_INVALID_CURSOR`다.
@@ -77,10 +83,11 @@
 
 `GET /episodes/{episodeId}`는 `INITIAL_ENTRY`, `SCALE_IN`, `PARTIAL_EXIT`, `FINAL_EXIT` 이벤트를 순서대로 제공한다.
 
-- 최초 진입·최종 종료: `5m`, `1h`, `4h`, `1d`, `1w` 각각 최대 120개
-- 추가 진입·부분 청산: `5m` 최대 120개
+- 최초 진입·최종 종료: `5m`, `1h`, `4h`, `1d`, `1w` 각각 최대 240개
+- 추가 진입·부분 청산: `5m` 최대 240개
 - 캔들은 과거→현재 순이고 체결이 속한 캔들이 마지막이다.
 - candle time은 기존 시장 API와 같은 epoch seconds, marker는 정확한 `executedAtEpochMs`와 fill 가격이다.
+- marker의 점 렌더링과 위치 계산은 프론트엔드 책임이다.
 - marker는 정확하지만 5분 내부 tick 경로와 고가/저가 발생 순서는 복원하지 않는다.
 
 ```json
@@ -107,11 +114,52 @@
 }
 ```
 
+상세 응답의 기존 `events`는 raw fill/event 계약을 필드와 의미 변경 없이 유지한다. 새 `actions`는 표시 전용 additive 배열이며 없을 때도 `null`이 아니라 `[]`다. 각 action 필드는 모두 non-null이다.
+
+```json
+{
+  "episode": {"id": 4102, "symbol": "BTCUSDT", "outcome": "PROFIT"},
+  "events": [{"sequence": 10, "type": "PARTIAL_EXIT", "fill": {"orderId": 881}}],
+  "actions": [{
+    "id": "4102:10-19",
+    "sequence": 3,
+    "type": "FINAL_EXIT",
+    "orderId": 881,
+    "fillCount": 10,
+    "totalAllocatedQuantity": 0.50,
+    "weightedAveragePrice": 60123.45,
+    "summedAllocatedRealizedPnl": 42.10,
+    "summedAllocatedCommission": 0.28,
+    "firstExecutedAtEpochMs": 1789691402100,
+    "lastExecutedAtEpochMs": 1789691402999,
+    "positionQuantityAfter": 0,
+    "aggregated": true,
+    "representativeEventSequence": 19,
+    "charts": {"5m": {
+      "timeframe": "5m",
+      "marker": {"executedAtEpochMs": 1789691402999, "price": 60123.45},
+      "candles": []
+    }}
+  }]
+}
+```
+
+- `id`는 `{episodeId}:{firstRawEventSequence}-{lastRawEventSequence}` 형태의 opaque string이며 프론트는 파싱하지 않는다.
+- `type`은 `INITIAL_ENTRY | SCALE_IN | PARTIAL_EXIT | FINAL_EXIT`다.
+- 같은 episode 안에서 연속된 종료 event이고 `orderId`가 같을 때만 한 action으로 묶는다. 마지막 `positionQuantityAfter`가 0이면 `FINAL_EXIT`, 0보다 크면 `PARTIAL_EXIT`다.
+- 서로 다른 `orderId`는 실행 시각이 같아도 합치지 않는다. flip의 반대편 신규 진입이나 Hedge `LONG`/`SHORT` lane 등 episode 경계도 넘지 않는다.
+- `INITIAL_ENTRY`와 `SCALE_IN`은 raw event당 action 하나다.
+- 집계 action의 수량은 allocated quantity 합, 가격은 allocated quantity 가중평균, 손익·수수료는 allocated 값의 합이다.
+- `representativeEventSequence`는 마지막 raw event를 가리킨다. action `charts`는 그 event의 candle을 재사용하고 marker만 `lastExecutedAtEpochMs`와 `weightedAveragePrice`로 바꾼다. `aggregated=true`면 UI는 raw marker 대신 이 marker를 표시한다.
+- 원본 fills는 `events[].fill`에 그대로 남으며 삭제하거나 집계값으로 대체하지 않는다.
+
 One-way `BOTH`에서 한 fill이 0을 넘어 반대 포지션을 열면 종료와 신규 진입 allocation으로 나눈다. realized PnL은 종료 에피소드에 전액 귀속하고 수수료만 수량 비율로 나눈다. Hedge `LONG`/`SHORT` lane은 독립적이며 over-close를 정상 flip으로 만들지 않는다.
+
+`episode.outcome`의 `PROFIT | LOSS | BREAKEVEN`은 손익 부호만 나타낸다. 현재 수집하는 Binance 자료에는 강제청산 사실을 신뢰성 있게 증명하는 명시적 필드가 없으므로 API는 liquidation 여부나 청산 사유를 제공하지 않으며, 손익 결과로 강제청산을 추론해서도 안 된다.
 
 ## 기간 요약과 금융 의미
 
-`GET /summary?from={epochMs}&to={epochMs}`는 실현손익, 수수료, 펀딩, 양수/음수 futures wallet transfer, 순변화와 일별 누적 시계열을 반환한다.
+`GET /summary?from={epochMs}&to={epochMs}`는 실현손익, 수수료, 펀딩, 양수/음수 futures wallet transfer, 순변화와 일별 누적 시계열을 반환한다. `from`/`to` 필수, 포함/미포함 경계, 최대 3년 검증은 목록과 같다. 체결 손익·수수료는 fill의 `executedAt`, 펀딩과 futures wallet transfer는 원장 이벤트의 `occurredAt`이 기간에 속하는지를 기준으로 집계한다.
 
 ```json
 {
@@ -129,7 +177,7 @@ One-way `BOTH`에서 한 fill이 0을 넘어 반대 포지션을 열면 종료�
 
 deposit/withdrawal은 USD-M **futures wallet transfer의 부호 방향**이며 블록체인 온체인 입출금이 아니다. 수수료 원본은 asset별로 보존한다. `commission`과 `netPnl`에는 `pnlAsset`과 같은 수수료만 포함하며 BNB 등 다른 자산은 `commissionByAsset`에 남기고 `financialsComplete=false`로 표시한다. income에는 Hedge position side가 없으므로 동시 활성 에피소드에는 당시 절대 수량 비율로 펀딩을 배분한다. 이는 결정적 추정이며 거래소가 제공한 정확한 position-side 귀속은 아니다.
 
-`GET /ledger?from={epochMs}&to={epochMs}&eventType=FUTURES_WALLET_TRANSFER&limit=30&cursor={opaque}`는 원장 이벤트를 `(occurredAt DESC, id DESC)` keyset으로 조회한다. `eventType`은 `FUNDING_FEE | FUTURES_WALLET_TRANSFER | OTHER`다. `FUTURES_WALLET_TRANSFER`를 온체인 입출금 UI와 합치면 안 된다.
+`GET /ledger?from={epochMs}&to={epochMs}&eventType=FUTURES_WALLET_TRANSFER&limit=30&cursor={opaque}`는 원장 이벤트를 `(occurredAt DESC, id DESC)` keyset으로 조회한다. 기간은 원장 이벤트의 `occurredAt` 기준이며 `from`/`to` 필수, 포함/미포함 경계, 최대 3년 검증은 목록과 같다. `eventType`은 `FUNDING_FEE | FUTURES_WALLET_TRANSFER | OTHER`다. `FUTURES_WALLET_TRANSFER`를 온체인 입출금 UI와 합치면 안 된다.
 
 ```json
 {

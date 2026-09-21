@@ -57,7 +57,7 @@ public final class TradingJournalResponses {
     ) {
     }
 
-    public record EpisodeDetail(Episode episode, List<Event> events) {
+    public record EpisodeDetail(Episode episode, List<Event> events, List<PresentationAction> actions) {
     }
 
     public record Event(
@@ -79,6 +79,25 @@ public final class TradingJournalResponses {
     }
 
     public record FillMarker(long executedAtEpochMs, BigDecimal price) {
+    }
+
+    public record PresentationAction(
+        String id,
+        int sequence,
+        String type,
+        long orderId,
+        int fillCount,
+        BigDecimal totalAllocatedQuantity,
+        BigDecimal weightedAveragePrice,
+        BigDecimal summedAllocatedRealizedPnl,
+        BigDecimal summedAllocatedCommission,
+        long firstExecutedAtEpochMs,
+        long lastExecutedAtEpochMs,
+        BigDecimal positionQuantityAfter,
+        boolean aggregated,
+        int representativeEventSequence,
+        Map<String, Chart> charts
+    ) {
     }
 
     public record Candle(
