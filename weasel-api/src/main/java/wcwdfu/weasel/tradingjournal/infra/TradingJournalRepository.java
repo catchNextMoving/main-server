@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeReconstructor.EpisodeDraft;
 import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeReconstructor.EventDraft;
 import wcwdfu.weasel.tradingjournal.domain.TradingFill;
+import wcwdfu.weasel.tradingjournal.infra.EpisodeSnapshotMatcher.EpisodeMatch;
 
 @Repository
 public class TradingJournalRepository {
@@ -583,32 +584,33 @@ public class TradingJournalRepository {
     @Transactional
     public void replaceEpisodes(long connectionId, List<EpisodeDraft> episodes, Map<Integer, BigDecimal> funding) {
         List<EpisodeSnapshot> existing = findEpisodeSnapshots(connectionId);
-        Map<Integer, List<EpisodeSnapshot>> assigned = assignEpisodeSnapshots(episodes, existing);
+        List<List<EpisodeMatch>> assigned = EpisodeSnapshotMatcher.assign(episodes, existing).assignments();
         Set<Long> reusedEpisodeIds = new HashSet<>();
         Map<Integer, EpisodePreference> preferences = new HashMap<>();
         for (int index = 0; index < episodes.size(); index++) {
             EpisodeDraft episode = episodes.get(index);
             long openingFillId = episode.events().getFirst().fillId();
-            List<EpisodeSnapshot> matches = assigned.getOrDefault(index, List.of());
-            EpisodeSnapshot exact = matches.stream()
+            List<EpisodeMatch> matches = assigned.get(index);
+            EpisodeSnapshot exact = matches.stream().map(EpisodeMatch::snapshot)
                 .filter(snapshot -> snapshot.openingFillId() == openingFillId)
                 .findFirst()
                 .orElse(null);
             if (exact != null) reusedEpisodeIds.add(exact.id());
             EpisodeSnapshot primary = exact == null ? matches.stream()
                 .max(Comparator
-                    .comparingInt((EpisodeSnapshot snapshot) -> overlap(snapshot.fillIds(), episode))
-                    .thenComparing(EpisodeSnapshot::id, Comparator.reverseOrder()))
+                    .comparingInt(EpisodeMatch::overlap)
+                    .thenComparing(match -> match.snapshot().id(), Comparator.reverseOrder()))
+                .map(EpisodeMatch::snapshot)
                 .orElse(null) : exact;
             String memo = primary == null ? null : primary.memo();
             if ((memo == null || memo.isBlank()) && !matches.isEmpty()) {
-                memo = matches.stream().map(EpisodeSnapshot::memo)
+                memo = matches.stream().map(EpisodeMatch::snapshot).map(EpisodeSnapshot::memo)
                     .filter(value -> value != null && !value.isBlank()).findFirst().orElse(null);
             }
             preferences.put(index, new EpisodePreference(
                 memo,
-                matches.stream().anyMatch(EpisodeSnapshot::important),
-                matches.stream().anyMatch(EpisodeSnapshot::hidden)
+                matches.stream().map(EpisodeMatch::snapshot).anyMatch(EpisodeSnapshot::important),
+                matches.stream().map(EpisodeMatch::snapshot).anyMatch(EpisodeSnapshot::hidden)
             ));
         }
         existing.stream().filter(snapshot -> !reusedEpisodeIds.contains(snapshot.id())).forEach(snapshot ->
@@ -1355,41 +1357,6 @@ public class TradingJournalRepository {
         public LedgerRecord(String symbol, BigDecimal amount, Instant occurredAt) {
             this(0L, symbol, amount, occurredAt);
         }
-    }
-
-    private Map<Integer, List<EpisodeSnapshot>> assignEpisodeSnapshots(
-        List<EpisodeDraft> episodes,
-        List<EpisodeSnapshot> existing
-    ) {
-        Map<Integer, List<EpisodeSnapshot>> assigned = new HashMap<>();
-        for (EpisodeSnapshot snapshot : existing) {
-            int bestIndex = -1;
-            int bestOverlap = 0;
-            boolean bestExact = false;
-            for (int index = 0; index < episodes.size(); index++) {
-                EpisodeDraft episode = episodes.get(index);
-                if (snapshot.marketSymbolId() != episode.marketSymbolId()
-                    || !snapshot.positionKey().equals(episode.positionKey())
-                    || !snapshot.direction().equals(episode.direction())) continue;
-                int overlap = overlap(snapshot.fillIds(), episode);
-                if (overlap == 0) continue;
-                boolean exact = snapshot.openingFillId() == episode.events().getFirst().fillId();
-                if (bestIndex < 0 || exact && !bestExact
-                    || exact == bestExact && overlap > bestOverlap) {
-                    bestIndex = index;
-                    bestOverlap = overlap;
-                    bestExact = exact;
-                }
-            }
-            if (bestIndex >= 0) {
-                assigned.computeIfAbsent(bestIndex, ignored -> new ArrayList<>()).add(snapshot);
-            }
-        }
-        return assigned;
-    }
-
-    private int overlap(Set<Long> fillIds, EpisodeDraft episode) {
-        return (int) episode.events().stream().filter(event -> fillIds.contains(event.fillId())).count();
     }
 
     public record LedgerEventRecord(
