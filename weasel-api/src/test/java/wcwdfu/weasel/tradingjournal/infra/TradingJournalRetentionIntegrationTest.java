@@ -349,6 +349,88 @@ class TradingJournalRetentionIntegrationTest {
         });
     }
 
+    @Test
+    void backfillOpeningFillChangeMovesPreferencesRemovesStaleFlipAndPreservesFunding() throws Exception {
+        withSchema((jdbc, repository) -> {
+            long connectionId = repository.upsertConnection(
+                1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "a"
+            );
+            Instant openedAt = Instant.parse("2024-01-01T00:00:00Z");
+            repository.saveFills(connectionId, List.of(
+                fillWithQuantity(20L, "BUY", "BOTH", "1", BigDecimal.ZERO, openedAt.plusSeconds(10)),
+                fillWithQuantity(21L, "SELL", "BOTH", "2", BigDecimal.ONE, openedAt.plusSeconds(20)),
+                hedgeFill(30L, "BUY", "LONG", BigDecimal.ZERO, openedAt.plusSeconds(3_600)),
+                hedgeFill(31L, "SELL", "LONG", BigDecimal.ONE, openedAt.plusSeconds(3_660))
+            ));
+            jdbc.update("""
+                insert into trading_ledger_event (
+                    connection_id, exchange_transaction_id, event_type, income_type, asset, symbol,
+                    amount, occurred_at_epoch_ms, occurred_at, created_at
+                ) values (?, 201, 'FUNDING_FEE', 'FUNDING_FEE', 'USDT', 'BTCUSDT', -0.25, ?, ?, now())
+                """, connectionId, openedAt.plusSeconds(15).toEpochMilli(),
+                java.sql.Timestamp.from(openedAt.plusSeconds(15)));
+            PositionEpisodeReconstructor reconstructor = new PositionEpisodeReconstructor();
+            var initialDrafts = reconstructor.reconstruct(repository.findAllFills(connectionId));
+            int importantIndex = java.util.stream.IntStream.range(0, initialDrafts.size())
+                .filter(index -> "BOTH".equals(initialDrafts.get(index).positionKey())
+                    && "LONG".equals(initialDrafts.get(index).direction()))
+                .findFirst().orElseThrow();
+            repository.replaceEpisodes(connectionId, initialDrafts, Map.of(importantIndex, new BigDecimal("-0.25")));
+            long oldImportantId = jdbc.queryForObject("""
+                select id from trading_position_episode
+                where connection_id = ? and position_key = 'BOTH' and direction = 'LONG'
+                """, Long.class, connectionId);
+            long staleFlipId = jdbc.queryForObject("""
+                select id from trading_position_episode
+                where connection_id = ? and position_key = 'BOTH' and direction = 'SHORT'
+                """, Long.class, connectionId);
+            long hedgeId = jdbc.queryForObject("""
+                select id from trading_position_episode
+                where connection_id = ? and position_key = 'LONG' and direction = 'LONG'
+                """, Long.class, connectionId);
+            repository.updateMemo(connectionId, oldImportantId, "backfill preference");
+            repository.updateEpisodeState(connectionId, oldImportantId, true, true);
+            repository.updateMemo(connectionId, hedgeId, "separate hedge");
+
+            repository.saveFills(connectionId, List.of(
+                fillWithQuantity(10L, "BUY", "BOTH", "1", BigDecimal.ZERO, openedAt)
+            ));
+            DriverManagerDataSource dataSource = (DriverManagerDataSource) jdbc.getDataSource();
+            TransactionTemplate transactions = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+            TradingJournalRetentionService service = retentionService(repository, reconstructor);
+            transactions.executeWithoutResult(ignored -> service.applyAndRebuild(
+                connectionId,
+                new JournalPolicy(JournalTier.FREE, 1, 100, 100),
+                Instant.parse("2024-09-21T00:00:00Z")
+            ));
+
+            assertThat(episodeCount(jdbc, connectionId)).isEqualTo(2);
+            assertThat(repository.findEpisode(connectionId, oldImportantId)).isEmpty();
+            assertThat(repository.findEpisode(connectionId, staleFlipId)).isEmpty();
+            long canonicalId = jdbc.queryForObject("""
+                select id from trading_position_episode
+                where connection_id = ? and position_key = 'BOTH' and direction = 'LONG'
+                """, Long.class, connectionId);
+            assertThat(canonicalId).isNotEqualTo(oldImportantId);
+            assertThat(repository.findEpisode(connectionId, canonicalId)).get().satisfies(episode -> {
+                assertThat(episode.memo()).isEqualTo("backfill preference");
+                assertThat(episode.important()).isTrue();
+                assertThat(episode.hidden()).isTrue();
+                assertThat(episode.fundingFee()).isEqualByComparingTo("-0.25");
+                assertThat(episode.netPnl()).isEqualByComparingTo("0.75");
+            });
+            assertThat(repository.findEpisode(connectionId, hedgeId)).get().satisfies(episode -> {
+                assertThat(episode.memo()).isEqualTo("separate hedge");
+                assertThat(episode.important()).isFalse();
+                assertThat(episode.hidden()).isFalse();
+            });
+            assertThat(jdbc.queryForObject("""
+                select count(*) from trading_ledger_event
+                where connection_id = ? and exchange_transaction_id = 201
+                """, Integer.class, connectionId)).isOne();
+        });
+    }
+
     private Object updateImportant(
         DataSourceTransactionManager transactionManager,
         TradingJournalQueryService query,
@@ -404,10 +486,22 @@ class TradingJournalRetentionIntegrationTest {
         BigDecimal realizedPnl,
         Instant at
     ) {
+        return fillWithQuantity(tradeId, side, positionSide, "1", realizedPnl, at);
+    }
+
+    private ImportedFill fillWithQuantity(
+        long tradeId,
+        String side,
+        String positionSide,
+        String quantity,
+        BigDecimal realizedPnl,
+        Instant at
+    ) {
+        BigDecimal parsedQuantity = new BigDecimal(quantity);
         return new ImportedFill(
             tradeId, tradeId + 100_000, "BTCUSDT", side, positionSide, new BigDecimal("100"),
-            BigDecimal.ONE, new BigDecimal("100"), BigDecimal.ZERO, "USDT", realizedPnl,
-            at.toEpochMilli(), false
+            parsedQuantity, new BigDecimal("100").multiply(parsedQuantity), BigDecimal.ZERO,
+            "USDT", realizedPnl, at.toEpochMilli(), false
         );
     }
 

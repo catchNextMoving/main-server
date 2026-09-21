@@ -274,6 +274,66 @@ class TradingJournalQueryServiceTest {
     }
 
     @Test
+    void paidPolicyCannotPromoteAHiddenHistoricalNonImportantEpisodePastItsCutoff() {
+        connection();
+        EpisodeRecord historical = new EpisodeRecord(
+            99L, 1L, "BTCUSDT", "BOTH", "LONG", "CLOSED",
+            Instant.parse("2022-12-01T00:00:00Z"), Instant.parse("2022-12-01T01:00:00Z"),
+            BigDecimal.ONE, BigDecimal.ONE, new BigDecimal("100"), new BigDecimal("110"), 2,
+            BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE,
+            "USDT", "{}", true, "NONE", "PROFIT", null, false, true
+        );
+        when(repository.findEpisode(11L, 99L)).thenReturn(Optional.of(historical));
+
+        assertThatThrownBy(() -> service.updateEpisodeState(7L, 99L, true, null))
+            .isInstanceOfSatisfying(TradingJournalApiException.class, exception -> {
+                assertThat(exception.getStatus()).isEqualTo(org.springframework.http.HttpStatus.NOT_FOUND);
+                assertThat(exception.getCode()).isEqualTo("TRADING_EPISODE_NOT_FOUND");
+            });
+        verify(repository, org.mockito.Mockito.never()).updateEpisodeState(anyLong(), anyLong(), any(), any());
+    }
+
+    @Test
+    void historicalImportantEpisodeCanBeReleasedAfterDowngrade() {
+        connection();
+        EpisodeRecord historical = new EpisodeRecord(
+            99L, 1L, "BTCUSDT", "BOTH", "LONG", "CLOSED",
+            Instant.parse("2022-12-01T00:00:00Z"), Instant.parse("2022-12-01T01:00:00Z"),
+            BigDecimal.ONE, BigDecimal.ONE, new BigDecimal("100"), new BigDecimal("110"), 2,
+            BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE,
+            "USDT", "{}", true, "NONE", "PROFIT", null, true, true
+        );
+        when(repository.findEpisode(11L, 99L)).thenReturn(Optional.of(historical));
+        when(repository.countImportantEpisodesForUser(7L)).thenReturn(101L);
+
+        var state = service.updateEpisodeState(7L, 99L, false, null);
+
+        assertThat(state.important()).isFalse();
+        assertThat(state.hidden()).isTrue();
+        assertThat(state.importantUsage().current()).isEqualTo(100L);
+        verify(repository).updateEpisodeState(11L, 99L, false, null);
+    }
+
+    @Test
+    void legacyImportantCursorAllowsHistoricalDataButCapsEachRequestAtThreeCalendarYears() {
+        connection();
+        long from = Instant.parse("2010-01-01T00:00:00Z").toEpochMilli();
+        long exactThreeYears = Instant.parse("2013-01-01T00:00:00Z").toEpochMilli();
+
+        var result = service.episodes(
+            7L, from, exactThreeYears, 30, null, null, null,
+            null, null, null, true, "ALL"
+        );
+
+        assertThat(result.items()).isEmpty();
+        assertThatThrownBy(() -> service.episodes(
+            7L, from, exactThreeYears + 1, 30, null, null, null,
+            null, null, null, true, "ALL"
+        )).isInstanceOfSatisfying(TradingJournalApiException.class,
+            exception -> assertThat(exception.getCode()).isEqualTo("TRADING_JOURNAL_POLICY_RANGE_EXCEEDED"));
+    }
+
+    @Test
     void connectionAndWalletPageExposeJournalPolicyAndSafeWalletFields() {
         connection();
         Instant occurredAt = Instant.parse("2025-12-01T00:00:00Z");

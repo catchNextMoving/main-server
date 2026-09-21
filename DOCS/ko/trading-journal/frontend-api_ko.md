@@ -47,6 +47,7 @@
 - 중요 에피소드의 활성 구간과 symbol에 해당하는 `FUNDING_FEE`만 금융 이벤트 기간·개수 한도에서 제외한다. 입출금, wallet transfer, 무관 원장은 보호하지 않는다. rebuild 뒤 중요 에피소드의 `fundingFee`, `netPnl`, `outcome`이 유지된다.
 - 무료 사용자는 사용자 전체에서 중요 에피소드 최대 100개다. 동시 전환은 사용자와 연결을 잠가 101번째 `false → true`를 원자적으로 거절한다. `PAID`와 `ADMIN`은 무제한이다. 100개를 넘긴 유료 사용자가 무료로 바뀌어도 기존 중요 표시는 유지하며 신규 `true` 전환만 막는다.
 - `important=false`로 해제한 오래된 에피소드는 즉시 삭제하지 않고 다음 sync retention에서 일반 정책을 적용한다. `hidden`과 `important`는 독립이므로 둘 다 `true`일 수 있다.
+- backfill로 더 오래된 최초 fill이 추가돼 canonical `openingFillId`가 바뀌면, 같은 symbol·position lane·direction에서 실제 fill이 겹치는 기존 episode의 메모·중요·숨김을 새 canonical episode로 이관한다. reconstruction 결과에 없는 derived episode는 제거하며 flip 반대편과 Hedge lane의 상태는 합치지 않는다.
 - 유료 전환은 연결에 기록된 실제 coverage 등급을 기준으로 `BACKFILL`을 만들며, 무료 전환이나 entitlement 만료는 다음 동기화에서 무료 범위로 정리한다.
 
 관리자는 `GET|PUT /api/v1/admin/trading-journal/users/{userId}/entitlement`로 `FREE|PAID`, `validFrom`, nullable `validUntil`, `source`를 조회·설정한다. 설정이 없으면 `configuredTier`, 기간, source, `updatedByUserId`, `updatedAt`은 `null`이며 응답에는 항상 `effectiveJournalTier`와 현재 `limits`가 포함된다. `FREE` PUT은 유료 entitlement를 명시적으로 초기화한다.
@@ -102,7 +103,7 @@
 }
 ```
 
-배포 호환을 위해 `page`가 없는 기존 `from`/`to`/`limit`/`cursor` keyset 모드도 유지한다. Legacy 모드는 기존처럼 `from`/`to`가 필수이고 최대 3 calendar years다. 단 `important=true`는 장기 보존된 중요 거래를 찾을 수 있도록 정책 cutoff 이전 범위도 허용한다. cursor에는 `important`와 `visibility`가 함께 서명되므로 필터를 바꿔 재사용할 수 없다. 숫자 page 모드에서 `cursor`나 `limit`을 함께 보내면 `TRADING_INVALID_REQUEST`이며, `size`는 `page` 없이 사용할 수 없다. 숫자 page 모드의 `from`/`to` 한 쌍은 허용된다.
+배포 호환을 위해 `page`가 없는 기존 `from`/`to`/`limit`/`cursor` keyset 모드도 유지한다. Legacy 모드는 기존처럼 `from`/`to`가 필수이고, `important=true`로 정책 cutoff 이전을 조회할 때도 한 요청 범위는 최대 3 calendar years다. cursor에는 `important`와 `visibility`가 함께 서명되므로 필터를 바꿔 재사용할 수 없다. 숫자 page 모드의 `important=true` 무날짜 요청은 장기 보존한 중요 episode 전체를 조회한다. 숫자 page 모드에서 `cursor`나 `limit`을 함께 보내면 `TRADING_INVALID_REQUEST`이며, `size`는 `page` 없이 사용할 수 없다. 숫자 page 모드의 `from`/`to` 한 쌍은 허용된다.
 
 `PATCH /episodes/{episodeId}/memo`는 `{"memo":"..."}`를 받고 최대 4,000자, 성공 시 `204`다. 빈 문자열은 메모 삭제다.
 
@@ -121,7 +122,7 @@
 }
 ```
 
-유료/관리자는 `importantUsage.limit=null`, `unlimited=true`다. 무료 101번째 중요 전환은 `409 TRADING_IMPORTANT_EPISODE_LIMIT_EXCEEDED`와 `details.limit`, `details.current`를 반환한다. 필드가 없는 `{}`는 `400 TRADING_INVALID_REQUEST`, 존재하지 않거나 타 사용자 episode는 `404 TRADING_EPISODE_NOT_FOUND`다. 정책 cutoff 이전이어도 이미 중요한 episode는 목록·상세·메모·차트 접근이 가능하다.
+유료/관리자는 `importantUsage.limit=null`, `unlimited=true`다. 무료 101번째 중요 전환은 `409 TRADING_IMPORTANT_EPISODE_LIMIT_EXCEEDED`와 `details.limit`, `details.current`를 반환한다. 필드가 없는 `{}`는 `400 TRADING_INVALID_REQUEST`, 존재하지 않거나 타 사용자 episode는 `404 TRADING_EPISODE_NOT_FOUND`다. 현재 FREE·PAID·ADMIN 정책 cutoff 이전의 non-important episode는 `important=true`로 되살릴 수 없고 동일한 `404`를 반환한다. cutoff 이전이어도 이미 중요한 episode는 목록·상세·메모·차트 접근, 숨김 변경, `important=false` 해제가 가능하다.
 
 날짜 그룹의 숨김 개수는 목록 응답을 비대하게 만들지 않도록 별도 endpoint로 조회한다.
 

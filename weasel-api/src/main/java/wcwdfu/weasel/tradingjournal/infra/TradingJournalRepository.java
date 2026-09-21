@@ -7,9 +7,14 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -448,20 +453,34 @@ public class TradingJournalRepository {
             ), connectionId);
     }
 
-    public List<Long> findImportantFillIds(long connectionId) {
-        return jdbc.queryForList("""
-            select distinct pe.fill_id
-            from trading_position_episode e
-            join trading_position_event pe on pe.episode_id = e.id
-            where e.connection_id = ? and e.important
-            """, Long.class, connectionId);
-    }
-
-    public List<Long> findImportantOpeningFillIds(long connectionId) {
-        return jdbc.queryForList("""
-            select opening_fill_id from trading_position_episode
-            where connection_id = ? and important
-            """, Long.class, connectionId);
+    public List<EpisodeSnapshot> findEpisodeSnapshots(long connectionId) {
+        List<EpisodeSnapshotBase> bases = jdbc.query("""
+            select id, market_symbol_id, opening_fill_id, position_key, direction,
+                   memo, important, hidden
+            from trading_position_episode
+            where connection_id = ?
+            order by opened_at, id
+            """, (rs, row) -> new EpisodeSnapshotBase(
+                rs.getLong("id"), rs.getLong("market_symbol_id"), rs.getLong("opening_fill_id"),
+                rs.getString("position_key"), rs.getString("direction"), rs.getString("memo"),
+                rs.getBoolean("important"), rs.getBoolean("hidden")
+            ), connectionId);
+        Map<Long, Set<Long>> fillIds = new HashMap<>();
+        jdbc.query("""
+            select pe.episode_id, pe.fill_id
+            from trading_position_event pe
+            join trading_position_episode e on e.id = pe.episode_id
+            where e.connection_id = ?
+            order by pe.episode_id, pe.event_sequence
+            """, rs -> {
+                fillIds.computeIfAbsent(rs.getLong("episode_id"), ignored -> new LinkedHashSet<>())
+                    .add(rs.getLong("fill_id"));
+            }, connectionId);
+        return bases.stream().map(base -> new EpisodeSnapshot(
+            base.id(), base.marketSymbolId(), base.openingFillId(), base.positionKey(), base.direction(),
+            base.memo(), base.important(), base.hidden(),
+            Set.copyOf(fillIds.getOrDefault(base.id(), Set.of()))
+        )).toList();
     }
 
     public void pruneFillsTo(long connectionId, List<Long> retainedFillIds) {
@@ -563,8 +582,44 @@ public class TradingJournalRepository {
 
     @Transactional
     public void replaceEpisodes(long connectionId, List<EpisodeDraft> episodes, Map<Integer, BigDecimal> funding) {
+        List<EpisodeSnapshot> existing = findEpisodeSnapshots(connectionId);
+        Map<Integer, List<EpisodeSnapshot>> assigned = assignEpisodeSnapshots(episodes, existing);
+        Set<Long> reusedEpisodeIds = new HashSet<>();
+        Map<Integer, EpisodePreference> preferences = new HashMap<>();
         for (int index = 0; index < episodes.size(); index++) {
             EpisodeDraft episode = episodes.get(index);
+            long openingFillId = episode.events().getFirst().fillId();
+            List<EpisodeSnapshot> matches = assigned.getOrDefault(index, List.of());
+            EpisodeSnapshot exact = matches.stream()
+                .filter(snapshot -> snapshot.openingFillId() == openingFillId)
+                .findFirst()
+                .orElse(null);
+            if (exact != null) reusedEpisodeIds.add(exact.id());
+            EpisodeSnapshot primary = exact == null ? matches.stream()
+                .max(Comparator
+                    .comparingInt((EpisodeSnapshot snapshot) -> overlap(snapshot.fillIds(), episode))
+                    .thenComparing(EpisodeSnapshot::id, Comparator.reverseOrder()))
+                .orElse(null) : exact;
+            String memo = primary == null ? null : primary.memo();
+            if ((memo == null || memo.isBlank()) && !matches.isEmpty()) {
+                memo = matches.stream().map(EpisodeSnapshot::memo)
+                    .filter(value -> value != null && !value.isBlank()).findFirst().orElse(null);
+            }
+            preferences.put(index, new EpisodePreference(
+                memo,
+                matches.stream().anyMatch(EpisodeSnapshot::important),
+                matches.stream().anyMatch(EpisodeSnapshot::hidden)
+            ));
+        }
+        existing.stream().filter(snapshot -> !reusedEpisodeIds.contains(snapshot.id())).forEach(snapshot ->
+            jdbc.update(
+                "delete from trading_position_episode where id = ? and connection_id = ?",
+                snapshot.id(), connectionId
+            )
+        );
+        for (int index = 0; index < episodes.size(); index++) {
+            EpisodeDraft episode = episodes.get(index);
+            EpisodePreference preference = preferences.get(index);
             BigDecimal fundingFee = funding.getOrDefault(index, BigDecimal.ZERO);
             Map<String, BigDecimal> commissions = commissionBreakdown(episode);
             String pnlAsset = settlementAsset(episode.symbol());
@@ -580,17 +635,19 @@ public class TradingJournalRepository {
                     opened_at, closed_at,
                     entry_quantity, exit_quantity, realized_pnl, commission, funding_fee, net_pnl,
                     funding_allocation_status, pnl_asset, commission_by_asset, financials_complete,
-                    outcome, reconstruction_version, created_at, updated_at
-                ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, 1,
+                    outcome, memo, important, hidden, reconstruction_version, created_at, updated_at
+                ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, 1,
                     current_timestamp, current_timestamp)
                 on conflict (connection_id, opening_fill_id, position_key, direction) do update set
-                    status = excluded.status, closed_at = excluded.closed_at,
+                    market_symbol_id = excluded.market_symbol_id, status = excluded.status,
+                    opened_at = excluded.opened_at, closed_at = excluded.closed_at,
                     entry_quantity = excluded.entry_quantity, exit_quantity = excluded.exit_quantity,
                     realized_pnl = excluded.realized_pnl, commission = excluded.commission,
                     funding_fee = excluded.funding_fee, net_pnl = excluded.net_pnl,
                     funding_allocation_status = excluded.funding_allocation_status,
                     pnl_asset = excluded.pnl_asset, commission_by_asset = excluded.commission_by_asset,
                     financials_complete = excluded.financials_complete, outcome = excluded.outcome,
+                    memo = excluded.memo, important = excluded.important, hidden = excluded.hidden,
                     reconstruction_version = excluded.reconstruction_version, updated_at = current_timestamp
                 returning id
                 """, Long.class, connectionId, episode.marketSymbolId(), openingFillId,
@@ -598,7 +655,8 @@ public class TradingJournalRepository {
                 Timestamp.from(episode.openedAt()), episode.closedAt() == null ? null : Timestamp.from(episode.closedAt()),
                 episode.entryQuantity(), episode.exitQuantity(), episode.realizedPnl(), settlementCommission,
                 fundingFee, net, fundingFee.signum() == 0 ? "NONE" : "ALLOCATED", pnlAsset,
-                commissionJson(commissions), complete, outcome);
+                commissionJson(commissions), complete, outcome,
+                preference.memo(), preference.important(), preference.hidden());
             jdbc.update("delete from trading_position_event where episode_id = ?", episodeId);
             int sequence = 1;
             for (EventDraft event : episode.events()) {
@@ -1265,10 +1323,73 @@ public class TradingJournalRepository {
     private record FinancialBoundary(Instant occurredAt, int sourceOrder, long sourceId) {
     }
 
+    private record EpisodeSnapshotBase(
+        long id,
+        long marketSymbolId,
+        long openingFillId,
+        String positionKey,
+        String direction,
+        String memo,
+        boolean important,
+        boolean hidden
+    ) {
+    }
+
+    private record EpisodePreference(String memo, boolean important, boolean hidden) {
+    }
+
+    public record EpisodeSnapshot(
+        long id,
+        long marketSymbolId,
+        long openingFillId,
+        String positionKey,
+        String direction,
+        String memo,
+        boolean important,
+        boolean hidden,
+        Set<Long> fillIds
+    ) {
+    }
+
     public record LedgerRecord(long id, String symbol, BigDecimal amount, Instant occurredAt) {
         public LedgerRecord(String symbol, BigDecimal amount, Instant occurredAt) {
             this(0L, symbol, amount, occurredAt);
         }
+    }
+
+    private Map<Integer, List<EpisodeSnapshot>> assignEpisodeSnapshots(
+        List<EpisodeDraft> episodes,
+        List<EpisodeSnapshot> existing
+    ) {
+        Map<Integer, List<EpisodeSnapshot>> assigned = new HashMap<>();
+        for (EpisodeSnapshot snapshot : existing) {
+            int bestIndex = -1;
+            int bestOverlap = 0;
+            boolean bestExact = false;
+            for (int index = 0; index < episodes.size(); index++) {
+                EpisodeDraft episode = episodes.get(index);
+                if (snapshot.marketSymbolId() != episode.marketSymbolId()
+                    || !snapshot.positionKey().equals(episode.positionKey())
+                    || !snapshot.direction().equals(episode.direction())) continue;
+                int overlap = overlap(snapshot.fillIds(), episode);
+                if (overlap == 0) continue;
+                boolean exact = snapshot.openingFillId() == episode.events().getFirst().fillId();
+                if (bestIndex < 0 || exact && !bestExact
+                    || exact == bestExact && overlap > bestOverlap) {
+                    bestIndex = index;
+                    bestOverlap = overlap;
+                    bestExact = exact;
+                }
+            }
+            if (bestIndex >= 0) {
+                assigned.computeIfAbsent(bestIndex, ignored -> new ArrayList<>()).add(snapshot);
+            }
+        }
+        return assigned;
+    }
+
+    private int overlap(Set<Long> fillIds, EpisodeDraft episode) {
+        return (int) episode.events().stream().filter(event -> fillIds.contains(event.fillId())).count();
     }
 
     public record LedgerEventRecord(
