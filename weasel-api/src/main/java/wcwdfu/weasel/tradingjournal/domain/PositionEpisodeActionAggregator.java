@@ -23,10 +23,10 @@ public class PositionEpisodeActionAggregator {
             List<ActionEvent> group = new ArrayList<>();
             group.add(first);
             eventIndex++;
-            if (isExit(first)) {
+            if (isEntry(first) || isExit(first)) {
                 while (eventIndex < ordered.size()) {
                     ActionEvent next = ordered.get(eventIndex);
-                    if (!isExit(next) || next.orderId() != first.orderId()) break;
+                    if (!sameActionFamily(first, next) || next.orderId() != first.orderId()) break;
                     group.add(next);
                     eventIndex++;
                 }
@@ -64,6 +64,14 @@ public class PositionEpisodeActionAggregator {
 
     private boolean isExit(ActionEvent event) {
         return "PARTIAL_EXIT".equals(event.type()) || "FINAL_EXIT".equals(event.type());
+    }
+
+    private boolean isEntry(ActionEvent event) {
+        return "INITIAL_ENTRY".equals(event.type()) || "SCALE_IN".equals(event.type());
+    }
+
+    private boolean sameActionFamily(ActionEvent first, ActionEvent next) {
+        return isEntry(first) && isEntry(next) || isExit(first) && isExit(next);
     }
 
     public record ActionEvent(

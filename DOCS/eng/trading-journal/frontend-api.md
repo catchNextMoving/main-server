@@ -73,6 +73,7 @@ All numbered-page metadata is non-null. When `totalItems` is zero, `totalPages` 
 - Candle times follow the existing market API and use epoch seconds.
 - The separate marker preserves the exact fill `executedAtEpochMs` and price.
 - Rendering the marker dot and positioning it on the chart are frontend responsibilities.
+- These rules define raw `events[].charts`. Every raw chart has `continuationStartIndex=candles.length`, `finalExitMarker=null`, and `continuationStatus=NONE`, and never includes future candles.
 
 ```json
 {
@@ -86,7 +87,7 @@ All numbered-page metadata is non-null. When `totalItems` is zero, `totalPages` 
 }
 ```
 
-The existing `events` array remains the unchanged raw fill/event contract. The new `actions` field is an additive presentation array and is `[]`, never `null`, when empty. Every action field is non-null.
+The existing `events` array keeps its raw fill/event candle range and semantics. The new `actions` field is an additive presentation array and is `[]`, never `null`, when empty. Only `charts.*.finalExitMarker` is nullable when the exit is outside the displayed range.
 
 ```json
 {
@@ -110,7 +111,10 @@ The existing `events` array remains the unchanged raw fill/event contract. The n
     "charts": {"5m": {
       "timeframe": "5m",
       "marker": {"executedAtEpochMs": 1789691402999, "price": 60123.45},
-      "candles": []
+      "candles": [],
+      "continuationStartIndex": 0,
+      "finalExitMarker": null,
+      "continuationStatus": "NONE"
     }}
   }]
 }
@@ -118,11 +122,13 @@ The existing `events` array remains the unchanged raw fill/event contract. The n
 
 - `id` is an opaque `{episodeId}:{firstRawEventSequence}-{lastRawEventSequence}` string; clients must not parse it.
 - `type` is `INITIAL_ENTRY | SCALE_IN | PARTIAL_EXIT | FINAL_EXIT`.
-- Only consecutive exit events with the same `orderId` inside one episode are grouped. A final `positionQuantityAfter` of zero produces one `FINAL_EXIT`; a positive remainder produces one `PARTIAL_EXIT`.
+- Consecutive entry events or consecutive exit events with the same `orderId` inside one episode are grouped. Follow-up `SCALE_IN` fills for the order that starts with `INITIAL_ENTRY` become one `INITIAL_ENTRY` action. Later entry orders remain separate, while consecutive fills of one later order become one `SCALE_IN` action. For exits, a final `positionQuantityAfter` of zero produces one `FINAL_EXIT`; a positive remainder produces one `PARTIAL_EXIT`.
 - Different order IDs are never merged, even at the same millisecond. Grouping never crosses an episode boundary, the opposite entry side of a flip, or Hedge `LONG`/`SHORT` lanes.
-- `INITIAL_ENTRY` and `SCALE_IN` remain one action per raw event.
 - Quantity is the allocated-quantity sum, price is allocated-quantity-weighted, and allocated PnL and commission are summed.
-- `representativeEventSequence` points to the last raw event. Action `charts` reuse that event's candles and replace only the marker with `lastExecutedAtEpochMs` and `weightedAveragePrice`. When `aggregated=true`, the UI displays this marker instead of a raw marker.
+- `representativeEventSequence` points to the last raw event. Non-`INITIAL_ENTRY` action `charts` reuse that event's candles and replace only the marker with `lastExecutedAtEpochMs` and `weightedAveragePrice`. When `aggregated=true`, the UI displays this marker instead of a raw marker.
+- For each of `5m`, `1h`, `4h`, `1d`, and `1w`, an `INITIAL_ENTRY` action keeps up to 240 context candles through entry and appends at most 120 candles beginning after entry. `continuationStartIndex` is the first index of the faded continuation region.
+- For a closed episode, if the final-exit candle is within that timeframe's 120-candle continuation, it is included with the exact final action time and weighted-average price in `finalExitMarker`, and `continuationStatus=FINAL_EXIT_INCLUDED`. If it is beyond the cap, the chart stops at 120 continuation candles with no exit marker and `CAPPED_120`. An open episode appends up to 120 currently available candles with no exit marker and `OPEN_POSITION_120`.
+- Every other action chart has `continuationStartIndex=candles.length`, `finalExitMarker=null`, and `continuationStatus=NONE`. Status values are `NONE | FINAL_EXIT_INCLUDED | CAPPED_120 | OPEN_POSITION_120`.
 - Original fills remain unchanged in `events[].fill`; they are never removed or replaced by the aggregate.
 
 The marker is exact, but a five-minute candle cannot reconstruct the tick path or the ordering of its high and low. A one-way `BOTH` fill crossing zero is split into final-exit and opposite initial-entry allocations. All realized PnL stays on the closing episode; only commission is quantity-proportional. Hedge `LONG` and `SHORT` lanes are independent and hedge over-closes are rejected.

@@ -283,9 +283,15 @@ class TradingJournalRepositoryIntegrationTest {
                 );
                 assertThat(action.type()).isEqualTo("INITIAL_ENTRY");
                 assertThat(action.aggregated()).isFalse();
-                assertThat(action.charts().get("5m").candles()).hasSize(240);
-                assertThat(action.charts().get("5m").marker().executedAtEpochMs())
-                    .isEqualTo(fillAtA.toEpochMilli());
+                var actionChart = action.charts().get("5m");
+                assertThat(actionChart.candles()).hasSize(241);
+                assertThat(actionChart.continuationStartIndex()).isEqualTo(240);
+                assertThat(actionChart.continuationStatus())
+                    .isEqualTo(TradingJournalResponses.ChartContinuationStatus.OPEN_POSITION_120);
+                assertThat(actionChart.finalExitMarker()).isNull();
+                assertThat(actionChart.marker().executedAtEpochMs()).isEqualTo(fillAtA.toEpochMilli());
+                assertThat(actionChart.candles().getLast().openTimeEpochSeconds())
+                    .isEqualTo(Instant.parse("2026-01-02T00:05:00Z").getEpochSecond());
             });
 
             List<ImportedFill> additionalFillsA = new ArrayList<>();
