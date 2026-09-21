@@ -405,6 +405,47 @@ public class TradingJournalRepository {
         return jdbc.query(sql.toString(), (rs, row) -> episode(rs), args.toArray());
     }
 
+    public long countEpisodes(
+        long connectionId,
+        Instant from,
+        Instant to,
+        String symbol,
+        String positionSide,
+        String outcome
+    ) {
+        StringBuilder sql = new StringBuilder("""
+            select count(*) from trading_position_episode e
+            join market_symbol s on s.id = e.market_symbol_id
+            where e.connection_id = ?
+            """);
+        List<Object> args = new ArrayList<>(List.of(connectionId));
+        appendEpisodeRange(sql, args, from, to);
+        appendEpisodeFilters(sql, args, symbol, positionSide, outcome);
+        Long value = jdbc.queryForObject(sql.toString(), Long.class, args.toArray());
+        return value == null ? 0L : value;
+    }
+
+    public List<EpisodeRecord> findEpisodePage(
+        long connectionId,
+        Instant from,
+        Instant to,
+        String symbol,
+        String positionSide,
+        String outcome,
+        int limit,
+        long offset
+    ) {
+        StringBuilder sql = new StringBuilder(EPISODE_SELECT);
+        sql.append(" where e.connection_id = ?");
+        List<Object> args = new ArrayList<>(List.of(connectionId));
+        appendEpisodeRange(sql, args, from, to);
+        appendEpisodeFilters(sql, args, symbol, positionSide, outcome);
+        sql.append(" order by e.opened_at desc, e.id desc limit ? offset ?");
+        args.add(limit);
+        args.add(offset);
+        return jdbc.query(sql.toString(), (rs, row) -> episode(rs), args.toArray());
+    }
+
     public long maxLedgerEventId(long connectionId) {
         Long value = jdbc.queryForObject(
             "select coalesce(max(id), 0) from trading_ledger_event where connection_id = ?",
@@ -448,11 +489,38 @@ public class TradingJournalRepository {
         }
         sql.append(" order by occurred_at desc, id desc limit ?");
         args.add(limit);
-        return jdbc.query(sql.toString(), (rs, row) -> new LedgerEventRecord(
-            rs.getLong("id"), rs.getLong("exchange_transaction_id"), rs.getString("event_type"),
-            rs.getString("income_type"), rs.getString("asset"), rs.getString("symbol"),
-            rs.getBigDecimal("amount"), rs.getLong("occurred_at_epoch_ms"), instant(rs, "occurred_at")
-        ), args.toArray());
+        return jdbc.query(sql.toString(), (rs, row) -> ledgerEvent(rs), args.toArray());
+    }
+
+    public long countLedgerEvents(long connectionId, Instant from, Instant to, String eventType) {
+        StringBuilder sql = new StringBuilder(
+            "select count(*) from trading_ledger_event where connection_id = ?"
+        );
+        List<Object> args = new ArrayList<>(List.of(connectionId));
+        appendLedgerRange(sql, args, from, to);
+        appendLedgerFilter(sql, args, eventType);
+        Long value = jdbc.queryForObject(sql.toString(), Long.class, args.toArray());
+        return value == null ? 0L : value;
+    }
+
+    public List<LedgerEventRecord> findLedgerEventPage(
+        long connectionId,
+        Instant from,
+        Instant to,
+        String eventType,
+        int limit,
+        long offset
+    ) {
+        StringBuilder sql = new StringBuilder(
+            "select * from trading_ledger_event where connection_id = ?"
+        );
+        List<Object> args = new ArrayList<>(List.of(connectionId));
+        appendLedgerRange(sql, args, from, to);
+        appendLedgerFilter(sql, args, eventType);
+        sql.append(" order by occurred_at desc, id desc limit ? offset ?");
+        args.add(limit);
+        args.add(offset);
+        return jdbc.query(sql.toString(), (rs, row) -> ledgerEvent(rs), args.toArray());
     }
 
     public Optional<EpisodeRecord> findEpisode(long connectionId, long episodeId) {
@@ -553,6 +621,55 @@ public class TradingJournalRepository {
             rs.getString("commission_by_asset"), rs.getBoolean("financials_complete"),
             rs.getString("funding_allocation_status"), rs.getString("outcome"), rs.getString("memo")
         );
+    }
+
+    private LedgerEventRecord ledgerEvent(ResultSet rs) throws SQLException {
+        return new LedgerEventRecord(
+            rs.getLong("id"), rs.getLong("exchange_transaction_id"), rs.getString("event_type"),
+            rs.getString("income_type"), rs.getString("asset"), rs.getString("symbol"),
+            rs.getBigDecimal("amount"), rs.getLong("occurred_at_epoch_ms"), instant(rs, "occurred_at")
+        );
+    }
+
+    private void appendEpisodeFilters(
+        StringBuilder sql,
+        List<Object> args,
+        String symbol,
+        String positionSide,
+        String outcome
+    ) {
+        if (symbol != null) {
+            sql.append(" and s.symbol = ?");
+            args.add(symbol);
+        }
+        if (positionSide != null) {
+            sql.append(" and e.position_key = ?");
+            args.add(positionSide);
+        }
+        if (outcome != null) {
+            sql.append(" and e.outcome = ?");
+            args.add(outcome);
+        }
+    }
+
+    private void appendEpisodeRange(StringBuilder sql, List<Object> args, Instant from, Instant to) {
+        if (from == null) return;
+        sql.append(" and e.opened_at >= ? and e.opened_at < ?");
+        args.add(Timestamp.from(from));
+        args.add(Timestamp.from(to));
+    }
+
+    private void appendLedgerRange(StringBuilder sql, List<Object> args, Instant from, Instant to) {
+        if (from == null) return;
+        sql.append(" and occurred_at >= ? and occurred_at < ?");
+        args.add(Timestamp.from(from));
+        args.add(Timestamp.from(to));
+    }
+
+    private void appendLedgerFilter(StringBuilder sql, List<Object> args, String eventType) {
+        if (eventType == null) return;
+        sql.append(" and event_type = ?");
+        args.add(eventType);
     }
 
     private ConnectionRecord connection(ResultSet rs) throws SQLException {

@@ -35,10 +35,32 @@ public final class TradingJournalResponses {
     ) {
     }
 
-    public record EpisodeList(List<Episode> items, String nextCursor, boolean hasMore) {
+    public sealed interface EpisodeCollection permits EpisodeList, EpisodePage {
+        List<Episode> items();
     }
 
-    public record LedgerList(List<LedgerEvent> items, String nextCursor, boolean hasMore) {
+    public record EpisodeList(List<Episode> items, String nextCursor, boolean hasMore)
+        implements EpisodeCollection {
+    }
+
+    public record EpisodePage(
+        List<Episode> items, int page, int size, long totalItems, long totalPages,
+        boolean hasPrevious, boolean hasNext
+    ) implements EpisodeCollection {
+    }
+
+    public sealed interface LedgerCollection permits LedgerList, LedgerPage {
+        List<LedgerEvent> items();
+    }
+
+    public record LedgerList(List<LedgerEvent> items, String nextCursor, boolean hasMore)
+        implements LedgerCollection {
+    }
+
+    public record LedgerPage(
+        List<LedgerEvent> items, int page, int size, long totalItems, long totalPages,
+        boolean hasPrevious, boolean hasNext
+    ) implements LedgerCollection {
     }
 
     public record LedgerEvent(

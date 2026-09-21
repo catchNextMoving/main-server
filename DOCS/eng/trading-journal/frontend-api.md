@@ -10,10 +10,10 @@ The current model allows at most one `BINANCE + USD_M_FUTURES` connection per us
 
 - `POST /connection`, `GET /connection`, `DELETE /connection`
 - `POST /sync`, `GET /sync/{syncId}`
-- `GET /episodes?from={epochMs}&to={epochMs}&limit={1..100}&cursor={opaque}&symbol=&positionSide=&outcome=`
+- `GET /episodes?page={1..}&size={1..100}&from=&to=&symbol=&positionSide=&outcome=`
 - `GET /episodes/{episodeId}`
 - `PATCH /episodes/{episodeId}/memo`
-- `GET /ledger?from={epochMs}&to={epochMs}&eventType=&limit={1..100}&cursor={opaque}`
+- `GET /ledger?page={1..}&size={1..100}&from=&to=&eventType=`
 - `GET /summary?from={epochMs}&to={epochMs}`
 
 Disconnecting destroys credential ciphertext but retains imported fills, ledger entries, episodes, and notes.
@@ -22,9 +22,13 @@ An initial sync fixes its upper bound and divides at most three years into three
 
 Retrying a failed initial sync resumes the most recent failed initial job instead of creating six replacement windows. Imported windows are skipped, polling windows reuse their stored `downloadId`, and only windows that remain `REQUESTED` create a new archive request. `REQUESTING` and `REQUEST_UNCERTAIN` windows are never automatically resubmitted because doing so could consume the monthly quota twice. Archive downloads allow HTTPS Binance hosts and the explicitly known Binance CloudFront distribution only. The CSV parser accepts both API-style camelCase headers and the human-readable headers, BOM, UTC date-time strings, and asset-suffixed amounts returned by live download archives.
 
-The frontend defaults to the most recent month and lets users choose presets or a custom range of at most three calendar years. `from` and `to` are required epoch-millisecond parameters on episode, ledger, and summary range queries. `from` is inclusive, `to` is exclusive, `from < to`, and the range must not exceed three calendar years; violations return `TRADING_INVALID_REQUEST`. The UI presents the end date as inclusive and converts it to the next boundary for the exclusive API `to` value.
+The new list contract uses one-based `page` and `size`; `size` defaults to 10 and accepts 1 through 100. Omitting `from` and `to` queries the authenticated user's complete retained history. For one selected local calendar day, the frontend sends its start as inclusive epoch-millisecond `from` and the next day's start as exclusive `to`. They must be supplied together, satisfy `from < to`, and span no more than 26 hours to cover daylight-saving transitions. Changing the selected date starts a new `page=1` request.
 
-Episode pages filter by the initial-entry `openedAt` and use stable `(openedAt DESC, id DESC)` keyset pagination with optional `symbol`, `positionSide`, and `outcome` filters. Ledger pages filter by `occurredAt`, use `(occurredAt DESC, id DESC)`, and accept optional `eventType=FUNDING_FEE|FUTURES_WALLET_TRANSFER|OTHER`. Each cursor fixes the first-page snapshot and complete filter hash. Summary trade PnL and commission use fill `executedAt`; funding and futures-wallet transfers use ledger-event `occurredAt`.
+Episode pages filter by initial-entry `openedAt`, sort by `(openedAt DESC, id DESC)`, and accept optional `symbol`, `positionSide`, and `outcome`. Ledger pages filter by `occurredAt`, sort by `(occurredAt DESC, id DESC)`, and accept optional `eventType=FUNDING_FEE|FUTURES_WALLET_TRANSFER|OTHER`. Count and page-item queries use the same connection, date, and optional filters inside one read-only repeatable-read transaction. A later sync may change page composition on a later request.
+
+For deployment compatibility, requests without `page` retain the previous `from`/`to`/`limit`/`cursor` keyset mode, including its required range and three-calendar-year maximum. Numbered page mode rejects `cursor` or `limit`; `size` requires `page`. A paired daily `from`/`to` is allowed with `page`.
+
+Only `GET /summary` always requires `from` and `to`. Its range remains inclusive/exclusive, requires `from < to`, and allows at most three calendar years. Summary trade PnL and commission use fill `executedAt`; funding and futures-wallet transfers use ledger-event `occurredAt`.
 
 `GET /connection` includes `activeSyncId`. `GET /sync/{syncId}` includes `completedWindows`, `totalWindows`, and every TRADE/INCOME window with its range, status, attempt count, and public error code, allowing progress restoration after refresh.
 
@@ -50,10 +54,16 @@ Episode pages filter by the initial-entry `openedAt` and use stable `(openedAt D
     "outcome": "PROFIT",
     "memo": "Breakout confirmed"
   }],
-  "nextCursor": "opaque-token",
-  "hasMore": true
+  "page": 1,
+  "size": 10,
+  "totalItems": 23,
+  "totalPages": 3,
+  "hasPrevious": false,
+  "hasNext": true
 }
 ```
+
+All numbered-page metadata is non-null. When `totalItems` is zero, `totalPages` is zero and an empty `page=1` response is valid. A page beyond `totalPages` safely returns empty `items`. The server runs only the count and the selected page's `LIMIT/OFFSET`; clients must not prefetch all data or ten pages.
 
 ## Event chart policy
 

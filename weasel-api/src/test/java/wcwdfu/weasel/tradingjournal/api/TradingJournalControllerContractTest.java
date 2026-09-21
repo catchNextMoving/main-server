@@ -3,6 +3,7 @@ package wcwdfu.weasel.tradingjournal.api;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -34,7 +35,7 @@ class TradingJournalControllerContractTest {
         UserAccount user = mock(UserAccount.class);
         when(user.getId()).thenReturn(7L);
         when(users.getByGoogleSubOrThrow(any())).thenReturn(user);
-        when(query.episodes(anyLong(), any(), any(), any(), any(), any(), any(), any())).thenReturn(
+        when(query.episodes(anyLong(), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(
             new TradingJournalResponses.EpisodeList(List.of(new TradingJournalResponses.Episode(
                 10L, "BTCUSDT", "BOTH", "LONG", "CLOSED",
                 Instant.parse("2026-09-18T03:10:02.123Z"), Instant.parse("2026-09-18T05:24:41.991Z"),
@@ -72,7 +73,7 @@ class TradingJournalControllerContractTest {
         UserAccount user = mock(UserAccount.class);
         when(user.getId()).thenReturn(7L);
         when(users.getByGoogleSubOrThrow(any())).thenReturn(user);
-        when(query.ledger(anyLong(), any(), any(), any(), any(), any())).thenReturn(
+        when(query.ledger(anyLong(), any(), any(), any(), any(), any(), any(), any())).thenReturn(
             new TradingJournalResponses.LedgerList(List.of(new TradingJournalResponses.LedgerEvent(
                 81, 99123, "FUTURES_WALLET_TRANSFER", "TRANSFER", "USDT", null,
                 new BigDecimal("500"), 1_789_691_402_123L, Instant.parse("2026-09-18T03:10:02.123Z")
@@ -121,6 +122,97 @@ class TradingJournalControllerContractTest {
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value("TRADING_INVALID_REQUEST"))
             .andExpect(jsonPath("$.message").value("range must not exceed 3 years."));
+    }
+
+    @Test
+    void episodePageUsesNumberedPaginationJsonContract() throws Exception {
+        UserAccountService users = mock(UserAccountService.class);
+        TradingJournalQueryService query = mock(TradingJournalQueryService.class);
+        UserAccount user = mock(UserAccount.class);
+        when(user.getId()).thenReturn(7L);
+        when(users.getByGoogleSubOrThrow(any())).thenReturn(user);
+        when(query.episodes(7L, null, null, null, null, 2, 10, null, null, null)).thenReturn(
+            new TradingJournalResponses.EpisodePage(List.of(), 2, 10, 15, 2, true, false)
+        );
+        TradingJournalController controller = new TradingJournalController(
+            users, mock(TradingJournalRepository.class), mock(TradingJournalSyncService.class), query
+        );
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)
+            .setCustomArgumentResolvers(new OAuth2PrincipalResolver())
+            .build();
+
+        mvc.perform(get("/api/v1/trading-journal/episodes")
+                .queryParam("page", "2")
+                .queryParam("size", "10"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items").isArray())
+            .andExpect(jsonPath("$.page").value(2))
+            .andExpect(jsonPath("$.size").value(10))
+            .andExpect(jsonPath("$.totalItems").value(15))
+            .andExpect(jsonPath("$.totalPages").value(2))
+            .andExpect(jsonPath("$.hasPrevious").value(true))
+            .andExpect(jsonPath("$.hasNext").value(false))
+            .andExpect(jsonPath("$.nextCursor").doesNotExist());
+    }
+
+    @Test
+    void episodePagePassesPairedCalendarDayRangeToQueryService() throws Exception {
+        UserAccountService users = mock(UserAccountService.class);
+        TradingJournalQueryService query = mock(TradingJournalQueryService.class);
+        UserAccount user = mock(UserAccount.class);
+        when(user.getId()).thenReturn(7L);
+        when(users.getByGoogleSubOrThrow(any())).thenReturn(user);
+        long from = Instant.parse("2026-11-01T04:00:00Z").toEpochMilli();
+        long to = Instant.parse("2026-11-02T05:00:00Z").toEpochMilli();
+        when(query.episodes(7L, from, to, null, null, 1, 10, null, null, null)).thenReturn(
+            new TradingJournalResponses.EpisodePage(List.of(), 1, 10, 0, 0, false, false)
+        );
+        TradingJournalController controller = new TradingJournalController(
+            users, mock(TradingJournalRepository.class), mock(TradingJournalSyncService.class), query
+        );
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)
+            .setCustomArgumentResolvers(new OAuth2PrincipalResolver())
+            .build();
+
+        mvc.perform(get("/api/v1/trading-journal/episodes")
+                .queryParam("page", "1")
+                .queryParam("size", "10")
+                .queryParam("from", Long.toString(from))
+                .queryParam("to", Long.toString(to)))
+            .andExpect(status().isOk());
+
+        verify(query).episodes(7L, from, to, null, null, 1, 10, null, null, null);
+    }
+
+    @Test
+    void ledgerPageUsesNumberedPaginationJsonContract() throws Exception {
+        UserAccountService users = mock(UserAccountService.class);
+        TradingJournalQueryService query = mock(TradingJournalQueryService.class);
+        UserAccount user = mock(UserAccount.class);
+        when(user.getId()).thenReturn(7L);
+        when(users.getByGoogleSubOrThrow(any())).thenReturn(user);
+        when(query.ledger(7L, null, null, null, null, 1, 10, "FUNDING_FEE")).thenReturn(
+            new TradingJournalResponses.LedgerPage(List.of(), 1, 10, 0, 0, false, false)
+        );
+        TradingJournalController controller = new TradingJournalController(
+            users, mock(TradingJournalRepository.class), mock(TradingJournalSyncService.class), query
+        );
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)
+            .setCustomArgumentResolvers(new OAuth2PrincipalResolver())
+            .build();
+
+        mvc.perform(get("/api/v1/trading-journal/ledger")
+                .queryParam("page", "1")
+                .queryParam("size", "10")
+                .queryParam("eventType", "FUNDING_FEE"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items").isEmpty())
+            .andExpect(jsonPath("$.page").value(1))
+            .andExpect(jsonPath("$.size").value(10))
+            .andExpect(jsonPath("$.totalItems").value(0))
+            .andExpect(jsonPath("$.totalPages").value(0))
+            .andExpect(jsonPath("$.hasPrevious").value(false))
+            .andExpect(jsonPath("$.hasNext").value(false));
     }
 
     @Test

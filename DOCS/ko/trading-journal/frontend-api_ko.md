@@ -35,16 +35,16 @@
 
 ## 목록과 메모
 
-`GET /episodes?from={epochMs}&to={epochMs}&limit=30&cursor={opaque}&symbol=BTCUSDT&positionSide=BOTH&outcome=PROFIT`
+`GET /episodes?page=1&size=10&symbol=BTCUSDT&positionSide=BOTH&outcome=PROFIT`
 
-- 프론트엔드는 최초 진입 시 최근 1개월을 기본 조회하고, 프리셋 또는 사용자 지정으로 최대 3년까지 선택하게 한다.
-- `from`과 `to`는 필수 epoch milliseconds다. `from` 포함, `to` 미포함이고 `from < to`, 최대 3 calendar years를 만족해야 한다. 위반 시 `TRADING_INVALID_REQUEST`다.
-- UI의 종료일은 포함으로 표시한다. 예를 들어 사용자가 9월 30일까지 선택하면 프론트는 다음 날 경계인 10월 1일 00:00을 exclusive `to`로 보낸다.
-- 기간 필터는 에피소드의 최초 진입 시각인 `openedAt`을 기준으로 한다.
-- `limit`은 1~100이다.
-- `openedAt DESC, id DESC` keyset과 첫 페이지 snapshot을 사용한다.
+- 새 프론트 계약은 1-based `page`와 `size`를 사용한다. `size` 기본값은 10이고 허용 범위는 1~100이다.
+- 날짜를 보내지 않으면 로그인 사용자가 보유한 전체 에피소드를 조회한다.
+- 특정 하루를 선택하면 프론트가 로컬 calendar day 시작을 `from`, 다음 날 시작을 exclusive `to`로 epoch milliseconds로 보낸다. 둘은 한 쌍이어야 하고 `from < to`, 최대 26시간이어야 한다.
+- 날짜 필터는 에피소드의 최초 진입 시각인 `openedAt` 기준이다. 날짜를 바꾸면 `page=1`부터 다시 요청한다.
+- 정렬은 `openedAt DESC, id DESC`다.
 - `symbol`, `positionSide(BOTH|LONG|SHORT)`, `outcome(PROFIT|LOSS|BREAKEVEN)`은 선택 필터다.
-- cursor는 날짜와 위 필터의 hash를 포함한다. 다른 필터 조합에 재사용하면 `TRADING_INVALID_CURSOR`다.
+- 응답의 모든 페이지 메타데이터는 non-null이다. `totalItems=0`이면 `totalPages=0`이고 `page=1` 빈 응답이 정상이다. `page > totalPages`도 안전한 빈 `items`를 반환한다.
+- 서버는 같은 read-only repeatable-read transaction에서 동일한 사용자·날짜·필터로 count와 선택한 한 페이지의 `LIMIT/OFFSET`만 조회한다. 동기화 완료 후 다음 요청의 페이지 구성이 바뀔 수 있다.
 
 ```json
 {
@@ -72,10 +72,16 @@
     "outcome": "PROFIT",
     "memo": "돌파 확인 후 진입"
   }],
-  "nextCursor": "opaque-token",
-  "hasMore": true
+  "page": 1,
+  "size": 10,
+  "totalItems": 23,
+  "totalPages": 3,
+  "hasPrevious": false,
+  "hasNext": true
 }
 ```
+
+배포 호환을 위해 `page`가 없는 기존 `from`/`to`/`limit`/`cursor` keyset 모드도 유지한다. Legacy 모드는 기존처럼 `from`/`to`가 필수이고 최대 3 calendar years다. 숫자 page 모드에서 `cursor`나 `limit`을 함께 보내면 `TRADING_INVALID_REQUEST`이며, `size`는 `page` 없이 사용할 수 없다. 숫자 page 모드의 `from`/`to` 한 쌍은 허용된다.
 
 `PATCH /episodes/{episodeId}/memo`는 `{"memo":"..."}`를 받고 최대 4,000자, 성공 시 `204`다. 빈 문자열은 메모 삭제다.
 
@@ -159,7 +165,7 @@ One-way `BOTH`에서 한 fill이 0을 넘어 반대 포지션을 열면 종료�
 
 ## 기간 요약과 금융 의미
 
-`GET /summary?from={epochMs}&to={epochMs}`는 실현손익, 수수료, 펀딩, 양수/음수 futures wallet transfer, 순변화와 일별 누적 시계열을 반환한다. `from`/`to` 필수, 포함/미포함 경계, 최대 3년 검증은 목록과 같다. 체결 손익·수수료는 fill의 `executedAt`, 펀딩과 futures wallet transfer는 원장 이벤트의 `occurredAt`이 기간에 속하는지를 기준으로 집계한다.
+`GET /summary?from={epochMs}&to={epochMs}`는 실현손익, 수수료, 펀딩, 양수/음수 futures wallet transfer, 순변화와 일별 누적 시계열을 반환한다. Summary만 `from`/`to`가 항상 필수이고 `from` 포함, `to` 미포함, `from < to`, 최대 3 calendar years를 유지한다. 체결 손익·수수료는 fill의 `executedAt`, 펀딩과 futures wallet transfer는 원장 이벤트의 `occurredAt`이 기간에 속하는지를 기준으로 집계한다.
 
 ```json
 {
@@ -177,7 +183,7 @@ One-way `BOTH`에서 한 fill이 0을 넘어 반대 포지션을 열면 종료�
 
 deposit/withdrawal은 USD-M **futures wallet transfer의 부호 방향**이며 블록체인 온체인 입출금이 아니다. 수수료 원본은 asset별로 보존한다. `commission`과 `netPnl`에는 `pnlAsset`과 같은 수수료만 포함하며 BNB 등 다른 자산은 `commissionByAsset`에 남기고 `financialsComplete=false`로 표시한다. income에는 Hedge position side가 없으므로 동시 활성 에피소드에는 당시 절대 수량 비율로 펀딩을 배분한다. 이는 결정적 추정이며 거래소가 제공한 정확한 position-side 귀속은 아니다.
 
-`GET /ledger?from={epochMs}&to={epochMs}&eventType=FUTURES_WALLET_TRANSFER&limit=30&cursor={opaque}`는 원장 이벤트를 `(occurredAt DESC, id DESC)` keyset으로 조회한다. 기간은 원장 이벤트의 `occurredAt` 기준이며 `from`/`to` 필수, 포함/미포함 경계, 최대 3년 검증은 목록과 같다. `eventType`은 `FUNDING_FEE | FUTURES_WALLET_TRANSFER | OTHER`다. `FUTURES_WALLET_TRANSFER`를 온체인 입출금 UI와 합치면 안 된다.
+`GET /ledger?page=1&size=10&eventType=FUTURES_WALLET_TRANSFER`는 전체 보유 원장을 기본으로 숫자 페이지 조회한다. 선택한 하루의 `from`/`to` 규칙과 페이지 메타데이터, legacy 호환 정책은 에피소드 목록과 같고 기간 기준은 `occurredAt`이다. 정렬은 `occurredAt DESC, id DESC`이며 `eventType`은 `FUNDING_FEE | FUTURES_WALLET_TRANSFER | OTHER`다. `FUTURES_WALLET_TRANSFER`를 온체인 입출금 UI와 합치면 안 된다.
 
 ```json
 {
@@ -192,8 +198,12 @@ deposit/withdrawal은 USD-M **futures wallet transfer의 부호 방향**이며 �
     "occurredAtEpochMs": 1789691402123,
     "occurredAt": "2026-09-18T03:10:02.123Z"
   }],
-  "nextCursor": null,
-  "hasMore": false
+  "page": 1,
+  "size": 10,
+  "totalItems": 1,
+  "totalPages": 1,
+  "hasPrevious": false,
+  "hasNext": false
 }
 ```
 
