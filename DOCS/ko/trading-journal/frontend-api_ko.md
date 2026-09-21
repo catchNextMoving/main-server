@@ -6,7 +6,7 @@
 
 사용자는 Binance에서 **거래 및 출금 권한을 끈 조회 전용 key**를 발급해야 한다. 서버는 USD-M 계정 조회와 Wallet `apiRestrictions.enableReading=true`를 모두 확인한다. 거래·출금 권한은 요구하지 않으며 사용자는 Binance 콘솔에서도 해당 권한이 꺼져 있는지 확인해야 한다.
 
-현재 연결 모델은 사용자당 `BINANCE + USD_M_FUTURES` 연결을 최대 1개 허용한다. 같은 사용자가 다시 연결하면 기존 연결의 자격 증명을 교체한다. 연결, 동기화 상태, 에피소드 목록·상세·메모, 원장은 모두 로그인한 `userAccountId`의 연결 ID로 범위를 제한하며 다른 사용자의 ID를 전달해도 조회하거나 수정할 수 없다.
+현재 연결 모델은 사용자당 `BINANCE + USD_M_FUTURES` 연결을 최대 1개 허용한다. 같은 사용자가 다시 연결하면 기존 연결의 자격 증명을 교체한다. 연결, 동기화 상태, 에피소드 목록·상세·메모·중요·숨김, 원장은 모두 로그인한 `userAccountId`의 연결 ID로 범위를 제한하며 다른 사용자의 ID를 전달해도 조회하거나 수정할 수 없다.
 
 ## 연결과 동기화
 
@@ -43,20 +43,25 @@
 - `PAID` 및 `ADMIN`: UTC 기준 최근 3 calendar years, 체결 최대 50,000개, 금융 이벤트 최대 100,000개
 - 금융 이벤트 한도는 futures income ledger와 실제 wallet deposit/withdrawal을 합친 개수다.
 - 동기화가 끝날 때 기간과 개수 한도를 적용한 뒤 에피소드를 다시 만든다. 한 에피소드와 flip 양쪽이 공유하는 fill 묶음은 일부만 남기지 않는다.
+- `important=true` 에피소드가 속한 공유-fill 연결 컴포넌트 전체는 기간과 fill 한도에서 제외해 장기 보존한다. 이 fills는 일반 fill 한도를 소비하지 않는다.
+- 중요 에피소드의 활성 구간과 symbol에 해당하는 `FUNDING_FEE`만 금융 이벤트 기간·개수 한도에서 제외한다. 입출금, wallet transfer, 무관 원장은 보호하지 않는다. rebuild 뒤 중요 에피소드의 `fundingFee`, `netPnl`, `outcome`이 유지된다.
+- 무료 사용자는 사용자 전체에서 중요 에피소드 최대 100개다. 동시 전환은 사용자와 연결을 잠가 101번째 `false → true`를 원자적으로 거절한다. `PAID`와 `ADMIN`은 무제한이다. 100개를 넘긴 유료 사용자가 무료로 바뀌어도 기존 중요 표시는 유지하며 신규 `true` 전환만 막는다.
+- `important=false`로 해제한 오래된 에피소드는 즉시 삭제하지 않고 다음 sync retention에서 일반 정책을 적용한다. `hidden`과 `important`는 독립이므로 둘 다 `true`일 수 있다.
 - 유료 전환은 연결에 기록된 실제 coverage 등급을 기준으로 `BACKFILL`을 만들며, 무료 전환이나 entitlement 만료는 다음 동기화에서 무료 범위로 정리한다.
 
 관리자는 `GET|PUT /api/v1/admin/trading-journal/users/{userId}/entitlement`로 `FREE|PAID`, `validFrom`, nullable `validUntil`, `source`를 조회·설정한다. 설정이 없으면 `configuredTier`, 기간, source, `updatedByUserId`, `updatedAt`은 `null`이며 응답에는 항상 `effectiveJournalTier`와 현재 `limits`가 포함된다. `FREE` PUT은 유료 entitlement를 명시적으로 초기화한다.
 
 ## 목록과 메모
 
-`GET /episodes?page=1&size=10&symbol=BTCUSDT&positionSide=BOTH&outcome=PROFIT`
+`GET /episodes?page=1&size=10&symbol=BTCUSDT&positionSide=BOTH&outcome=PROFIT&important=true&visibility=VISIBLE`
 
 - 새 프론트 계약은 1-based `page`와 `size`를 사용한다. `size` 기본값은 10이고 허용 범위는 1~100이다.
 - 날짜를 보내지 않으면 로그인 사용자가 보유한 전체 에피소드를 조회한다.
 - 특정 하루를 선택하면 프론트가 로컬 calendar day 시작을 `from`, 다음 날 시작을 exclusive `to`로 epoch milliseconds로 보낸다. 둘은 한 쌍이어야 하고 `from < to`, 최대 26시간이어야 한다.
 - 날짜 필터는 에피소드의 최초 진입 시각인 `openedAt` 기준이다. 날짜를 바꾸면 `page=1`부터 다시 요청한다.
 - 정렬은 `openedAt DESC, id DESC`다.
-- `symbol`, `positionSide(BOTH|LONG|SHORT)`, `outcome(PROFIT|LOSS|BREAKEVEN)`은 선택 필터다.
+- `symbol`, `positionSide(BOTH|LONG|SHORT)`, `outcome(PROFIT|LOSS|BREAKEVEN)`, boolean `important`는 선택 필터다.
+- `visibility`는 `VISIBLE | HIDDEN | ALL`이고 기본값은 `VISIBLE`이다. 따라서 기존 요청은 `hidden=false`만 반환한다. 숨김 목록은 `HIDDEN`, 숨김을 포함한 전체는 `ALL`을 사용한다.
 - 응답의 모든 페이지 메타데이터는 non-null이다. `totalItems=0`이면 `totalPages=0`이고 `page=1` 빈 응답이 정상이다. `page > totalPages`도 안전한 빈 `items`를 반환한다.
 - 서버는 같은 read-only repeatable-read transaction에서 동일한 사용자·날짜·필터로 count와 선택한 한 페이지의 `LIMIT/OFFSET`만 조회한다. 동기화 완료 후 다음 요청의 페이지 구성이 바뀔 수 있다.
 
@@ -84,7 +89,9 @@
     "financialsComplete": true,
     "fundingAllocationStatus": "ALLOCATED",
     "outcome": "PROFIT",
-    "memo": "돌파 확인 후 진입"
+    "memo": "돌파 확인 후 진입",
+    "important": true,
+    "hidden": false
   }],
   "page": 1,
   "size": 10,
@@ -95,9 +102,39 @@
 }
 ```
 
-배포 호환을 위해 `page`가 없는 기존 `from`/`to`/`limit`/`cursor` keyset 모드도 유지한다. Legacy 모드는 기존처럼 `from`/`to`가 필수이고 최대 3 calendar years다. 숫자 page 모드에서 `cursor`나 `limit`을 함께 보내면 `TRADING_INVALID_REQUEST`이며, `size`는 `page` 없이 사용할 수 없다. 숫자 page 모드의 `from`/`to` 한 쌍은 허용된다.
+배포 호환을 위해 `page`가 없는 기존 `from`/`to`/`limit`/`cursor` keyset 모드도 유지한다. Legacy 모드는 기존처럼 `from`/`to`가 필수이고 최대 3 calendar years다. 단 `important=true`는 장기 보존된 중요 거래를 찾을 수 있도록 정책 cutoff 이전 범위도 허용한다. cursor에는 `important`와 `visibility`가 함께 서명되므로 필터를 바꿔 재사용할 수 없다. 숫자 page 모드에서 `cursor`나 `limit`을 함께 보내면 `TRADING_INVALID_REQUEST`이며, `size`는 `page` 없이 사용할 수 없다. 숫자 page 모드의 `from`/`to` 한 쌍은 허용된다.
 
 `PATCH /episodes/{episodeId}/memo`는 `{"memo":"..."}`를 받고 최대 4,000자, 성공 시 `204`다. 빈 문자열은 메모 삭제다.
+
+`PATCH /episodes/{episodeId}`는 중요/숨김 상태의 부분 업데이트다. 두 필드는 독립이며 적어도 하나를 보내야 한다.
+
+```json
+{"important": true, "hidden": true}
+```
+
+```json
+{
+  "episodeId": 4102,
+  "important": true,
+  "hidden": true,
+  "importantUsage": {"current": 17, "limit": 100, "unlimited": false}
+}
+```
+
+유료/관리자는 `importantUsage.limit=null`, `unlimited=true`다. 무료 101번째 중요 전환은 `409 TRADING_IMPORTANT_EPISODE_LIMIT_EXCEEDED`와 `details.limit`, `details.current`를 반환한다. 필드가 없는 `{}`는 `400 TRADING_INVALID_REQUEST`, 존재하지 않거나 타 사용자 episode는 `404 TRADING_EPISODE_NOT_FOUND`다. 정책 cutoff 이전이어도 이미 중요한 episode는 목록·상세·메모·차트 접근이 가능하다.
+
+날짜 그룹의 숨김 개수는 목록 응답을 비대하게 만들지 않도록 별도 endpoint로 조회한다.
+
+`GET /episodes/hidden-counts?from=&to=&symbol=&positionSide=&outcome=&important=&groupTimeZone=Asia/Seoul`
+
+```json
+{
+  "groupTimeZone": "Asia/Seoul",
+  "counts": [{"date": "2026-09-21", "count": 3}]
+}
+```
+
+`symbol`, `positionSide`, `outcome`, `important`와 날짜 조건은 목록과 같다. `visibility`는 받지 않고 항상 숨김 episode만 센다. `groupTimeZone`은 IANA zone ID이며 기본값은 `Asia/Seoul`이다. `date`는 `openedAt`을 해당 zone으로 변환한 local calendar date이므로 프론트도 같은 zone으로 그룹 키를 만들어야 한다. UTC 날짜로 그룹하는 화면은 `groupTimeZone=UTC`를 명시한다.
 
 ## 상세 이벤트와 차트
 
@@ -229,4 +266,4 @@ deposit/withdrawal은 USD-M **futures wallet transfer의 부호 방향**이며 �
 
 `GET /wallet-transactions?page=1&size=10&from=&to=&direction=`는 실제 Binance crypto 입출금을 숫자 페이지로 조회한다. `direction`은 `DEPOSIT | WITHDRAWAL`이며 정렬과 날짜 범위 규칙은 원장 페이지와 같다. 응답 항목은 `id`, `direction`, `recordId`, `asset`, `amount`, nullable `withdrawalFee`, `network`, `statusOriginal`, `statusNormalized`, nullable `txId`, `occurredAt`, nullable `completedAt`이다. 주소와 address tag는 저장·응답·로그에 포함하지 않는다. 이 endpoint의 실제 입출금과 `/ledger`의 `FUTURES_WALLET_TRANSFER`는 서로 다른 개념이다.
 
-오류 형식은 `{"code":"...","message":"...","details":{}}`다. 보존 범위 이전을 요청하면 `TRADING_JOURNAL_POLICY_RANGE_EXCEEDED`와 함께 `journalTier`, `historyYears`, `maxFills`, `maxLedgerEvents`, `earliestAllowedAt`을 반환한다. 그 밖의 주요 코드는 `TRADING_CONNECTION_NOT_FOUND`, `TRADING_CONNECTION_NOT_ACTIVE`, `TRADING_ENCRYPTION_KEY_UNAVAILABLE`, `TRADING_CREDENTIAL_DECRYPTION_FAILED`, `BINANCE_CREDENTIAL_VALIDATION_FAILED`, `TRADING_INVALID_REQUEST`, `TRADING_INVALID_CURSOR`, `TRADING_SYNC_NOT_FOUND`, `TRADING_EPISODE_NOT_FOUND`다.
+오류 형식은 `{"code":"...","message":"...","details":{}}`다. 보존 범위 이전을 요청하면 `TRADING_JOURNAL_POLICY_RANGE_EXCEEDED`와 함께 `journalTier`, `historyYears`, `maxFills`, `maxLedgerEvents`, `earliestAllowedAt`을 반환한다. 그 밖의 주요 코드는 `TRADING_CONNECTION_NOT_FOUND`, `TRADING_CONNECTION_NOT_ACTIVE`, `TRADING_ENCRYPTION_KEY_UNAVAILABLE`, `TRADING_CREDENTIAL_DECRYPTION_FAILED`, `BINANCE_CREDENTIAL_VALIDATION_FAILED`, `TRADING_INVALID_REQUEST`, `TRADING_INVALID_CURSOR`, `TRADING_SYNC_NOT_FOUND`, `TRADING_EPISODE_NOT_FOUND`, `TRADING_IMPORTANT_EPISODE_LIMIT_EXCEEDED`다.

@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -40,7 +41,9 @@ class TradingJournalControllerContractTest {
         UserAccount user = mock(UserAccount.class);
         when(user.getId()).thenReturn(7L);
         when(users.getByGoogleSubOrThrow(any())).thenReturn(user);
-        when(query.episodes(anyLong(), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(
+        when(query.episodes(
+            anyLong(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()
+        )).thenReturn(
             new TradingJournalResponses.EpisodeList(List.of(new TradingJournalResponses.Episode(
                 10L, "BTCUSDT", "BOTH", "LONG", "CLOSED",
                 Instant.parse("2026-09-18T03:10:02.123Z"), Instant.parse("2026-09-18T05:24:41.991Z"),
@@ -68,6 +71,8 @@ class TradingJournalControllerContractTest {
             .andExpect(jsonPath("$.items[0].fillCount").value(4))
             .andExpect(jsonPath("$.items[0].netPnl").value(11.84))
             .andExpect(jsonPath("$.items[0].commissionByAsset.USDT").value("0.42"))
+            .andExpect(jsonPath("$.items[0].important").value(false))
+            .andExpect(jsonPath("$.items[0].hidden").value(false))
             .andExpect(jsonPath("$.hasMore").value(false));
     }
 
@@ -188,7 +193,9 @@ class TradingJournalControllerContractTest {
         UserAccount user = mock(UserAccount.class);
         when(user.getId()).thenReturn(7L);
         when(users.getByGoogleSubOrThrow(any())).thenReturn(user);
-        when(query.episodes(7L, null, null, null, null, 2, 10, null, null, null)).thenReturn(
+        when(query.episodes(
+            7L, null, null, null, null, 2, 10, null, null, null, null, null
+        )).thenReturn(
             new TradingJournalResponses.EpisodePage(List.of(), 2, 10, 15, 2, true, false)
         );
         TradingJournalController controller = new TradingJournalController(
@@ -221,7 +228,9 @@ class TradingJournalControllerContractTest {
         when(users.getByGoogleSubOrThrow(any())).thenReturn(user);
         long from = Instant.parse("2026-11-01T04:00:00Z").toEpochMilli();
         long to = Instant.parse("2026-11-02T05:00:00Z").toEpochMilli();
-        when(query.episodes(7L, from, to, null, null, 1, 10, null, null, null)).thenReturn(
+        when(query.episodes(
+            7L, from, to, null, null, 1, 10, null, null, null, null, null
+        )).thenReturn(
             new TradingJournalResponses.EpisodePage(List.of(), 1, 10, 0, 0, false, false)
         );
         TradingJournalController controller = new TradingJournalController(
@@ -238,7 +247,9 @@ class TradingJournalControllerContractTest {
                 .queryParam("to", Long.toString(to)))
             .andExpect(status().isOk());
 
-        verify(query).episodes(7L, from, to, null, null, 1, 10, null, null, null);
+        verify(query).episodes(
+            7L, from, to, null, null, 1, 10, null, null, null, null, null
+        );
     }
 
     @Test
@@ -325,6 +336,67 @@ class TradingJournalControllerContractTest {
             .andExpect(jsonPath("$.actions[0].charts.5m.continuationStartIndex").value(0))
             .andExpect(jsonPath("$.actions[0].charts.5m.finalExitMarker").doesNotExist())
             .andExpect(jsonPath("$.actions[0].charts.5m.continuationStatus").value("NONE"));
+    }
+
+    @Test
+    void episodeStatePatchReturnsFlagsAndImportantUsage() throws Exception {
+        UserAccountService users = mock(UserAccountService.class);
+        TradingJournalQueryService query = mock(TradingJournalQueryService.class);
+        UserAccount user = mock(UserAccount.class);
+        when(user.getId()).thenReturn(7L);
+        when(users.getByGoogleSubOrThrow(any())).thenReturn(user);
+        when(query.updateEpisodeState(7L, 4102L, true, true)).thenReturn(
+            new TradingJournalResponses.EpisodeState(
+                4102L, true, true, new TradingJournalResponses.ImportantUsage(17, 100, false)
+            )
+        );
+        TradingJournalController controller = new TradingJournalController(
+            users, mock(TradingJournalRepository.class), mock(TradingJournalSyncService.class), query
+        );
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)
+            .setCustomArgumentResolvers(new OAuth2PrincipalResolver())
+            .build();
+
+        mvc.perform(patch("/api/v1/trading-journal/episodes/4102")
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content("{\"important\":true,\"hidden\":true}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.episodeId").value(4102))
+            .andExpect(jsonPath("$.important").value(true))
+            .andExpect(jsonPath("$.hidden").value(true))
+            .andExpect(jsonPath("$.importantUsage.current").value(17))
+            .andExpect(jsonPath("$.importantUsage.limit").value(100))
+            .andExpect(jsonPath("$.importantUsage.unlimited").value(false));
+    }
+
+    @Test
+    void hiddenCountsExposeRequestedGroupingTimeZone() throws Exception {
+        UserAccountService users = mock(UserAccountService.class);
+        TradingJournalQueryService query = mock(TradingJournalQueryService.class);
+        UserAccount user = mock(UserAccount.class);
+        when(user.getId()).thenReturn(7L);
+        when(users.getByGoogleSubOrThrow(any())).thenReturn(user);
+        when(query.hiddenEpisodeCounts(
+            7L, null, null, "BTCUSDT", null, null, true, "Asia/Seoul"
+        )).thenReturn(new TradingJournalResponses.HiddenEpisodeCounts(
+            "Asia/Seoul",
+            List.of(new TradingJournalResponses.HiddenEpisodeCount(java.time.LocalDate.of(2026, 9, 21), 3))
+        ));
+        TradingJournalController controller = new TradingJournalController(
+            users, mock(TradingJournalRepository.class), mock(TradingJournalSyncService.class), query
+        );
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)
+            .setCustomArgumentResolvers(new OAuth2PrincipalResolver())
+            .build();
+
+        mvc.perform(get("/api/v1/trading-journal/episodes/hidden-counts")
+                .queryParam("symbol", "BTCUSDT")
+                .queryParam("important", "true")
+                .queryParam("groupTimeZone", "Asia/Seoul"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.groupTimeZone").value("Asia/Seoul"))
+            .andExpect(jsonPath("$.counts[0].date").value("2026-09-21"))
+            .andExpect(jsonPath("$.counts[0].count").value(3));
     }
 
     private static final class OAuth2PrincipalResolver

@@ -10,8 +10,10 @@ The current model allows at most one `BINANCE + USD_M_FUTURES` connection per us
 
 - `POST /connection`, `GET /connection`, `DELETE /connection`
 - `POST /sync`, `GET /sync/{syncId}`
-- `GET /episodes?page={1..}&size={1..100}&from=&to=&symbol=&positionSide=&outcome=`
+- `GET /episodes?page={1..}&size={1..100}&from=&to=&symbol=&positionSide=&outcome=&important=&visibility=`
+- `GET /episodes/hidden-counts?from=&to=&symbol=&positionSide=&outcome=&important=&groupTimeZone=`
 - `GET /episodes/{episodeId}`
+- `PATCH /episodes/{episodeId}`
 - `PATCH /episodes/{episodeId}/memo`
 - `GET /ledger?page={1..}&size={1..100}&from=&to=&eventType=`
 - `GET /wallet-transactions?page={1..}&size={1..100}&from=&to=&direction=`
@@ -25,9 +27,9 @@ Retrying a failed initial sync resumes the most recent failed initial job whose 
 
 The new list contract uses one-based `page` and `size`; `size` defaults to 10 and accepts 1 through 100. Omitting `from` and `to` queries the authenticated user's complete retained history. For one selected local calendar day, the frontend sends its start as inclusive epoch-millisecond `from` and the next day's start as exclusive `to`. They must be supplied together, satisfy `from < to`, and span no more than 26 hours to cover daylight-saving transitions. Changing the selected date starts a new `page=1` request.
 
-Episode pages filter by initial-entry `openedAt`, sort by `(openedAt DESC, id DESC)`, and accept optional `symbol`, `positionSide`, and `outcome`. Ledger pages filter by `occurredAt`, sort by `(occurredAt DESC, id DESC)`, and accept optional `eventType=FUNDING_FEE|FUTURES_WALLET_TRANSFER|OTHER`. Count and page-item queries use the same connection, date, and optional filters inside one read-only repeatable-read transaction. A later sync may change page composition on a later request.
+Episode pages filter by initial-entry `openedAt`, sort by `(openedAt DESC, id DESC)`, and accept optional `symbol`, `positionSide`, `outcome`, and boolean `important`. `visibility` is `VISIBLE | HIDDEN | ALL` and defaults to `VISIBLE`, so existing calls exclude hidden episodes. Ledger pages filter by `occurredAt`, sort by `(occurredAt DESC, id DESC)`, and accept optional `eventType=FUNDING_FEE|FUTURES_WALLET_TRANSFER|OTHER`. Count and page-item queries use the same connection, date, and optional filters inside one read-only repeatable-read transaction. A later sync may change page composition on a later request.
 
-For deployment compatibility, requests without `page` retain the previous `from`/`to`/`limit`/`cursor` keyset mode, including its required range and three-calendar-year maximum. Numbered page mode rejects `cursor` or `limit`; `size` requires `page`. A paired daily `from`/`to` is allowed with `page`.
+For deployment compatibility, requests without `page` retain the previous `from`/`to`/`limit`/`cursor` keyset mode, including its required range and three-calendar-year maximum. `important=true` may query before the plan cutoff so retained important history remains reachable. Cursor signatures include both `important` and `visibility`, and a cursor cannot be reused after either filter changes. Numbered page mode rejects `cursor` or `limit`; `size` requires `page`. A paired daily `from`/`to` is allowed with `page`.
 
 Only `GET /summary` always requires `from` and `to`. Its range remains inclusive/exclusive, requires `from < to`, and allows at most three calendar years. Summary trade PnL and commission use fill `executedAt`; funding and futures-wallet transfers use ledger-event `occurredAt`.
 
@@ -41,6 +43,10 @@ The journal entitlement is independent from search `AccountTier`. An `ADMIN` rol
 - `PAID` and `ADMIN`: three UTC calendar years, at most 50,000 fills, and 100,000 combined financial events.
 - The financial-event cap is the deterministic union of futures income-ledger events and Wallet deposit/withdrawal events.
 - Retention runs after every sync and before episode reconstruction. A complete episode and both sides of a shared flip-fill component are retained or removed together.
+- An `important=true` episode protects its complete shared-fill retention component from both age and fill-count pruning. Protected fills do not consume the ordinary fill cap.
+- Only `FUNDING_FEE` ledger events whose symbol and active interval match an important episode are protected from age and financial-event caps. Deposits, withdrawals, wallet transfers, and unrelated ledger entries are not protected. This keeps the episode's `fundingFee`, `netPnl`, and `outcome` stable across reconstruction.
+- Free accounts may have at most 100 important episodes across all of the user's connections. User and connection row locks serialize concurrent transitions so the 101st `false → true` is rejected. `PAID` and `ADMIN` are unlimited. A downgrade does not clear grandfathered important flags above 100; it only blocks new transitions to `true`.
+- `important` and `hidden` are independent and may both be true. Clearing `important` does not delete old data immediately; normal retention applies on the next sync.
 - A free-to-paid transition creates a three-year `BACKFILL` from explicit connection coverage. A downgrade or entitlement expiry applies free retention on the next sync.
 
 Administrators use `GET|PUT /api/v1/admin/trading-journal/users/{userId}/entitlement` to read or set `FREE | PAID`, `validFrom`, nullable `validUntil`, and `source`. With no configured entitlement, configured fields including `updatedByUserId` are `null`; `effectiveJournalTier` and `limits` are always returned. A `FREE` PUT explicitly resets a paid entitlement.
@@ -65,7 +71,9 @@ Administrators use `GET|PUT /api/v1/admin/trading-journal/users/{userId}/entitle
     "financialsComplete": true,
     "fundingAllocationStatus": "ALLOCATED",
     "outcome": "PROFIT",
-    "memo": "Breakout confirmed"
+    "memo": "Breakout confirmed",
+    "important": true,
+    "hidden": false
   }],
   "page": 1,
   "size": 10,
@@ -77,6 +85,32 @@ Administrators use `GET|PUT /api/v1/admin/trading-journal/users/{userId}/entitle
 ```
 
 All numbered-page metadata is non-null. When `totalItems` is zero, `totalPages` is zero and an empty `page=1` response is valid. A page beyond `totalPages` safely returns empty `items`. The server runs only the count and the selected page's `LIMIT/OFFSET`; clients must not prefetch all data or ten pages.
+
+`PATCH /episodes/{episodeId}` partially updates the independent flags. At least one field is required.
+
+```json
+{"important": true, "hidden": true}
+```
+
+```json
+{
+  "episodeId": 4102,
+  "important": true,
+  "hidden": true,
+  "importantUsage": {"current": 17, "limit": 100, "unlimited": false}
+}
+```
+
+Paid/admin responses use `limit=null` and `unlimited=true`. The 101st free transition returns `409 TRADING_IMPORTANT_EPISODE_LIMIT_EXCEEDED` with `details.limit` and `details.current`. `{}` returns `400 TRADING_INVALID_REQUEST`; missing or foreign-owned episodes return `404 TRADING_EPISODE_NOT_FOUND`. Important episodes remain available through list, detail, memo, and chart APIs even before the current plan cutoff.
+
+`GET /episodes/hidden-counts` returns date-group counts without expanding every paginated list response. It uses the same optional date, `symbol`, `positionSide`, `outcome`, and `important` filters, ignores list visibility, and always counts hidden episodes. `groupTimeZone` is an IANA zone ID, defaults to `Asia/Seoul`, and defines each `date` by converting episode `openedAt` into that local calendar date. A client grouping by UTC must explicitly send `groupTimeZone=UTC` and use the same zone for its group keys.
+
+```json
+{
+  "groupTimeZone": "Asia/Seoul",
+  "counts": [{"date": "2026-09-21", "count": 3}]
+}
+```
 
 ## Event chart policy
 
@@ -156,4 +190,4 @@ The summary includes realized PnL, settlement-asset commission, funding, positiv
 
 Raw commission is retained by asset. `commission` and `netPnl` include only commission in `pnlAsset`; other assets remain in `commissionByAsset` and set `financialsComplete=false`. Binance income does not carry hedge position side, so funding during simultaneous hedge episodes is allocated proportionally by absolute exposure. This is deterministic, not an exchange-provided exact position-side attribution.
 
-Errors use `{"code":"...","message":"...","details":{}}`. A request before the retained cutoff returns `TRADING_JOURNAL_POLICY_RANGE_EXCEEDED` with `journalTier`, `historyYears`, `maxFills`, `maxLedgerEvents`, and `earliestAllowedAt`. Other important codes include `TRADING_CONNECTION_NOT_FOUND`, `TRADING_CONNECTION_NOT_ACTIVE`, `TRADING_ENCRYPTION_KEY_UNAVAILABLE`, `TRADING_CREDENTIAL_DECRYPTION_FAILED`, `BINANCE_CREDENTIAL_VALIDATION_FAILED`, `TRADING_INVALID_REQUEST`, `TRADING_INVALID_CURSOR`, `TRADING_SYNC_NOT_FOUND`, and `TRADING_EPISODE_NOT_FOUND`.
+Errors use `{"code":"...","message":"...","details":{}}`. A request before the retained cutoff returns `TRADING_JOURNAL_POLICY_RANGE_EXCEEDED` with `journalTier`, `historyYears`, `maxFills`, `maxLedgerEvents`, and `earliestAllowedAt`. Other important codes include `TRADING_CONNECTION_NOT_FOUND`, `TRADING_CONNECTION_NOT_ACTIVE`, `TRADING_ENCRYPTION_KEY_UNAVAILABLE`, `TRADING_CREDENTIAL_DECRYPTION_FAILED`, `BINANCE_CREDENTIAL_VALIDATION_FAILED`, `TRADING_INVALID_REQUEST`, `TRADING_INVALID_CURSOR`, `TRADING_SYNC_NOT_FOUND`, `TRADING_EPISODE_NOT_FOUND`, and `TRADING_IMPORTANT_EPISODE_LIMIT_EXCEEDED`.

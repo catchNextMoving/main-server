@@ -2,6 +2,7 @@ package wcwdfu.weasel.tradingjournal.api;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -108,8 +109,37 @@ public final class TradingJournalResponses {
         BigDecimal averageEntryPrice, BigDecimal averageExitPrice, int fillCount,
         BigDecimal realizedPnl, BigDecimal commission, BigDecimal fundingFee, BigDecimal netPnl,
         String pnlAsset, Map<String, String> commissionByAsset, boolean financialsComplete,
-        String fundingAllocationStatus, String outcome, String memo
+        String fundingAllocationStatus, String outcome, String memo, boolean important, boolean hidden
     ) {
+        public Episode(
+            long id, String symbol, String positionSide, String direction, String status,
+            Instant openedAt, Instant closedAt, BigDecimal entryQuantity, BigDecimal exitQuantity,
+            BigDecimal averageEntryPrice, BigDecimal averageExitPrice, int fillCount,
+            BigDecimal realizedPnl, BigDecimal commission, BigDecimal fundingFee, BigDecimal netPnl,
+            String pnlAsset, Map<String, String> commissionByAsset, boolean financialsComplete,
+            String fundingAllocationStatus, String outcome, String memo
+        ) {
+            this(
+                id, symbol, positionSide, direction, status, openedAt, closedAt, entryQuantity,
+                exitQuantity, averageEntryPrice, averageExitPrice, fillCount, realizedPnl, commission,
+                fundingFee, netPnl, pnlAsset, commissionByAsset, financialsComplete,
+                fundingAllocationStatus, outcome, memo, false, false
+            );
+        }
+    }
+
+    public record EpisodeState(
+        long episodeId, boolean important, boolean hidden, ImportantUsage importantUsage
+    ) {
+    }
+
+    public record ImportantUsage(long current, Integer limit, boolean unlimited) {
+    }
+
+    public record HiddenEpisodeCounts(String groupTimeZone, List<HiddenEpisodeCount> counts) {
+    }
+
+    public record HiddenEpisodeCount(LocalDate date, long count) {
     }
 
     public record EpisodeDetail(Episode episode, List<Event> events, List<PresentationAction> actions) {

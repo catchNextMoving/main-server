@@ -130,15 +130,36 @@ class TradingJournalRepositoryIntegrationTest {
                 "BTCUSDT", "BOTH", null, 10
             ).getFirst().id();
             repository.updateMemo(connectionId, episodeId, "preserve me");
+            repository.updateEpisodeState(connectionId, episodeId, true, true);
             repository.replaceEpisodes(connectionId, drafts, Map.of());
 
             var rebuilt = repository.findEpisode(connectionId, episodeId).orElseThrow();
             assertThat(rebuilt.id()).isEqualTo(episodeId);
             assertThat(rebuilt.memo()).isEqualTo("preserve me");
+            assertThat(rebuilt.important()).isTrue();
+            assertThat(rebuilt.hidden()).isTrue();
             assertThat(rebuilt.entryQuantity()).isEqualByComparingTo("0.01");
             assertThat(rebuilt.averageEntryPrice()).isEqualByComparingTo("60000.123456789012345678");
             assertThat(rebuilt.averageExitPrice()).isNull();
             assertThat(rebuilt.fillCount()).isOne();
+            assertThat(repository.findEpisodes(
+                connectionId, repository.maxEpisodeId(connectionId), null, null, null, null,
+                null, null, null, null, "VISIBLE", 10
+            )).isEmpty();
+            assertThat(repository.findEpisodes(
+                connectionId, repository.maxEpisodeId(connectionId), null, null, null, null,
+                "BTCUSDT", "BOTH", null, true, "HIDDEN", 10
+            )).singleElement().satisfies(hiddenEpisode -> {
+                assertThat(hiddenEpisode.id()).isEqualTo(episodeId);
+                assertThat(hiddenEpisode.important()).isTrue();
+                assertThat(hiddenEpisode.hidden()).isTrue();
+            });
+            assertThat(repository.countHiddenEpisodesByDate(
+                connectionId, null, null, "BTCUSDT", "BOTH", null, true, "Asia/Seoul"
+            )).singleElement().satisfies(count -> {
+                assertThat(count.date()).isEqualTo(java.time.LocalDate.of(2023, 11, 15));
+                assertThat(count.count()).isOne();
+            });
             repository.completeJob(jobId, connectionId, "FREE", from, to);
             assertThat(repository.findConnectionCoverage(connectionId)).satisfies(coverage -> {
                 assertThat(coverage.lastSyncedJournalTier()).isEqualTo("FREE");
@@ -280,6 +301,8 @@ class TradingJournalRepositoryIntegrationTest {
                 .containsExactly(episodeB);
             assertApiCode(() -> query.detail(1L, episodeB), "TRADING_EPISODE_NOT_FOUND");
             assertApiCode(() -> query.updateMemo(1L, episodeB, "not allowed"), "TRADING_EPISODE_NOT_FOUND");
+            assertApiCode(() -> query.updateEpisodeState(1L, episodeB, true, null),
+                "TRADING_EPISODE_NOT_FOUND");
             assertThat(query.detail(2L, episodeB).episode().memo()).isEmpty();
             assertThat(repository.findEpisodeEvents(connectionA, episodeB)).isEmpty();
 

@@ -92,10 +92,29 @@ public class TradingJournalController {
         @RequestParam(required = false) Integer size,
         @RequestParam(required = false) String symbol,
         @RequestParam(required = false) String positionSide,
-        @RequestParam(required = false) String outcome
+        @RequestParam(required = false) String outcome,
+        @RequestParam(required = false) Boolean important,
+        @RequestParam(required = false) String visibility
     ) {
         return queryService.episodes(
-            userId(principal), from, to, limit, cursor, page, size, symbol, positionSide, outcome
+            userId(principal), from, to, limit, cursor, page, size, symbol, positionSide, outcome,
+            important, visibility
+        );
+    }
+
+    @GetMapping("/episodes/hidden-counts")
+    public TradingJournalResponses.HiddenEpisodeCounts hiddenEpisodeCounts(
+        @AuthenticationPrincipal OAuth2User principal,
+        @RequestParam(required = false) Long from,
+        @RequestParam(required = false) Long to,
+        @RequestParam(required = false) String symbol,
+        @RequestParam(required = false) String positionSide,
+        @RequestParam(required = false) String outcome,
+        @RequestParam(required = false) Boolean important,
+        @RequestParam(defaultValue = "Asia/Seoul") String groupTimeZone
+    ) {
+        return queryService.hiddenEpisodeCounts(
+            userId(principal), from, to, symbol, positionSide, outcome, important, groupTimeZone
         );
     }
 
@@ -141,6 +160,17 @@ public class TradingJournalController {
         @RequestBody TradingJournalRequests.UpdateMemo request
     ) {
         queryService.updateMemo(userId(principal), episodeId, request.memo());
+    }
+
+    @PatchMapping("/episodes/{episodeId}")
+    public TradingJournalResponses.EpisodeState updateEpisodeState(
+        @AuthenticationPrincipal OAuth2User principal,
+        @PathVariable long episodeId,
+        @RequestBody TradingJournalRequests.UpdateEpisodeState request
+    ) {
+        return queryService.updateEpisodeState(
+            userId(principal), episodeId, request.important(), request.hidden()
+        );
     }
 
     @GetMapping("/summary")

@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeReconstructor;
@@ -39,14 +40,28 @@ public class TradingJournalRetentionService {
 
     @Transactional
     public void applyAndRebuild(long connectionId, JournalPolicy policy, Instant now) {
+        long userAccountId = repository.findConnectionOwnerId(connectionId);
+        repository.lockUserAccount(userAccountId);
+        repository.lockConnection(connectionId);
         Instant cutoff = policyService.cutoff(policy, now);
         List<TradingFill> allFills = repository.findAllFills(connectionId);
         List<EpisodeDraft> allEpisodes = reconstructor.reconstruct(allFills);
+        Set<Long> importantFillIds = new java.util.LinkedHashSet<>(repository.findImportantFillIds(connectionId));
+        Set<Long> importantOpeningFillIds = Set.copyOf(repository.findImportantOpeningFillIds(connectionId));
+        List<TradingJournalRepository.LedgerRecord> importantFundingEvents = importantFundingEvents(
+            allEpisodes, importantOpeningFillIds, repository.findFundingEvents(connectionId)
+        );
+        importantFillIds.addAll(fundingDependencyFillIds(allEpisodes, importantFundingEvents));
+        List<Long> importantFundingEventIds = importantFundingEvents.stream()
+            .map(TradingJournalRepository.LedgerRecord::id)
+            .toList();
         List<Long> retainedFillIds = fillRetentionPolicy.retainedFillIds(
-            allEpisodes, cutoff, policy.maxFills()
+            allEpisodes, cutoff, policy.maxFills(), importantFillIds
         );
         repository.pruneFillsTo(connectionId, retainedFillIds);
-        repository.pruneFinancialEvents(connectionId, cutoff, policy.maxLedgerEvents());
+        repository.pruneFinancialEvents(
+            connectionId, cutoff, policy.maxLedgerEvents(), importantFundingEventIds
+        );
 
         List<TradingFill> retainedFills = repository.findAllFills(connectionId);
         List<EpisodeDraft> retainedEpisodes = reconstructor.reconstruct(retainedFills);
@@ -56,6 +71,39 @@ public class TradingJournalRetentionService {
             retainedEpisodes, fillById, repository.findFundingEvents(connectionId)
         );
         repository.replaceEpisodes(connectionId, retainedEpisodes, funding);
+    }
+
+    private List<TradingJournalRepository.LedgerRecord> importantFundingEvents(
+        List<EpisodeDraft> episodes,
+        Set<Long> importantOpeningFillIds,
+        List<TradingJournalRepository.LedgerRecord> fundingEvents
+    ) {
+        Map<Long, TradingJournalRepository.LedgerRecord> retained = new java.util.LinkedHashMap<>();
+        for (EpisodeDraft episode : episodes) {
+            if (!importantOpeningFillIds.contains(episode.events().getFirst().fillId())) continue;
+            for (var funding : fundingEvents) {
+                boolean within = !funding.occurredAt().isBefore(episode.openedAt())
+                    && (episode.closedAt() == null || funding.occurredAt().isBefore(episode.closedAt()));
+                if (within && episode.symbol().equals(funding.symbol())) retained.put(funding.id(), funding);
+            }
+        }
+        return List.copyOf(retained.values());
+    }
+
+    private Set<Long> fundingDependencyFillIds(
+        List<EpisodeDraft> episodes,
+        List<TradingJournalRepository.LedgerRecord> fundingEvents
+    ) {
+        Set<Long> retained = new java.util.LinkedHashSet<>();
+        for (var funding : fundingEvents) {
+            for (EpisodeDraft episode : episodes) {
+                boolean active = !funding.occurredAt().isBefore(episode.openedAt())
+                    && (episode.closedAt() == null || funding.occurredAt().isBefore(episode.closedAt()));
+                if (!active || !episode.symbol().equals(funding.symbol())) continue;
+                episode.events().forEach(event -> retained.add(event.fillId()));
+            }
+        }
+        return retained;
     }
 
     private Map<Integer, BigDecimal> allocateFunding(

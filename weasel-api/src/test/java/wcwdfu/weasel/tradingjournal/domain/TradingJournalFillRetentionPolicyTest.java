@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.Test;
 import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeReconstructor.EpisodeDraft;
@@ -36,6 +37,19 @@ class TradingJournalFillRetentionPolicyTest {
 
         assertThat(policy.retainedFillIds(episodes, cutoff, 2)).isEmpty();
         assertThat(policy.retainedFillIds(episodes, cutoff, 3)).containsExactlyInAnyOrder(30L, 31L, 32L);
+    }
+
+    @Test
+    void importantEpisodeProtectsItsWholeSharedFillComponentWithoutConsumingTheCap() {
+        Instant cutoff = Instant.parse("2025-01-01T00:00:00Z");
+        List<EpisodeDraft> episodes = List.of(
+            episode("2024-01-01T00:00:00Z", 10L, 11L),
+            episode("2024-01-01T00:00:01Z", 11L, 12L),
+            episode("2026-03-01T00:00:00Z", 20L, 21L)
+        );
+
+        assertThat(policy.retainedFillIds(episodes, cutoff, 2, Set.of(10L, 11L)))
+            .containsExactlyInAnyOrder(10L, 11L, 12L, 20L, 21L);
     }
 
     @Test

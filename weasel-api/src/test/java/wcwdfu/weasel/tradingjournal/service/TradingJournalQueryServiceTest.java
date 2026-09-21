@@ -118,7 +118,7 @@ class TradingJournalQueryServiceTest {
         );
         verify(repository).countEpisodes(
             11L, Instant.parse("2023-01-01T00:00:00Z"), Instant.parse("2026-01-01T00:00:00.001Z"),
-            null, null, null
+            null, null, null, null, "VISIBLE"
         );
     }
 
@@ -132,7 +132,145 @@ class TradingJournalQueryServiceTest {
             7L, from.toEpochMilli(), to.toEpochMilli(), null, null, 1, 10, "btcusdt", "both", "profit"
         );
 
-        verify(repository).countEpisodes(11L, from, to, "BTCUSDT", "BOTH", "PROFIT");
+        verify(repository).countEpisodes(
+            11L, from, to, "BTCUSDT", "BOTH", "PROFIT", null, "VISIBLE"
+        );
+    }
+
+    @Test
+    void episodePageCombinesImportantAndHiddenFilters() {
+        connection();
+
+        service.episodes(
+            7L, null, null, null, null, 1, 10,
+            "btcusdt", "long", "profit", true, "hidden"
+        );
+
+        verify(repository).countEpisodes(
+            11L, null, null, "BTCUSDT", "LONG", "PROFIT", true, "HIDDEN"
+        );
+    }
+
+    @Test
+    void cursorCannotBeReusedWithDifferentVisibilityOrImportanceFilters() {
+        connection();
+        when(repository.maxEpisodeId(11L)).thenReturn(100L);
+        when(repository.findEpisodes(
+            anyLong(), anyLong(), any(Instant.class), any(Instant.class), nullable(Instant.class),
+            nullable(Long.class), nullable(String.class), nullable(String.class), nullable(String.class),
+            nullable(Boolean.class), anyString(), anyInt()
+        )).thenReturn(List.of(
+            episode(Instant.parse("2025-12-02T00:00:00Z"), Instant.parse("2025-12-02T01:00:00Z")),
+            episode(Instant.parse("2025-12-01T00:00:00Z"), Instant.parse("2025-12-01T01:00:00Z"))
+        ));
+        long from = Instant.parse("2025-01-01T00:00:00Z").toEpochMilli();
+        long to = Instant.parse("2026-01-01T00:00:00Z").toEpochMilli();
+        var first = (wcwdfu.weasel.tradingjournal.api.TradingJournalResponses.EpisodeList) service.episodes(
+            7L, from, to, 1, null, null, null, null, null, null, true, "VISIBLE"
+        );
+
+        assertInvalid(() -> service.episodes(
+            7L, from, to, 1, first.nextCursor(), null, null, null, null, null, true, "ALL"
+        ), "cursor does not match the current filters.");
+        assertInvalid(() -> service.episodes(
+            7L, from, to, 1, first.nextCursor(), null, null, null, null, null, false, "VISIBLE"
+        ), "cursor does not match the current filters.");
+    }
+
+    @Test
+    void updateEpisodeStateRejectsEmptyPatchBeforeReadingConnection() {
+        assertInvalid(() -> service.updateEpisodeState(7L, 99L, null, null),
+            "important or hidden must be provided.");
+
+        verifyNoInteractions(repository);
+    }
+
+    @Test
+    void freeImportantLimitRejectsOneHundredFirstEpisode() {
+        connection();
+        JournalPolicy free = new JournalPolicy(JournalTier.FREE, 1, 10_000, 15_000);
+        when(policyService.resolve(7L)).thenReturn(free);
+        when(repository.findEpisode(11L, 99L)).thenReturn(Optional.of(
+            episode(Instant.parse("2025-12-01T00:00:00Z"), Instant.parse("2025-12-01T01:00:00Z"))
+        ));
+        when(repository.countImportantEpisodesForUser(7L)).thenReturn(100L);
+
+        assertThatThrownBy(() -> service.updateEpisodeState(7L, 99L, true, null))
+            .isInstanceOfSatisfying(TradingJournalApiException.class, exception -> {
+                assertThat(exception.getStatus()).isEqualTo(org.springframework.http.HttpStatus.CONFLICT);
+                assertThat(exception.getCode()).isEqualTo("TRADING_IMPORTANT_EPISODE_LIMIT_EXCEEDED");
+                assertThat(exception.getDetails()).containsEntry("limit", 100).containsEntry("current", 100L);
+            });
+    }
+
+    @Test
+    void paidEpisodeStateUpdateIsUnlimitedAndPreservesUnspecifiedHiddenState() {
+        connection();
+        EpisodeRecord episode = new EpisodeRecord(
+            99L, 1L, "BTCUSDT", "BOTH", "LONG", "CLOSED",
+            Instant.parse("2025-12-01T00:00:00Z"), Instant.parse("2025-12-01T01:00:00Z"),
+            BigDecimal.ONE, BigDecimal.ONE, new BigDecimal("100"), new BigDecimal("110"), 2,
+            BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+            "USDT", "{}", true, "NONE", "BREAKEVEN", null, false, true
+        );
+        when(repository.findEpisode(11L, 99L)).thenReturn(Optional.of(episode));
+        when(repository.countImportantEpisodesForUser(7L)).thenReturn(120L);
+
+        var state = service.updateEpisodeState(7L, 99L, true, null);
+
+        assertThat(state.important()).isTrue();
+        assertThat(state.hidden()).isTrue();
+        assertThat(state.importantUsage().current()).isEqualTo(121L);
+        assertThat(state.importantUsage().limit()).isNull();
+        assertThat(state.importantUsage().unlimited()).isTrue();
+        verify(repository).updateEpisodeState(11L, 99L, true, null);
+    }
+
+    @Test
+    void importantEpisodeBeforePolicyCutoffKeepsDetailChartAndMemoAccess() {
+        connection();
+        Instant openedAt = Instant.parse("2022-12-01T00:00:00Z");
+        EpisodeRecord important = new EpisodeRecord(
+            99L, 1L, "BTCUSDT", "BOTH", "LONG", "OPEN", openedAt, null,
+            BigDecimal.ONE, BigDecimal.ZERO, new BigDecimal("100"), null, 1,
+            BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+            "USDT", "{}", true, "NONE", null, "old", true, false
+        );
+        when(repository.findEpisode(11L, 99L)).thenReturn(Optional.of(important));
+        when(repository.findEpisodeEvents(11L, 99L)).thenReturn(List.of(
+            event(0, "INITIAL_ENTRY", 700L, openedAt, "1", "100")
+        ));
+
+        var detail = service.detail(7L, 99L);
+        service.updateMemo(7L, 99L, "updated");
+
+        assertThat(detail.episode().important()).isTrue();
+        assertThat(detail.events()).hasSize(1);
+        assertThat(detail.events().getFirst().charts()).containsKeys("5m", "1h", "4h", "1d", "1w");
+        verify(repository).updateMemo(11L, 99L, "updated");
+    }
+
+    @Test
+    void downgradedFreeAccountKeepsGrandfatheredImportantEpisodesAboveLimit() {
+        connection();
+        JournalPolicy free = new JournalPolicy(JournalTier.FREE, 1, 10_000, 15_000);
+        when(policyService.resolve(7L)).thenReturn(free);
+        EpisodeRecord grandfathered = new EpisodeRecord(
+            99L, 1L, "BTCUSDT", "BOTH", "LONG", "CLOSED",
+            Instant.parse("2022-12-01T00:00:00Z"), Instant.parse("2022-12-01T01:00:00Z"),
+            BigDecimal.ONE, BigDecimal.ONE, new BigDecimal("100"), new BigDecimal("110"), 2,
+            BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE,
+            "USDT", "{}", true, "NONE", "PROFIT", null, true, false
+        );
+        when(repository.findEpisode(11L, 99L)).thenReturn(Optional.of(grandfathered));
+        when(repository.countImportantEpisodesForUser(7L)).thenReturn(101L);
+
+        var state = service.updateEpisodeState(7L, 99L, true, true);
+
+        assertThat(state.important()).isTrue();
+        assertThat(state.hidden()).isTrue();
+        assertThat(state.importantUsage().current()).isEqualTo(101L);
+        verify(repository).updateEpisodeState(11L, 99L, true, true);
     }
 
     @Test
