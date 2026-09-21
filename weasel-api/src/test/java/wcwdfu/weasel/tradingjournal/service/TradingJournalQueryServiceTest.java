@@ -10,13 +10,16 @@ import java.time.Instant;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
+import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeActionAggregator;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ConnectionRecord;
 
 class TradingJournalQueryServiceTest {
 
     private final TradingJournalRepository repository = mock(TradingJournalRepository.class);
-    private final TradingJournalQueryService service = new TradingJournalQueryService(repository, new ObjectMapper());
+    private final TradingJournalQueryService service = new TradingJournalQueryService(
+        repository, new ObjectMapper(), new PositionEpisodeActionAggregator()
+    );
 
     @Test
     void episodesRejectMissingRangeBeforeReadingConnection() {

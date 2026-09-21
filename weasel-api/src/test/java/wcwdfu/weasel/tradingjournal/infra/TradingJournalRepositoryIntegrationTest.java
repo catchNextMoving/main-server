@@ -18,6 +18,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import tools.jackson.databind.ObjectMapper;
 import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeReconstructor;
+import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeActionAggregator;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ImportedFill;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ImportedLedgerEvent;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.DownloadWindow;
@@ -183,7 +184,9 @@ class TradingJournalRepositoryIntegrationTest {
             );
             JdbcTemplate jdbc = new JdbcTemplate(dataSource);
             TradingJournalRepository repository = new TradingJournalRepository(jdbc);
-            TradingJournalQueryService query = new TradingJournalQueryService(repository, new ObjectMapper());
+            TradingJournalQueryService query = new TradingJournalQueryService(
+                repository, new ObjectMapper(), new PositionEpisodeActionAggregator()
+            );
             long connectionA = repository.upsertConnection(
                 1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "fingerprint-a"
             );
@@ -258,7 +261,8 @@ class TradingJournalRepositoryIntegrationTest {
                 .singleElement()
                 .satisfies(event -> assertThat(event.amount()).isEqualByComparingTo("20"));
 
-            var chart = query.detail(1L, episodeA).events().getFirst().charts().get("5m");
+            var detailA = query.detail(1L, episodeA);
+            var chart = detailA.events().getFirst().charts().get("5m");
             assertThat(chart.marker().executedAtEpochMs()).isEqualTo(fillAtA.toEpochMilli());
             assertThat(chart.candles()).hasSize(240);
             assertThat(chart.candles().getLast().openTimeEpochSeconds())
@@ -266,6 +270,16 @@ class TradingJournalRepositoryIntegrationTest {
             assertThat(chart.candles())
                 .allSatisfy(candle -> assertThat(candle.openTimeEpochSeconds())
                     .isLessThanOrEqualTo(fillAtA.getEpochSecond()));
+            assertThat(detailA.actions()).singleElement().satisfies(action -> {
+                assertThat(action.id()).isEqualTo(
+                    episodeA + ":" + action.representativeEventSequence() + "-" + action.representativeEventSequence()
+                );
+                assertThat(action.type()).isEqualTo("INITIAL_ENTRY");
+                assertThat(action.aggregated()).isFalse();
+                assertThat(action.charts().get("5m").candles()).hasSize(240);
+                assertThat(action.charts().get("5m").marker().executedAtEpochMs())
+                    .isEqualTo(fillAtA.toEpochMilli());
+            });
         } finally {
             flyway.clean();
         }

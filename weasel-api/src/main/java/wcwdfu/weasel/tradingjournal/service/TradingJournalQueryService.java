@@ -18,6 +18,9 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import wcwdfu.weasel.tradingjournal.api.TradingJournalResponses;
+import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeActionAggregator;
+import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeActionAggregator.ActionDraft;
+import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeActionAggregator.ActionEvent;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ConnectionRecord;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.DailyFinancialRecord;
@@ -35,13 +38,16 @@ public class TradingJournalQueryService {
     private static final List<String> FULL_CHART_TIMEFRAMES = List.of("5m", "1h", "4h", "1d", "1w");
     private final TradingJournalRepository repository;
     private final ObjectMapper objectMapper;
+    private final PositionEpisodeActionAggregator actionAggregator;
 
     public TradingJournalQueryService(
         TradingJournalRepository repository,
-        ObjectMapper objectMapper
+        ObjectMapper objectMapper,
+        PositionEpisodeActionAggregator actionAggregator
     ) {
         this.repository = repository;
         this.objectMapper = objectMapper;
+        this.actionAggregator = actionAggregator;
     }
 
     public TradingJournalResponses.Connection connection(long userAccountId) {
@@ -154,10 +160,49 @@ public class TradingJournalQueryService {
         EpisodeRecord episode = repository.findEpisode(connection.id(), episodeId).orElseThrow(() ->
             new TradingJournalApiException(HttpStatus.NOT_FOUND, "TRADING_EPISODE_NOT_FOUND",
                 "Trading episode was not found."));
-        List<TradingJournalResponses.Event> events = repository.findEpisodeEvents(connection.id(), episodeId).stream()
+        List<EventRecord> eventRecords = repository.findEpisodeEvents(connection.id(), episodeId);
+        List<TradingJournalResponses.Event> events = eventRecords.stream()
             .map(event -> event(episode, event))
             .toList();
-        return new TradingJournalResponses.EpisodeDetail(episode(episode), events);
+        Map<Integer, TradingJournalResponses.Event> eventsBySequence = events.stream()
+            .collect(java.util.stream.Collectors.toMap(TradingJournalResponses.Event::sequence, event -> event));
+        var actions = actionAggregator.aggregate(eventRecords.stream()
+                .map(event -> new ActionEvent(
+                    event.sequence(), event.type(), event.orderId(), event.executedAtEpochMs(), event.price(),
+                    event.allocatedQuantity(), event.allocatedRealizedPnl(), event.allocatedCommission(),
+                    event.positionQuantityAfter()
+                ))
+                .toList())
+            .stream()
+            .map(action -> new TradingJournalResponses.PresentationAction(
+                actionId(episode.id(), action), action.sequence(), action.type(), action.orderId(), action.fillCount(),
+                action.totalAllocatedQuantity(), action.weightedAveragePrice(),
+                action.summedAllocatedRealizedPnl(), action.summedAllocatedCommission(),
+                action.firstExecutedAtEpochMs(), action.lastExecutedAtEpochMs(),
+                action.positionQuantityAfter(), action.aggregated(), action.representativeEventSequence(),
+                actionCharts(action, eventsBySequence.get(action.representativeEventSequence()).charts())
+            ))
+            .toList();
+        return new TradingJournalResponses.EpisodeDetail(episode(episode), events, actions);
+    }
+
+    private String actionId(long episodeId, ActionDraft action) {
+        return episodeId + ":" + action.firstEventSequence() + "-" + action.representativeEventSequence();
+    }
+
+    private Map<String, TradingJournalResponses.Chart> actionCharts(
+        ActionDraft action,
+        Map<String, TradingJournalResponses.Chart> sourceCharts
+    ) {
+        Map<String, TradingJournalResponses.Chart> charts = new LinkedHashMap<>();
+        var marker = new TradingJournalResponses.FillMarker(
+            action.lastExecutedAtEpochMs(), action.weightedAveragePrice()
+        );
+        sourceCharts.forEach((timeframe, chart) -> charts.put(
+            timeframe,
+            new TradingJournalResponses.Chart(timeframe, marker, chart.candles())
+        ));
+        return charts;
     }
 
     @Transactional

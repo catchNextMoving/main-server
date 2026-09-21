@@ -114,7 +114,48 @@
 }
 ```
 
+상세 응답의 기존 `events`는 raw fill/event 계약을 필드와 의미 변경 없이 유지한다. 새 `actions`는 표시 전용 additive 배열이며 없을 때도 `null`이 아니라 `[]`다. 각 action 필드는 모두 non-null이다.
+
+```json
+{
+  "episode": {"id": 4102, "symbol": "BTCUSDT", "outcome": "PROFIT"},
+  "events": [{"sequence": 10, "type": "PARTIAL_EXIT", "fill": {"orderId": 881}}],
+  "actions": [{
+    "id": "4102:10-19",
+    "sequence": 3,
+    "type": "FINAL_EXIT",
+    "orderId": 881,
+    "fillCount": 10,
+    "totalAllocatedQuantity": 0.50,
+    "weightedAveragePrice": 60123.45,
+    "summedAllocatedRealizedPnl": 42.10,
+    "summedAllocatedCommission": 0.28,
+    "firstExecutedAtEpochMs": 1789691402100,
+    "lastExecutedAtEpochMs": 1789691402999,
+    "positionQuantityAfter": 0,
+    "aggregated": true,
+    "representativeEventSequence": 19,
+    "charts": {"5m": {
+      "timeframe": "5m",
+      "marker": {"executedAtEpochMs": 1789691402999, "price": 60123.45},
+      "candles": []
+    }}
+  }]
+}
+```
+
+- `id`는 `{episodeId}:{firstRawEventSequence}-{lastRawEventSequence}` 형태의 opaque string이며 프론트는 파싱하지 않는다.
+- `type`은 `INITIAL_ENTRY | SCALE_IN | PARTIAL_EXIT | FINAL_EXIT`다.
+- 같은 episode 안에서 연속된 종료 event이고 `orderId`가 같을 때만 한 action으로 묶는다. 마지막 `positionQuantityAfter`가 0이면 `FINAL_EXIT`, 0보다 크면 `PARTIAL_EXIT`다.
+- 서로 다른 `orderId`는 실행 시각이 같아도 합치지 않는다. flip의 반대편 신규 진입이나 Hedge `LONG`/`SHORT` lane 등 episode 경계도 넘지 않는다.
+- `INITIAL_ENTRY`와 `SCALE_IN`은 raw event당 action 하나다.
+- 집계 action의 수량은 allocated quantity 합, 가격은 allocated quantity 가중평균, 손익·수수료는 allocated 값의 합이다.
+- `representativeEventSequence`는 마지막 raw event를 가리킨다. action `charts`는 그 event의 candle을 재사용하고 marker만 `lastExecutedAtEpochMs`와 `weightedAveragePrice`로 바꾼다. `aggregated=true`면 UI는 raw marker 대신 이 marker를 표시한다.
+- 원본 fills는 `events[].fill`에 그대로 남으며 삭제하거나 집계값으로 대체하지 않는다.
+
 One-way `BOTH`에서 한 fill이 0을 넘어 반대 포지션을 열면 종료와 신규 진입 allocation으로 나눈다. realized PnL은 종료 에피소드에 전액 귀속하고 수수료만 수량 비율로 나눈다. Hedge `LONG`/`SHORT` lane은 독립적이며 over-close를 정상 flip으로 만들지 않는다.
+
+`episode.outcome`의 `PROFIT | LOSS | BREAKEVEN`은 손익 부호만 나타낸다. 현재 수집하는 Binance 자료에는 강제청산 사실을 신뢰성 있게 증명하는 명시적 필드가 없으므로 API는 liquidation 여부나 청산 사유를 제공하지 않으며, 손익 결과로 강제청산을 추론해서도 안 된다.
 
 ## 기간 요약과 금융 의미
 

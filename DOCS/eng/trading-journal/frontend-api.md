@@ -76,7 +76,48 @@ Episode pages filter by the initial-entry `openedAt` and use stable `(openedAt D
 }
 ```
 
+The existing `events` array remains the unchanged raw fill/event contract. The new `actions` field is an additive presentation array and is `[]`, never `null`, when empty. Every action field is non-null.
+
+```json
+{
+  "episode": {"id": 4102, "symbol": "BTCUSDT", "outcome": "PROFIT"},
+  "events": [{"sequence": 10, "type": "PARTIAL_EXIT", "fill": {"orderId": 881}}],
+  "actions": [{
+    "id": "4102:10-19",
+    "sequence": 3,
+    "type": "FINAL_EXIT",
+    "orderId": 881,
+    "fillCount": 10,
+    "totalAllocatedQuantity": 0.50,
+    "weightedAveragePrice": 60123.45,
+    "summedAllocatedRealizedPnl": 42.10,
+    "summedAllocatedCommission": 0.28,
+    "firstExecutedAtEpochMs": 1789691402100,
+    "lastExecutedAtEpochMs": 1789691402999,
+    "positionQuantityAfter": 0,
+    "aggregated": true,
+    "representativeEventSequence": 19,
+    "charts": {"5m": {
+      "timeframe": "5m",
+      "marker": {"executedAtEpochMs": 1789691402999, "price": 60123.45},
+      "candles": []
+    }}
+  }]
+}
+```
+
+- `id` is an opaque `{episodeId}:{firstRawEventSequence}-{lastRawEventSequence}` string; clients must not parse it.
+- `type` is `INITIAL_ENTRY | SCALE_IN | PARTIAL_EXIT | FINAL_EXIT`.
+- Only consecutive exit events with the same `orderId` inside one episode are grouped. A final `positionQuantityAfter` of zero produces one `FINAL_EXIT`; a positive remainder produces one `PARTIAL_EXIT`.
+- Different order IDs are never merged, even at the same millisecond. Grouping never crosses an episode boundary, the opposite entry side of a flip, or Hedge `LONG`/`SHORT` lanes.
+- `INITIAL_ENTRY` and `SCALE_IN` remain one action per raw event.
+- Quantity is the allocated-quantity sum, price is allocated-quantity-weighted, and allocated PnL and commission are summed.
+- `representativeEventSequence` points to the last raw event. Action `charts` reuse that event's candles and replace only the marker with `lastExecutedAtEpochMs` and `weightedAveragePrice`. When `aggregated=true`, the UI displays this marker instead of a raw marker.
+- Original fills remain unchanged in `events[].fill`; they are never removed or replaced by the aggregate.
+
 The marker is exact, but a five-minute candle cannot reconstruct the tick path or the ordering of its high and low. A one-way `BOTH` fill crossing zero is split into final-exit and opposite initial-entry allocations. All realized PnL stays on the closing episode; only commission is quantity-proportional. Hedge `LONG` and `SHORT` lanes are independent and hedge over-closes are rejected.
+
+`episode.outcome` values `PROFIT | LOSS | BREAKEVEN` describe only the sign of the result. The currently collected Binance data has no reliable explicit field proving liquidation, so the API does not expose a liquidation flag or exit reason and clients must not infer liquidation from outcome.
 
 ## Financial meaning
 

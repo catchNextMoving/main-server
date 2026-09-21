@@ -18,6 +18,7 @@ import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository;
+import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeActionAggregator;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalQueryService;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalSyncService;
 import wcwdfu.weasel.user.account.domain.UserAccount;
@@ -102,7 +103,7 @@ class TradingJournalControllerContractTest {
         when(user.getId()).thenReturn(7L);
         when(users.getByGoogleSubOrThrow(any())).thenReturn(user);
         TradingJournalQueryService query = new TradingJournalQueryService(
-            repository, new tools.jackson.databind.ObjectMapper()
+            repository, new tools.jackson.databind.ObjectMapper(), new PositionEpisodeActionAggregator()
         );
         TradingJournalController controller = new TradingJournalController(
             users, repository, mock(TradingJournalSyncService.class), query
@@ -120,6 +121,56 @@ class TradingJournalControllerContractTest {
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value("TRADING_INVALID_REQUEST"))
             .andExpect(jsonPath("$.message").value("range must not exceed 3 years."));
+    }
+
+    @Test
+    void episodeDetailExposesAdditivePresentationActionContract() throws Exception {
+        UserAccountService users = mock(UserAccountService.class);
+        TradingJournalQueryService query = mock(TradingJournalQueryService.class);
+        UserAccount user = mock(UserAccount.class);
+        when(user.getId()).thenReturn(7L);
+        when(users.getByGoogleSubOrThrow(any())).thenReturn(user);
+        var episode = new TradingJournalResponses.Episode(
+            4102L, "BTCUSDT", "BOTH", "LONG", "CLOSED",
+            Instant.parse("2026-09-18T03:10:02.123Z"), Instant.parse("2026-09-18T05:24:41.991Z"),
+            new BigDecimal("0.5"), new BigDecimal("0.5"), new BigDecimal("60000"),
+            new BigDecimal("60123.45"), 10, new BigDecimal("42.10"), new BigDecimal("0.28"),
+            BigDecimal.ZERO, new BigDecimal("41.82"), "USDT", Map.of("USDT", "0.28"),
+            true, "ALLOCATED", "PROFIT", ""
+        );
+        var marker = new TradingJournalResponses.FillMarker(1_789_691_402_999L, new BigDecimal("60123.45"));
+        var action = new TradingJournalResponses.PresentationAction(
+            "4102:10-19", 3, "FINAL_EXIT", 881L, 10, new BigDecimal("0.5"),
+            new BigDecimal("60123.45"), new BigDecimal("42.10"), new BigDecimal("0.28"),
+            1_789_691_402_100L, 1_789_691_402_999L, BigDecimal.ZERO, true, 19,
+            Map.of("5m", new TradingJournalResponses.Chart("5m", marker, List.of()))
+        );
+        when(query.detail(7L, 4102L)).thenReturn(
+            new TradingJournalResponses.EpisodeDetail(episode, List.of(), List.of(action))
+        );
+        TradingJournalController controller = new TradingJournalController(
+            users, mock(TradingJournalRepository.class), mock(TradingJournalSyncService.class), query
+        );
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)
+            .setCustomArgumentResolvers(new OAuth2PrincipalResolver())
+            .build();
+
+        mvc.perform(get("/api/v1/trading-journal/episodes/4102"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.events").isArray())
+            .andExpect(jsonPath("$.actions[0].id").value("4102:10-19"))
+            .andExpect(jsonPath("$.actions[0].type").value("FINAL_EXIT"))
+            .andExpect(jsonPath("$.actions[0].orderId").value(881))
+            .andExpect(jsonPath("$.actions[0].fillCount").value(10))
+            .andExpect(jsonPath("$.actions[0].totalAllocatedQuantity").value(0.5))
+            .andExpect(jsonPath("$.actions[0].weightedAveragePrice").value(60123.45))
+            .andExpect(jsonPath("$.actions[0].summedAllocatedRealizedPnl").value(42.10))
+            .andExpect(jsonPath("$.actions[0].summedAllocatedCommission").value(0.28))
+            .andExpect(jsonPath("$.actions[0].aggregated").value(true))
+            .andExpect(jsonPath("$.actions[0].representativeEventSequence").value(19))
+            .andExpect(jsonPath("$.actions[0].charts.5m.marker.executedAtEpochMs")
+                .value(1_789_691_402_999L))
+            .andExpect(jsonPath("$.actions[0].charts.5m.marker.price").value(60123.45));
     }
 
     private static final class OAuth2PrincipalResolver
