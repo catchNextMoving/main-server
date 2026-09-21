@@ -4,17 +4,17 @@
 
 모든 경로는 `/api/v1/trading-journal` 아래에 있고 로그인 세션과 SPA CSRF 계약을 사용한다. MVP 시장은 Binance USDⓈ-M Futures다. API key와 secret은 응답·로그에 포함하지 않고 AES-256-GCM 암호문으로만 저장한다. `TRADING_JOURNAL_ENCRYPTION_KEY`는 base64 32-byte 값이어야 하며 누락·복호화 실패 시 연결/동기화를 안전하게 거부한다.
 
-사용자는 Binance에서 **거래 및 출금 권한을 끈 조회 전용 key**를 발급해야 한다. 서버는 계정 조회로 key를 검증하지만 Binance 응답만으로 모든 권한 설정을 증명할 수 없으므로 사용자가 Binance 콘솔에서 권한을 확인해야 한다.
+사용자는 Binance에서 **거래 및 출금 권한을 끈 조회 전용 key**를 발급해야 한다. 서버는 USD-M 계정 조회와 Wallet `apiRestrictions.enableReading=true`를 모두 확인한다. 거래·출금 권한은 요구하지 않으며 사용자는 Binance 콘솔에서도 해당 권한이 꺼져 있는지 확인해야 한다.
 
 현재 연결 모델은 사용자당 `BINANCE + USD_M_FUTURES` 연결을 최대 1개 허용한다. 같은 사용자가 다시 연결하면 기존 연결의 자격 증명을 교체한다. 연결, 동기화 상태, 에피소드 목록·상세·메모, 원장은 모두 로그인한 `userAccountId`의 연결 ID로 범위를 제한하며 다른 사용자의 ID를 전달해도 조회하거나 수정할 수 없다.
 
 ## 연결과 동기화
 
 - `POST /connection`: `{"apiKey":"...","apiSecret":"..."}`로 연결한다.
-- `GET /connection`: `exchange`, `marketType`, API key 원문을 포함하지 않는 SHA-256 fingerprint, `status`, `lastSyncedAt`, `connectedAt`, 실행 중인 `activeSyncId`를 반환한다.
+- `GET /connection`: `exchange`, `marketType`, API key 원문을 포함하지 않는 SHA-256 fingerprint, `status`, `lastSyncedAt`, `connectedAt`, 실행 중인 `activeSyncId`, `journalTier`, `limits`를 반환한다.
 - `DELETE /connection`: `204`. 암호문을 즉시 파기하되 이미 가져온 fills, 원장, 에피소드, 메모는 보존한다.
 - `POST /sync`: `202`와 sync 상태를 반환한다.
-- `GET /sync/{syncId}`: `QUEUED | RUNNING | COMPLETED | FAILED`와 `completedWindows`, `totalWindows`, `windows`를 조회한다. 각 window는 `kind(TRADE|INCOME)`, 범위, 상태, 시도 횟수, 공개 오류 코드를 포함하므로 새로고침 뒤에도 6개 작업의 진행률을 복원할 수 있다.
+- `GET /sync/{syncId}`: `QUEUED | RUNNING | COMPLETED | FAILED`와 `completedWindows`, `totalWindows`, `windows`를 조회한다. 각 window는 `kind(TRADE|INCOME|DEPOSIT|WITHDRAWAL)`, 범위, 상태, 시도 횟수, 공개 오류 코드를 포함한다.
 
 ```json
 {
@@ -25,13 +25,27 @@
   "to": "2026-09-20T02:00:00Z",
   "importedFills": 0,
   "importedLedgerEvents": 0,
+  "importedDeposits": 0,
+  "importedWithdrawals": 0,
   "errorCode": null
 }
 ```
 
-최초 동기화는 요청 시점을 고정하고 최대 최근 3년을 1년 단위 세 구간으로 나눈다. 각 구간에 `/fapi/v1/trade/asyn`과 `/fapi/v1/income/asyn`을 별도로 요청하므로 총 6개 archive window를 추적한다. 요청 결과가 불명확하면 월간 quota 중복 소비를 막기 위해 자동 재요청하지 않고 `REQUEST_UNCERTAIN`으로 남긴다. 최근 동기화도 겹치는 안전 구간과 exchange unique key를 사용하므로 반복 실행해도 중복되지 않는다.
+최초 동기화는 현재 거래일지 등급의 보존 시작 시각을 고정한다. 체결·income은 1년 이하 archive window로, 실제 입금·출금은 Binance Wallet API 제한보다 짧은 89일 window로 나눈다. Wallet window 안에서는 `limit=1000`과 `offset`을 사용해 빈 페이지가 나올 때까지 조회한다. 요청 결과가 불명확한 archive는 월간 quota 중복 소비를 막기 위해 자동 재요청하지 않고 `REQUEST_UNCERTAIN`으로 남긴다. 모든 저장은 거래소 식별자 unique key로 멱등이다.
 
-실패한 최초 동기화를 다시 실행하면 새 6개 window를 만들지 않고 가장 최근 `FAILED` 초기 job을 재개한다. `IMPORTED` window는 건너뛰고, `POLLING` window는 저장된 `downloadId`로 같은 archive를 다시 확인하며, 아직 요청하지 않은 `REQUESTED` window만 새 archive를 요청한다. `REQUESTING` 또는 `REQUEST_UNCERTAIN`은 Binance 월간 quota를 중복 소비할 수 있으므로 자동 재요청하지 않는다. Binance가 반환하는 다운로드 링크는 HTTPS Binance 도메인과 현재 확인된 전용 CloudFront 배포 호스트만 허용한다. CSV parser는 API식 camelCase header와 실제 download archive의 사람이 읽는 header/BOM/UTC 문자열 시각/asset이 붙은 금액 형식을 모두 처리한다.
+실패한 최초 동기화를 다시 실행하면 새 window 묶음을 만들지 않고 현재 정책 범위를 완전히 덮는 가장 최근 `FAILED` 초기 job을 재개한다. `IMPORTED` window는 건너뛰고, `POLLING` window는 저장된 `downloadId`로 같은 archive를 다시 확인하며, 아직 요청하지 않은 `REQUESTED` window만 새 archive를 요청한다. `REQUESTING` 또는 `REQUEST_UNCERTAIN`은 Binance 월간 quota를 중복 소비할 수 있으므로 자동 재요청하지 않는다. Binance가 반환하는 다운로드 링크는 HTTPS Binance 도메인과 현재 확인된 전용 CloudFront 배포 호스트만 허용한다. CSV parser는 API식 camelCase header와 실제 download archive의 사람이 읽는 header/BOM/UTC 문자열 시각/asset이 붙은 금액 형식을 모두 처리한다.
+
+## 거래일지 등급과 보존 정책
+
+거래일지 등급은 검색 기능의 `AccountTier`와 독립적이다. 역할이 `ADMIN`이거나 현재 시각에 유효한 거래일지 `PAID` entitlement가 있으면 유료 정책을 적용하고, 그 외에는 무료 정책을 적용한다.
+
+- `FREE`: UTC 기준 최근 1 calendar year, 체결 최대 10,000개, 금융 이벤트 최대 15,000개
+- `PAID` 및 `ADMIN`: UTC 기준 최근 3 calendar years, 체결 최대 50,000개, 금융 이벤트 최대 100,000개
+- 금융 이벤트 한도는 futures income ledger와 실제 wallet deposit/withdrawal을 합친 개수다.
+- 동기화가 끝날 때 기간과 개수 한도를 적용한 뒤 에피소드를 다시 만든다. 한 에피소드와 flip 양쪽이 공유하는 fill 묶음은 일부만 남기지 않는다.
+- 유료 전환은 연결에 기록된 실제 coverage 등급을 기준으로 `BACKFILL`을 만들며, 무료 전환이나 entitlement 만료는 다음 동기화에서 무료 범위로 정리한다.
+
+관리자는 `GET|PUT /api/v1/admin/trading-journal/users/{userId}/entitlement`로 `FREE|PAID`, `validFrom`, nullable `validUntil`, `source`를 조회·설정한다. 설정이 없으면 `configuredTier`, 기간, source, `updatedByUserId`, `updatedAt`은 `null`이며 응답에는 항상 `effectiveJournalTier`와 현재 `limits`가 포함된다. `FREE` PUT은 유료 entitlement를 명시적으로 초기화한다.
 
 ## 목록과 메모
 
@@ -213,4 +227,6 @@ deposit/withdrawal은 USD-M **futures wallet transfer의 부호 방향**이며 �
 }
 ```
 
-오류 형식은 `{"code":"...","message":"...","details":{}}`다. 주요 코드는 `TRADING_CONNECTION_NOT_FOUND`, `TRADING_CONNECTION_NOT_ACTIVE`, `TRADING_ENCRYPTION_KEY_UNAVAILABLE`, `TRADING_CREDENTIAL_DECRYPTION_FAILED`, `BINANCE_CREDENTIAL_VALIDATION_FAILED`, `TRADING_INVALID_REQUEST`, `TRADING_INVALID_CURSOR`, `TRADING_SYNC_NOT_FOUND`, `TRADING_EPISODE_NOT_FOUND`다.
+`GET /wallet-transactions?page=1&size=10&from=&to=&direction=`는 실제 Binance crypto 입출금을 숫자 페이지로 조회한다. `direction`은 `DEPOSIT | WITHDRAWAL`이며 정렬과 날짜 범위 규칙은 원장 페이지와 같다. 응답 항목은 `id`, `direction`, `recordId`, `asset`, `amount`, nullable `withdrawalFee`, `network`, `statusOriginal`, `statusNormalized`, nullable `txId`, `occurredAt`, nullable `completedAt`이다. 주소와 address tag는 저장·응답·로그에 포함하지 않는다. 이 endpoint의 실제 입출금과 `/ledger`의 `FUTURES_WALLET_TRANSFER`는 서로 다른 개념이다.
+
+오류 형식은 `{"code":"...","message":"...","details":{}}`다. 보존 범위 이전을 요청하면 `TRADING_JOURNAL_POLICY_RANGE_EXCEEDED`와 함께 `journalTier`, `historyYears`, `maxFills`, `maxLedgerEvents`, `earliestAllowedAt`을 반환한다. 그 밖의 주요 코드는 `TRADING_CONNECTION_NOT_FOUND`, `TRADING_CONNECTION_NOT_ACTIVE`, `TRADING_ENCRYPTION_KEY_UNAVAILABLE`, `TRADING_CREDENTIAL_DECRYPTION_FAILED`, `BINANCE_CREDENTIAL_VALIDATION_FAILED`, `TRADING_INVALID_REQUEST`, `TRADING_INVALID_CURSOR`, `TRADING_SYNC_NOT_FOUND`, `TRADING_EPISODE_NOT_FOUND`다.
