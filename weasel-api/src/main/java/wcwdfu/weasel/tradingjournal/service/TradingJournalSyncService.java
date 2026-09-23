@@ -5,9 +5,13 @@ import java.time.Instant;
 import java.time.Period;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.task.TaskExecutor;
@@ -24,6 +28,7 @@ import wcwdfu.weasel.tradingjournal.infra.binance.BinanceJournalClientException;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient.ArchiveStatus;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient.Credentials;
+import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient.InstantRange;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceWalletUserDataClient;
 import wcwdfu.weasel.tradingjournal.security.TradingCredentialCipher;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalPolicy;
@@ -31,6 +36,8 @@ import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalT
 
 @Service
 public class TradingJournalSyncService {
+
+    private static final Logger log = LoggerFactory.getLogger(TradingJournalSyncService.class);
 
     private final TradingJournalRepository repository;
     private final TradingCredentialCipher cipher;
@@ -150,7 +157,7 @@ public class TradingJournalSyncService {
                             null
                         );
                     }
-                    executor.execute(() -> run(jobId, connection.id(), existingWindows, policy));
+                    executor.execute(() -> run(jobId, connection.id(), existingWindows, policy, true));
                     return jobId;
                 }
             }
@@ -174,7 +181,7 @@ public class TradingJournalSyncService {
                 window.kind(), window.from(), window.to(), null, "REQUESTED", 0, null
             ))
             .toList();
-        executor.execute(() -> run(jobId, connection.id(), executionWindows, policy));
+        executor.execute(() -> run(jobId, connection.id(), executionWindows, policy, fullSync));
         return jobId;
     }
 
@@ -216,9 +223,11 @@ public class TradingJournalSyncService {
         UUID jobId,
         long connectionId,
         List<DownloadWindowRecord> windows,
-        JournalPolicy policy
+        JournalPolicy policy,
+        boolean fullSync
     ) {
         repository.markJobRunning(jobId);
+        String stage = "IMPORT";
         try {
             ConnectionRecord connection = repository.findConnectionById(connectionId).orElseThrow();
             Credentials credentials = decrypt(connection);
@@ -226,6 +235,20 @@ public class TradingJournalSyncService {
                 if ("IMPORTED".equals(window.status())) continue;
                 if ("DEPOSIT".equals(window.kind()) || "WITHDRAWAL".equals(window.kind())) {
                     importWalletWindow(jobId, connectionId, window, credentials);
+                    continue;
+                }
+                // The archive API has a small monthly request quota. Recent incremental data
+                // is available from paginated REST endpoints instead.
+                if (!fullSync && !window.from().isBefore(Instant.now().minus(Duration.ofDays(89)))) {
+                    repository.updateDownload(jobId, window.kind(), window.from(), null, "REQUESTING");
+                    int ledger = 0;
+                    if ("INCOME".equals(window.kind())) {
+                        ledger = repository.saveLedgerEvents(connectionId,
+                            client.income(new InstantRange(window.from(), window.to()), credentials));
+                    }
+                    // TRADE rows are reconciled below with a wider lookback and symbol discovery.
+                    repository.addImportedCounts(jobId, 0, ledger, 0, 0);
+                    repository.updateDownload(jobId, window.kind(), window.from(), null, "IMPORTED");
                     continue;
                 }
                 String id = window.downloadId();
@@ -257,13 +280,42 @@ public class TradingJournalSyncService {
             }
             Instant retentionAt = windows.stream().map(DownloadWindowRecord::to).max(Instant::compareTo)
                 .orElse(Instant.now());
-            retentionService.applyAndRebuild(connectionId, policy, retentionAt);
             Instant coverageFrom = windows.stream().map(DownloadWindowRecord::from).min(Instant::compareTo)
                 .orElse(retentionAt);
+            stage = "RECONCILE";
+            Instant recentFrom = fullSync ? retentionAt.minus(Duration.ofDays(7))
+                : coverageFrom.minus(Duration.ofDays(7));
+            Instant restCutoff = retentionAt.minus(Duration.ofDays(89));
+            if (recentFrom.isBefore(restCutoff)) recentFrom = restCutoff;
+            if (recentFrom.isBefore(policyService.cutoff(policy, retentionAt))) {
+                recentFrom = policyService.cutoff(policy, retentionAt);
+            }
+            if (!recentFrom.isAfter(retentionAt)) {
+                Set<String> symbols = new HashSet<>(repository.findTradedSymbols(connectionId));
+                InstantRange recent = new InstantRange(recentFrom, retentionAt);
+                symbols.addAll(client.tradedSymbols(recent, credentials));
+                int recovered = 0;
+                for (String symbol : symbols) {
+                    recovered += repository.saveFills(connectionId, client.trades(symbol, recent, credentials));
+                }
+                repository.addImportedCounts(jobId, recovered, 0, 0, 0);
+                if (recovered > 0) log.info("Trading journal recent fills reconciled. syncId={} recovered={}",
+                    jobId, recovered);
+            }
+            stage = "REBUILD";
+            retentionService.applyAndRebuild(connectionId, policy, retentionAt);
+            stage = "COMPLETE";
             repository.completeJob(jobId, connectionId, policy.tier().name(), coverageFrom, retentionAt);
         } catch (RuntimeException exception) {
             String code = exception instanceof BinanceJournalClientException clientException
                 ? clientException.getCode() : "TRADING_SYNC_FAILED";
+            if ("IMPORT".equals(stage) || "RECONCILE".equals(stage)) {
+                log.error("Trading journal sync failed during {}. syncId={} code={} exceptionType={}",
+                    stage, jobId, code, exception.getClass().getName());
+            } else {
+                log.error("Trading journal sync failed during {}. syncId={} code={}",
+                    stage, jobId, code, exception);
+            }
             repository.failJob(jobId, code);
         }
     }

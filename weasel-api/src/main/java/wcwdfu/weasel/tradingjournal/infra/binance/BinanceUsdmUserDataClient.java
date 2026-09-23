@@ -10,10 +10,12 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -153,6 +155,129 @@ public class BinanceUsdmUserDataClient {
             number(row, "income", "amount", "Amount"),
             epochMillis(row, "time", "occurredAtEpochMs", "Date(UTC)")
         )).toList();
+    }
+
+    // Binance limits time-filtered userTrades and allOrders requests to seven days and 1,000 rows.
+    // Split full pages by time rather than accepting a truncated response as a complete history.
+    public Set<String> tradedSymbols(InstantRange range, Credentials credentials) {
+        Set<String> symbols = new HashSet<>();
+        forEachSevenDayRange(range, (from, to) -> collectTradedSymbols(from, to, credentials, symbols));
+        return symbols;
+    }
+
+    public List<ImportedFill> trades(String symbol, InstantRange range, Credentials credentials) {
+        List<ImportedFill> result = new ArrayList<>();
+        forEachSevenDayRange(range, (from, to) -> collectTrades(symbol, from, to, credentials, result));
+        return result;
+    }
+
+    public List<ImportedLedgerEvent> income(InstantRange range, Credentials credentials) {
+        List<ImportedLedgerEvent> result = new ArrayList<>();
+        forEachSevenDayRange(range, (from, to) -> {
+            for (int page = 1; ; page++) {
+                JsonNode rows = signedGet("/fapi/v1/income", Map.of(
+                    "startTime", Long.toString(from), "endTime", Long.toString(to),
+                    "page", Integer.toString(page), "limit", "1000", "recvWindow", "5000"
+                ), credentials);
+                requireArray(rows);
+                for (JsonNode row : rows) result.add(new ImportedLedgerEvent(
+                    longField(row, "tranId"), stringField(row, "incomeType"), stringField(row, "asset"),
+                    text(row, "symbol") == null ? "" : text(row, "symbol"),
+                    decimalField(row, "income"), longField(row, "time")
+                ));
+                if (rows.size() < 1000) break;
+            }
+        });
+        return result;
+    }
+
+    private void collectTradedSymbols(long from, long to, Credentials credentials, Set<String> symbols) {
+        JsonNode rows = signedGet("/fapi/v1/allOrders", Map.of(
+            "startTime", Long.toString(from), "endTime", Long.toString(to),
+            "limit", "1000", "recvWindow", "5000"
+        ), credentials);
+        requireArray(rows);
+        if (rows.size() == 1000) {
+            splitRange(from, to, (start, end) -> collectTradedSymbols(start, end, credentials, symbols));
+            return;
+        }
+        for (JsonNode row : rows) {
+            if (decimalField(row, "executedQty").signum() > 0) symbols.add(stringField(row, "symbol"));
+        }
+    }
+
+    private void collectTrades(String symbol, long from, long to, Credentials credentials, List<ImportedFill> result) {
+        JsonNode rows = signedGet("/fapi/v1/userTrades", Map.of(
+            "symbol", symbol, "startTime", Long.toString(from), "endTime", Long.toString(to),
+            "limit", "1000", "recvWindow", "5000"
+        ), credentials);
+        requireArray(rows);
+        if (rows.size() == 1000) {
+            splitRange(from, to, (start, end) -> collectTrades(symbol, start, end, credentials, result));
+            return;
+        }
+        for (JsonNode row : rows) result.add(new ImportedFill(
+            longField(row, "id"), longField(row, "orderId"), stringField(row, "symbol"),
+            stringField(row, "side"), stringField(row, "positionSide"),
+            decimalField(row, "price"), decimalField(row, "qty"), decimalField(row, "quoteQty"),
+            decimalField(row, "commission"), stringField(row, "commissionAsset"),
+            decimalField(row, "realizedPnl"), longField(row, "time"), booleanField(row, "maker")
+        ));
+    }
+
+    private void forEachSevenDayRange(InstantRange range, RangeConsumer consumer) {
+        long cursor = range.from().toEpochMilli();
+        long end = range.to().toEpochMilli();
+        while (cursor <= end) {
+            long boundary = Math.min(end, cursor + Duration.ofDays(7).toMillis() - 1);
+            consumer.accept(cursor, boundary);
+            cursor = boundary + 1;
+        }
+    }
+
+    private void splitRange(long from, long to, RangeConsumer consumer) {
+        if (from == to) throw new BinanceJournalClientException("BINANCE_RECENT_HISTORY_PAGE_OVERFLOW");
+        long middle = from + (to - from) / 2;
+        consumer.accept(from, middle);
+        consumer.accept(middle + 1, to);
+    }
+
+    private void requireArray(JsonNode rows) {
+        if (rows == null || !rows.isArray()) throw new BinanceJournalClientException("BINANCE_RECENT_HISTORY_INVALID");
+    }
+
+    private String stringField(JsonNode row, String field) {
+        String value = text(row, field);
+        if (value == null || value.isBlank()) throw new BinanceJournalClientException("BINANCE_RECENT_HISTORY_INVALID");
+        return value;
+    }
+
+    private long longField(JsonNode row, String field) {
+        try {
+            return Long.parseLong(stringField(row, field));
+        } catch (NumberFormatException exception) {
+            throw new BinanceJournalClientException("BINANCE_RECENT_HISTORY_INVALID", exception);
+        }
+    }
+
+    private BigDecimal decimalField(JsonNode row, String field) {
+        try {
+            return new BigDecimal(stringField(row, field));
+        } catch (NumberFormatException exception) {
+            throw new BinanceJournalClientException("BINANCE_RECENT_HISTORY_INVALID", exception);
+        }
+    }
+
+    private boolean booleanField(JsonNode row, String field) {
+        return Boolean.parseBoolean(stringField(row, field));
+    }
+
+    public record InstantRange(Instant from, Instant to) {
+    }
+
+    @FunctionalInterface
+    private interface RangeConsumer {
+        void accept(long from, long to);
     }
 
     private JsonNode signedGet(String path, Map<String, String> parameters, Credentials credentials) {
