@@ -16,6 +16,7 @@ import static org.mockito.Mockito.when;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -27,6 +28,7 @@ import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeActionAggregator;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.CandleRecord;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ConnectionRecord;
+import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.DailyTransferRecord;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.EpisodeRecord;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.EventRecord;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalPolicy;
@@ -83,6 +85,27 @@ class TradingJournalQueryServiceTest {
             });
 
         verifyNoInteractions(repository);
+    }
+
+    @Test
+    void summaryPreservesGrossDepositAndWithdrawalOnTheSameDay() {
+        connection();
+        Instant day = Instant.parse("2025-12-01T00:00:00Z");
+        when(repository.dailyTransfers(11L, day, day.plusSeconds(86400)))
+            .thenReturn(List.of(new DailyTransferRecord(
+                day, new BigDecimal("500"), new BigDecimal("300")
+            )));
+
+        var summary = service.summary(7L, day.toEpochMilli(), day.plusSeconds(86400).toEpochMilli());
+
+        assertThat(summary.deposits()).isEqualByComparingTo("500");
+        assertThat(summary.withdrawals()).isEqualByComparingTo("300");
+        assertThat(summary.netChange()).isEqualByComparingTo("200");
+        assertThat(summary.cumulative()).singleElement().satisfies(point -> {
+            assertThat(point.deposits()).isEqualByComparingTo("500");
+            assertThat(point.withdrawals()).isEqualByComparingTo("300");
+            assertThat(point.netChange()).isEqualByComparingTo("200");
+        });
     }
 
     @Test
@@ -150,6 +173,203 @@ class TradingJournalQueryServiceTest {
         verify(repository).countEpisodes(
             11L, null, null, "BTCUSDT", "LONG", "PROFIT", true, "HIDDEN"
         );
+    }
+
+    @Test
+    void episodePreviewUsesFinestWindowContainingEntryAndExitAndExposesNotional() {
+        connection();
+        Instant entry = Instant.parse("2025-12-01T00:02:00Z");
+        Instant exit = Instant.parse("2025-12-01T15:03:00Z");
+        when(repository.countEpisodes(anyLong(), any(), any(), any(), any(), any(), any(), any()))
+            .thenReturn(1L);
+        when(repository.findEpisodePage(
+            anyLong(), any(), any(), any(), any(), any(), any(), any(), anyInt(), anyLong()
+        )).thenReturn(List.of(episode(entry, exit)));
+        List<CandleRecord> hourly = new ArrayList<>();
+        for (int hour = 0; hour <= 15; hour++) {
+            Instant open = Instant.parse("2025-12-01T00:00:00Z").plusSeconds(hour * 3600L);
+            hourly.add(candle(open, open.plusSeconds(3599)));
+        }
+        when(repository.findCandles(1L, "1h", exit, 120)).thenReturn(hourly);
+
+        var page = service.episodes(7L, null, null, null, null, 1, 10,
+            null, null, null, null, null, true);
+        var result = page.items().getFirst();
+
+        assertThat(result.entryNotional()).isEqualByComparingTo("100");
+        assertThat(result.marketType()).isEqualTo("USD_M_FUTURES");
+        assertThat(result.leverage()).isNull();
+        assertThat(result.entryInitialMargin()).isNull();
+        assertThat(result.preview().timeframe()).isEqualTo("1h");
+        assertThat(result.preview().candles()).hasSize(16);
+        assertThat(result.preview().entryMarker().executedAtEpochMs()).isEqualTo(entry.toEpochMilli());
+        assertThat(result.preview().entryMarker().price()).isEqualByComparingTo("95");
+        assertThat(result.preview().exitMarker().executedAtEpochMs()).isEqualTo(exit.toEpochMilli());
+        assertThat(result.preview().exitMarker().price()).isEqualByComparingTo("115");
+        verify(repository, org.mockito.Mockito.never()).findCandles(1L, "5m", exit, 120);
+    }
+
+    @Test
+    void episodePreviewFallsBackWhenFinerCandlesHaveMissingIntervals() {
+        connection();
+        Instant entry = Instant.parse("2025-12-01T00:02:00Z");
+        Instant exit = Instant.parse("2025-12-01T01:03:00Z");
+        when(repository.countEpisodes(anyLong(), any(), any(), any(), any(), any(), any(), any()))
+            .thenReturn(1L);
+        when(repository.findEpisodePage(
+            anyLong(), any(), any(), any(), any(), any(), any(), any(), anyInt(), anyLong()
+        )).thenReturn(List.of(episode(entry, exit)));
+        when(repository.findCandles(1L, "5m", exit, 120)).thenReturn(List.of(
+            candle(Instant.parse("2025-12-01T00:00:00Z"), Instant.parse("2025-12-01T00:04:59Z")),
+            candle(Instant.parse("2025-12-01T01:00:00Z"), Instant.parse("2025-12-01T01:04:59Z"))
+        ));
+        when(repository.findCandles(1L, "1h", exit, 120)).thenReturn(List.of(
+            candle(Instant.parse("2025-12-01T00:00:00Z"), Instant.parse("2025-12-01T00:59:59Z")),
+            candle(Instant.parse("2025-12-01T01:00:00Z"), Instant.parse("2025-12-01T01:59:59Z"))
+        ));
+
+        var preview = service.episodes(7L, null, null, null, null, 1, 10,
+            null, null, null, null, null, true).items().getFirst().preview();
+
+        assertThat(preview.timeframe()).isEqualTo("1h");
+    }
+
+    @Test
+    void yearlyCalendarReturnsAllLocalDaysAndClickablePolicyClippedBounds() {
+        connection();
+        when(repository.episodeCalendar(
+            anyLong(), any(), any(), any(), any(), any(), any(), any(), any()
+        )).thenReturn(List.of(new TradingJournalRepository.EpisodeCalendarRecord(
+            LocalDate.of(2025, 3, 9), "USDT", 2L, new BigDecimal("-0.82")
+        )));
+
+        var calendar = service.episodeCalendar(
+            7L, 2025, null, null, null, null, null, "America/New_York"
+        );
+
+        assertThat(calendar.days()).hasSize(365);
+        var day = calendar.days().get(LocalDate.of(2025, 3, 9).getDayOfYear() - 1);
+        assertThat(day.episodeCount()).isEqualTo(2);
+        assertThat(day.netPnlByAsset()).containsEntry("USDT", new BigDecimal("-0.82"));
+        assertThat(day.toEpochMs() - day.fromEpochMs()).isEqualTo(23L * 60 * 60 * 1000);
+        verify(repository).episodeCalendar(
+            11L, Instant.parse("2025-01-01T05:00:00Z"), Instant.parse("2026-01-01T00:00:00.001Z"),
+            null, null, null, null, "VISIBLE", "America/New_York"
+        );
+    }
+
+    @Test
+    void episodePageClipsASelectedDayThatStraddlesMovingPolicyCutoff() {
+        connection();
+        Instant from = Instant.parse("2022-12-31T12:00:00Z");
+        Instant to = Instant.parse("2023-01-01T12:00:00Z");
+
+        service.episodes(7L, from.toEpochMilli(), to.toEpochMilli(),
+            null, null, 1, 10, null, null, null);
+
+        verify(repository).countEpisodes(
+            11L, Instant.parse("2023-01-01T00:00:00Z"), to,
+            null, null, null, null, "VISIBLE"
+        );
+    }
+
+    @Test
+    void yearlyCalendarDoesNotQueryOutOfPolicyDays() {
+        connection();
+
+        var calendar = service.episodeCalendar(7L, 2022, null, null, null, null, null, "UTC");
+
+        assertThat(calendar.days()).hasSize(365);
+        assertThat(calendar.days().getFirst().fromEpochMs()).isNull();
+        assertThat(calendar.days().getFirst().episodeCount()).isZero();
+        verify(repository, org.mockito.Mockito.never()).episodeCalendar(
+            anyLong(), any(), any(), any(), any(), any(), any(), any(), any()
+        );
+    }
+
+    @Test
+    void yearlyCalendarIncludesLeapDayAndRejectsInvalidYearOrZone() {
+        connection();
+
+        var calendar = service.episodeCalendar(7L, 2024, null, null, null, null, null, "UTC");
+
+        assertThat(calendar.days()).hasSize(366);
+        assertThat(calendar.days().get(59).date()).isEqualTo(LocalDate.of(2024, 2, 29));
+        assertInvalid(() -> service.episodeCalendar(7L, 1969, null, null, null, null, null, "UTC"),
+            "year must be between 1970 and 9998.");
+        assertInvalid(() -> service.episodeCalendar(7L, 2024, null, null, null, null, null, "Invalid/Zone"),
+            "groupTimeZone must be a valid IANA time zone.");
+    }
+
+    @Test
+    void episodePageWithoutPreviewDoesNotReadCandles() {
+        connection();
+        when(repository.countEpisodes(anyLong(), any(), any(), any(), any(), any(), any(), any()))
+            .thenReturn(1L);
+        when(repository.findEpisodePage(
+            anyLong(), any(), any(), any(), any(), any(), any(), any(), anyInt(), anyLong()
+        )).thenReturn(List.of(episode(
+            Instant.parse("2025-12-01T00:00:00Z"), Instant.parse("2025-12-01T01:00:00Z")
+        )));
+
+        var page = service.episodes(7L, null, null, null, null, 1, 10, null, null, null);
+
+        var simple = page.items().getFirst();
+        assertThat(simple.direction()).isEqualTo("LONG");
+        assertThat(simple.status()).isEqualTo("CLOSED");
+        assertThat(simple.openedAt()).isEqualTo(Instant.parse("2025-12-01T00:00:00Z"));
+        assertThat(simple.closedAt()).isEqualTo(Instant.parse("2025-12-01T01:00:00Z"));
+        assertThat(simple.averageEntryPrice()).isEqualByComparingTo("100");
+        assertThat(simple.averageExitPrice()).isEqualByComparingTo("110");
+        assertThat(simple.entryNotional()).isEqualByComparingTo("100");
+        assertThat(simple.pnlAsset()).isEqualTo("USDT");
+        assertThat(simple.preview()).isNull();
+        verify(repository, org.mockito.Mockito.never()).findCandles(anyLong(), anyString(), any(), anyInt());
+    }
+
+    @Test
+    void simpleOpenEpisodeKeepsEntryNotionalAndNullableExitFieldsWithoutCandles() {
+        connection();
+        Instant entry = Instant.parse("2025-12-01T00:00:00Z");
+        when(repository.countEpisodes(anyLong(), any(), any(), any(), any(), any(), any(), any()))
+            .thenReturn(1L);
+        when(repository.findEpisodePage(
+            anyLong(), any(), any(), any(), any(), any(), any(), any(), anyInt(), anyLong()
+        )).thenReturn(List.of(episode(entry, null)));
+
+        var simple = service.episodes(7L, null, null, null, null, 1, 10,
+            null, null, null, null, null, false).items().getFirst();
+
+        assertThat(simple.status()).isEqualTo("OPEN");
+        assertThat(simple.openedAt()).isEqualTo(entry);
+        assertThat(simple.closedAt()).isNull();
+        assertThat(simple.averageExitPrice()).isNull();
+        assertThat(simple.outcome()).isNull();
+        assertThat(simple.entryNotional()).isEqualByComparingTo("100");
+        assertThat(simple.preview()).isNull();
+        verify(repository, org.mockito.Mockito.never()).findCandles(anyLong(), anyString(), any(), anyInt());
+    }
+
+    @Test
+    void openEpisodePreviewUsesRecentFiveMinuteCandlesWithoutExitMarker() {
+        connection();
+        Instant entry = Instant.parse("2025-12-01T00:00:00Z");
+        when(repository.countEpisodes(anyLong(), any(), any(), any(), any(), any(), any(), any()))
+            .thenReturn(1L);
+        when(repository.findEpisodePage(
+            anyLong(), any(), any(), any(), any(), any(), any(), any(), anyInt(), anyLong()
+        )).thenReturn(List.of(episode(entry, null)));
+        when(repository.findCandles(1L, "5m", clock.instant(), 120)).thenReturn(List.of(
+            candle(clock.instant().minusSeconds(300), clock.instant().minusSeconds(1))
+        ));
+
+        var preview = service.episodes(7L, null, null, null, null, 1, 10,
+            null, null, null, null, null, true).items().getFirst().preview();
+
+        assertThat(preview.timeframe()).isEqualTo("5m");
+        assertThat(preview.candles()).hasSize(1);
+        assertThat(preview.entryMarker()).isNull();
+        assertThat(preview.exitMarker()).isNull();
     }
 
     @Test
@@ -574,7 +794,8 @@ class TradingJournalQueryServiceTest {
             openedAt, closedAt, BigDecimal.ONE, closedAt == null ? BigDecimal.ZERO : BigDecimal.ONE,
             new BigDecimal("100"), closedAt == null ? null : new BigDecimal("110"),
             closedAt == null ? 1 : 2, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
-            "USDT", "{}", true, "ALLOCATED", closedAt == null ? null : "BREAKEVEN", null
+            "USDT", "{}", true, "ALLOCATED", closedAt == null ? null : "BREAKEVEN", null,
+            false, false, new BigDecimal("95"), closedAt == null ? null : new BigDecimal("115")
         );
     }
 

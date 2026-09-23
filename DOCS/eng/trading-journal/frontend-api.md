@@ -10,7 +10,8 @@ The current model allows at most one `BINANCE + USD_M_FUTURES` connection per us
 
 - `POST /connection`, `GET /connection`, `DELETE /connection`. A different CatchNext account already holding this Binance account causes `409 TRADING_BINANCE_ACCOUNT_ALREADY_CONNECTED` with empty `details`. If an existing connection cannot be identified, registration fails closed with `503 TRADING_BINANCE_ACCOUNT_VERIFICATION_UNAVAILABLE`.
 - `POST /sync`, `GET /sync/{syncId}`
-- `GET /episodes?page={1..}&size={1..100}&from=&to=&symbol=&positionSide=&outcome=&important=&visibility=`
+- `GET /episodes?page={1..}&size={1..100}&from=&to=&symbol=&positionSide=&outcome=&important=&visibility=&includePreview=`
+- `GET /episodes/calendar?year=&groupTimeZone=&symbol=&positionSide=&outcome=&important=&visibility=`
 - `GET /episodes/hidden-counts?from=&to=&symbol=&positionSide=&outcome=&important=&groupTimeZone=`
 - `GET /episodes/{episodeId}`
 - `PATCH /episodes/{episodeId}`
@@ -29,7 +30,11 @@ Retrying a failed initial sync resumes the most recent failed initial job whose 
 
 The new list contract uses one-based `page` and `size`; `size` defaults to 10 and accepts 1 through 100. Omitting `from` and `to` queries the authenticated user's complete retained history. For one selected local calendar day, the frontend sends its start as inclusive epoch-millisecond `from` and the next day's start as exclusive `to`. They must be supplied together, satisfy `from < to`, and span no more than 26 hours to cover daylight-saving transitions. Changing the selected date starts a new `page=1` request.
 
+Compact and detailed episode lists use the same endpoint, pagination, and filters. Omit `includePreview` (or send `false`) for compact rows; only detailed cards request `includePreview=true`. The compact row can show `symbol`, `marketType`, `direction` (`LONG`/`SHORT`), `status` and `outcome`, `openedAt → closedAt`, `averageEntryPrice → averageExitPrice`, `netPnl` with `pnlAsset`, `important`, and `hidden`. Use `direction` rather than the hedge-lane `positionSide=BOTH` for the long/short badge. For an open episode, `closedAt`, `averageExitPrice`, and `outcome` are null; a present `netPnl` is not a final result, so rendering a dash for exit and final PnL is a frontend rule. `entryNotional` remains available in both views as notional exposure, not cash committed, and compact requests perform no card-candle reads. Resetting date, filter, or page state when switching views is frontend state management.
+
 Episode pages filter by initial-entry `openedAt`, sort by `(openedAt DESC, id DESC)`, and accept optional `symbol`, `positionSide`, `outcome`, and boolean `important`. `visibility` is `VISIBLE | HIDDEN | ALL` and defaults to `VISIBLE`, so existing calls exclude hidden episodes. Ledger pages filter by `occurredAt`, sort by `(occurredAt DESC, id DESC)`, and accept optional `eventType=FUNDING_FEE|FUTURES_WALLET_TRANSFER|OTHER`. Count and page-item queries use the same connection, date, and optional filters inside one read-only repeatable-read transaction. A later sync may change page composition on a later request.
+
+Every current episode has `marketType=USD_M_FUTURES`; spot trades are not imported. Each episode includes `entryNotional = entryQuantity × averageEntryPrice`, the cumulative position notional exposure in the USD-M symbol's quote asset (normally `pnlAsset`). It is not actual margin/cash committed and is `null` when the average entry price is unavailable. `leverage` and `entryInitialMargin` mean the leverage and actual initial margin **at entry**. Historical imported fills do not include them, so both are `null` unless an exact value is known; never infer a historical value from current account leverage. The frontend must not render null values as a multiplier or invested amount. `includePreview=true` opts into candle work; the default and detail responses have `preview=null`. A closed episode's preview selects the finest stored-candle timeframe whose at-most-120 candles contain both first entry and final exit without missing candles between them: `5m → 1h → 4h → 1d → 1w`. It falls back when candles are missing and is `null` if none qualifies. An open episode uses the latest at-most-120 `5m` candles, with nullable `entryMarker` when entry is outside the window and `exitMarker=null`. `preview` contains `timeframe`, chronological `candles` (same candle fields and epoch-second times as detail charts), and nullable `entryMarker`/`exitMarker` (epoch-millisecond times and the actual first-entry/final-exit fill prices, which may differ from episode averages).
 
 For deployment compatibility, requests without `page` retain the previous `from`/`to`/`limit`/`cursor` keyset mode. `important=true` may query before the plan cutoff so retained important history remains reachable, but each legacy request still spans at most three calendar years. Cursor signatures include both `important` and `visibility`, and a cursor cannot be reused after either filter changes. An unbounded numbered-page request with `important=true` intentionally searches all retained important history. Numbered page mode rejects `cursor` or `limit`; `size` requires `page`. A paired daily `from`/`to` is allowed with `page`.
 
@@ -57,10 +62,14 @@ Administrators use `GET|PUT /api/v1/admin/trading-journal/users/{userId}/entitle
   "items": [{
     "id": 4102,
     "symbol": "BTCUSDT",
+    "marketType": "USD_M_FUTURES",
     "positionSide": "BOTH",
     "direction": "LONG",
     "status": "CLOSED",
     "averageEntryPrice": 60100.25,
+    "entryNotional": 1803.0075,
+    "leverage": null,
+    "entryInitialMargin": null,
     "averageExitPrice": 60500.75,
     "fillCount": 4,
     "realizedPnl": 12.34,
@@ -74,7 +83,8 @@ Administrators use `GET|PUT /api/v1/admin/trading-journal/users/{userId}/entitle
     "outcome": "PROFIT",
     "memo": "Breakout confirmed",
     "important": true,
-    "hidden": false
+    "hidden": false,
+    "preview": null
   }],
   "page": 1,
   "size": 10,
@@ -105,6 +115,21 @@ All numbered-page metadata is non-null. When `totalItems` is zero, `totalPages` 
 Every tier returns `limit=null` and `unlimited=true`. `{}` returns `400 TRADING_INVALID_REQUEST`; missing or foreign-owned episodes return `404 TRADING_EPISODE_NOT_FOUND`. A non-important episode before the current policy cutoff cannot be revived with `important=true` and also returns that 404, but a hidden-only update remains valid because it does not revive the episode as important. An already-important historical episode remains available through list, detail, memo, and chart APIs, may change hidden state, and may be released with `important=false`.
 
 `GET /episodes/hidden-counts` returns date-group counts without expanding every paginated list response. It uses the same optional date, `symbol`, `positionSide`, `outcome`, and `important` filters, ignores list visibility, and always counts hidden episodes. `groupTimeZone` is an IANA zone ID, defaults to `Asia/Seoul`, and defines each `date` by converting episode `openedAt` into that local calendar date. A client grouping by UTC must explicitly send `groupTimeZone=UTC` and use the same zone for its group keys.
+
+`GET /episodes/calendar?year=2026&groupTimeZone=Asia/Seoul` supports a year-wide contribution grid. Required `year` is 1970–9998; optional `symbol`, `positionSide`, `outcome`, `important`, and `visibility` match list filters, with default `visibility=VISIBLE`. The response contains every local date of the year in ascending order (365/366 `days`), each with `episodeCount` and `netPnlByAsset`; empty days have zero count and an empty map. Different PnL assets are never added together. Ordinary episodes before the policy cutoff and future days have null `fromEpochMs`/`toEpochMs`; `important=true` can include retained historical important episodes. The bounds are inclusive/exclusive and account for the IANA time zone, DST, current time, and policy cutoff.
+
+```json
+{
+  "year": 2026,
+  "groupTimeZone": "Asia/Seoul",
+  "days": [
+    {"date": "2026-07-10", "fromEpochMs": 1783609200000, "toEpochMs": 1783695600000,
+      "episodeCount": 2, "netPnlByAsset": {"USDT": -0.82}}
+  ]
+}
+```
+
+For a selected day with non-null bounds, request `GET /episodes?page=1&size=10&from={day.fromEpochMs}&to={day.toEpochMs}` with the same filters; add `includePreview=true` only in detailed view. If the retention cutoff moves between calendar and list requests, the list clips a straddling day to the current cutoff; a fully expired day still produces the existing policy-range error. Clearing the day selection and omitting `from`/`to` when another region is chosen is frontend state management.
 
 ```json
 {
@@ -187,7 +212,7 @@ The marker is exact, but a five-minute candle cannot reconstruct the tick path o
 
 ## Financial meaning
 
-The summary includes realized PnL, settlement-asset commission, funding, positive/negative futures-wallet transfers, net change, and a cumulative daily series. A futures-wallet transfer is not an on-chain deposit or withdrawal.
+The summary includes realized PnL, settlement-asset commission, funding, positive/negative futures-wallet transfers, net change, and a cumulative daily series. Each transfer is classified by its own sign **before** aggregation: +500 and -300 on the same day mean deposits 500, withdrawals 300, and net transfer +200, not deposits 200 and withdrawals 0. `cumulative` remains a daily chart series, not an itemized transfer list. For individual movements, use the paginated `GET /ledger?page=1&size=10&eventType=FUTURES_WALLET_TRANSFER` response: each signed ledger event is returned separately, even when several occur on the same day. A futures-wallet transfer is not an on-chain deposit or withdrawal.
 
 `GET /wallet-transactions?page=1&size=10&from=&to=&direction=` returns actual Binance crypto deposits and withdrawals. `direction` is `DEPOSIT | WITHDRAWAL`. Items contain `id`, `direction`, `recordId`, `asset`, `amount`, nullable `withdrawalFee`, `network`, `statusOriginal`, `statusNormalized`, nullable `txId`, `occurredAt`, and nullable `completedAt`. Addresses and address tags are never stored, returned, or logged. These Wallet records must not be merged with `/ledger` `FUTURES_WALLET_TRANSFER` records in the UI.
 

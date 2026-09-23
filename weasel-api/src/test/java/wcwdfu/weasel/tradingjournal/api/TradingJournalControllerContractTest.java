@@ -3,6 +3,7 @@ package wcwdfu.weasel.tradingjournal.api;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
@@ -16,6 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
@@ -75,7 +77,8 @@ class TradingJournalControllerContractTest {
         when(user.getId()).thenReturn(7L);
         when(users.getByGoogleSubOrThrow(any())).thenReturn(user);
         when(query.episodes(
-            anyLong(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()
+            anyLong(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+            org.mockito.ArgumentMatchers.anyBoolean()
         )).thenReturn(
             new TradingJournalResponses.EpisodeList(List.of(new TradingJournalResponses.Episode(
                 10L, "BTCUSDT", "BOTH", "LONG", "CLOSED",
@@ -98,15 +101,61 @@ class TradingJournalControllerContractTest {
                 .queryParam("to", "1759276800000"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items[0].symbol").value("BTCUSDT"))
+            .andExpect(jsonPath("$.items[0].marketType").value("USD_M_FUTURES"))
             .andExpect(jsonPath("$.items[0].positionSide").value("BOTH"))
+            .andExpect(jsonPath("$.items[0].direction").value("LONG"))
+            .andExpect(jsonPath("$.items[0].status").value("CLOSED"))
+            .andExpect(jsonPath("$.items[0].openedAt").value("2026-09-18T03:10:02.123Z"))
+            .andExpect(jsonPath("$.items[0].closedAt").value("2026-09-18T05:24:41.991Z"))
             .andExpect(jsonPath("$.items[0].averageEntryPrice").value(60100.25))
             .andExpect(jsonPath("$.items[0].averageExitPrice").value(60500.75))
             .andExpect(jsonPath("$.items[0].fillCount").value(4))
             .andExpect(jsonPath("$.items[0].netPnl").value(11.84))
+            .andExpect(jsonPath("$.items[0].pnlAsset").value("USDT"))
+            .andExpect(jsonPath("$.items[0].outcome").value("PROFIT"))
             .andExpect(jsonPath("$.items[0].commissionByAsset.USDT").value("0.42"))
+            .andExpect(jsonPath("$.items[0].entryNotional").value(1803.0075))
+            .andExpect(jsonPath("$.items[0].leverage").value(org.hamcrest.Matchers.nullValue()))
+            .andExpect(jsonPath("$.items[0].entryInitialMargin").value(org.hamcrest.Matchers.nullValue()))
             .andExpect(jsonPath("$.items[0].important").value(false))
             .andExpect(jsonPath("$.items[0].hidden").value(false))
+            .andExpect(jsonPath("$.items[0].preview").value(org.hamcrest.Matchers.nullValue()))
             .andExpect(jsonPath("$.hasMore").value(false));
+
+        verify(query).episodes(
+            7L, 1756684800000L, 1759276800000L, null, null, null, null,
+            null, null, null, null, null, false
+        );
+    }
+
+    @Test
+    void calendarUsesDocumentedDayAndAssetFields() throws Exception {
+        UserAccountService users = mock(UserAccountService.class);
+        TradingJournalQueryService query = mock(TradingJournalQueryService.class);
+        UserAccount user = mock(UserAccount.class);
+        when(user.getId()).thenReturn(7L);
+        when(users.getByGoogleSubOrThrow(any())).thenReturn(user);
+        when(query.episodeCalendar(anyLong(), anyInt(), any(), any(), any(), any(), any(), any()))
+            .thenReturn(new TradingJournalResponses.EpisodeCalendar(
+                2026, "Asia/Seoul", List.of(new TradingJournalResponses.EpisodeCalendarDay(
+                    LocalDate.of(2026, 7, 10), 1783609200000L, 1783695600000L,
+                    2L, Map.of("USDT", new BigDecimal("-0.82"))
+                ))
+            ));
+        TradingJournalController controller = new TradingJournalController(
+            users, mock(TradingJournalRepository.class), mock(TradingJournalSyncService.class), query
+        );
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)
+            .setCustomArgumentResolvers(new OAuth2PrincipalResolver())
+            .build();
+
+        mvc.perform(get("/api/v1/trading-journal/episodes/calendar")
+                .queryParam("year", "2026"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.year").value(2026))
+            .andExpect(jsonPath("$.days[0].date").value("2026-07-10"))
+            .andExpect(jsonPath("$.days[0].episodeCount").value(2))
+            .andExpect(jsonPath("$.days[0].netPnlByAsset.USDT").value(-0.82));
     }
 
     @Test
@@ -117,10 +166,16 @@ class TradingJournalControllerContractTest {
         when(user.getId()).thenReturn(7L);
         when(users.getByGoogleSubOrThrow(any())).thenReturn(user);
         when(query.ledger(anyLong(), any(), any(), any(), any(), any(), any(), any())).thenReturn(
-            new TradingJournalResponses.LedgerList(List.of(new TradingJournalResponses.LedgerEvent(
-                81, 99123, "FUTURES_WALLET_TRANSFER", "TRANSFER", "USDT", null,
-                new BigDecimal("500"), 1_789_691_402_123L, Instant.parse("2026-09-18T03:10:02.123Z")
-            )), null, false)
+            new TradingJournalResponses.LedgerList(List.of(
+                new TradingJournalResponses.LedgerEvent(
+                    81, 99123, "FUTURES_WALLET_TRANSFER", "TRANSFER", "USDT", null,
+                    new BigDecimal("500"), 1_789_691_402_123L, Instant.parse("2026-09-18T03:10:02.123Z")
+                ),
+                new TradingJournalResponses.LedgerEvent(
+                    80, 99122, "FUTURES_WALLET_TRANSFER", "TRANSFER", "USDT", null,
+                    new BigDecimal("-300"), 1_789_691_401_123L, Instant.parse("2026-09-18T03:10:01.123Z")
+                )
+            ), null, false)
         );
         TradingJournalController controller = new TradingJournalController(
             users, mock(TradingJournalRepository.class), mock(TradingJournalSyncService.class), query
@@ -136,7 +191,9 @@ class TradingJournalControllerContractTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items[0].eventType").value("FUTURES_WALLET_TRANSFER"))
             .andExpect(jsonPath("$.items[0].incomeType").value("TRANSFER"))
-            .andExpect(jsonPath("$.items[0].amount").value(500));
+            .andExpect(jsonPath("$.items[0].amount").value(500))
+            .andExpect(jsonPath("$.items[1].amount").value(-300))
+            .andExpect(jsonPath("$.items[1].occurredAt").value("2026-09-18T03:10:01.123Z"));
     }
 
     @Test
@@ -227,7 +284,7 @@ class TradingJournalControllerContractTest {
         when(user.getId()).thenReturn(7L);
         when(users.getByGoogleSubOrThrow(any())).thenReturn(user);
         when(query.episodes(
-            7L, null, null, null, null, 2, 10, null, null, null, null, null
+            7L, null, null, null, null, 2, 10, null, null, null, null, null, false
         )).thenReturn(
             new TradingJournalResponses.EpisodePage(List.of(), 2, 10, 15, 2, true, false)
         );
@@ -262,7 +319,7 @@ class TradingJournalControllerContractTest {
         long from = Instant.parse("2026-11-01T04:00:00Z").toEpochMilli();
         long to = Instant.parse("2026-11-02T05:00:00Z").toEpochMilli();
         when(query.episodes(
-            7L, from, to, null, null, 1, 10, null, null, null, null, null
+            7L, from, to, null, null, 1, 10, null, null, null, null, null, false
         )).thenReturn(
             new TradingJournalResponses.EpisodePage(List.of(), 1, 10, 0, 0, false, false)
         );
@@ -281,7 +338,7 @@ class TradingJournalControllerContractTest {
             .andExpect(status().isOk());
 
         verify(query).episodes(
-            7L, from, to, null, null, 1, 10, null, null, null, null, null
+            7L, from, to, null, null, 1, 10, null, null, null, null, null, false
         );
     }
 

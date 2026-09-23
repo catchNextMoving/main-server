@@ -57,6 +57,10 @@
 
 `GET /episodes?page=1&size=10&symbol=BTCUSDT&positionSide=BOTH&outcome=PROFIT&important=true&visibility=VISIBLE`
 
+간편보기와 상세보기는 동일한 목록 API·페이지·필터를 사용한다. 간편보기는 `includePreview`를 생략하거나 `false`로 보내고, 캔들 카드가 있는 상세보기만 `includePreview=true`로 보낸다. 보기 전환 시 날짜·필터·페이지를 초기화할지는 프론트 상태 관리이며 간편보기에는 목록용 캔들 조회가 없다. 별도 간편보기 endpoint나 중복된 요약 DTO는 필요하지 않다.
+
+간편보기 한 행은 `symbol`, `marketType`, `direction`(`LONG`/`SHORT` → 롱/숏), `status`와 `outcome`(진행중/이익/손실/본전), `openedAt → closedAt`, `averageEntryPrice → averageExitPrice`, `netPnl` + `pnlAsset`, `important`, `hidden`으로 구성할 수 있다. 헤지 여부를 나타내는 `positionSide`의 `BOTH`를 롱/숏 표시로 사용하지 않는다. 열린 episode는 `closedAt`, `averageExitPrice`, `outcome`이 `null`이며, `netPnl`이 있어도 최종 확정 손익으로 표시하지 않는다. 이미지처럼 종료·종료가·Net PnL 칸을 `-`로 보이는 것은 프론트 표시 규칙이다. 명목금액이 필요하면 `entryNotional`을 사용할 수 있지만 실제 투입금으로 표시하지 않는다.
+
 - 새 프론트 계약은 1-based `page`와 `size`를 사용한다. `size` 기본값은 10이고 허용 범위는 1~100이다.
 - 날짜를 보내지 않으면 로그인 사용자가 보유한 전체 에피소드를 조회한다.
 - 특정 하루를 선택하면 프론트가 로컬 calendar day 시작을 `from`, 다음 날 시작을 exclusive `to`로 epoch milliseconds로 보낸다. 둘은 한 쌍이어야 하고 `from < to`, 최대 26시간이어야 한다.
@@ -64,6 +68,10 @@
 - 정렬은 `openedAt DESC, id DESC`다.
 - `symbol`, `positionSide(BOTH|LONG|SHORT)`, `outcome(PROFIT|LOSS|BREAKEVEN)`, boolean `important`는 선택 필터다.
 - `visibility`는 `VISIBLE | HIDDEN | ALL`이고 기본값은 `VISIBLE`이다. 따라서 기존 요청은 `hidden=false`만 반환한다. 숨김 목록은 `HIDDEN`, 숨김을 포함한 전체는 `ALL`을 사용한다.
+- 모든 현재 episode의 `marketType`은 `USD_M_FUTURES`다. 현물 거래는 아직 이 거래일지의 수집 대상이 아니다. `entryNotional`은 누적 진입 수량 × 가중평균 진입가로 계산한 **포지션 명목 노출액**이다. 레버리지 사용 시 실제 투입금보다 클 수 있으므로 증거금이나 실제 투입금으로 표시하지 않는다. 금액 단위는 USD-M 심볼의 호가 자산(일반적으로 `pnlAsset`)이며, 진입가가 없으면 `null`이다.
+- `leverage`와 `entryInitialMargin`은 각각 **진입 당시** 배율과 실제 초기 투입 증거금이다. 현재 과거 체결 동기화 데이터에는 이 두 값이 없으므로 정확한 값을 알 수 없으면 둘 다 `null`이다. 현재 계정의 레버리지로 과거 명목금액을 나눠 추정하지 않는다. 프론트는 `null`을 배율·투입금 숫자로 표시하지 않는다.
+- 카드 캔들은 `includePreview=true`일 때만 조회한다. 기본값 `false`에서는 `preview=null`이며 기존 목록의 캔들 조회 비용이 없다. 상세 응답도 `preview=null`이다.
+- 종료 episode의 `preview`는 최초 진입·최종 종료가 실제 저장된 최대 120봉 안에 함께 들어가고 두 시점 사이에 캔들 누락이 없는 가장 짧은 주기 `5m → 1h → 4h → 1d → 1w`를 선택한다. 저장된 캔들이 이를 충족하지 않으면 다음 주기로 내려가고 어느 주기도 충족하지 않으면 `null`이다. 열린 episode는 최근 `5m` 최대 120봉을 제공하며 최초 진입이 화면 밖이면 `entryMarker=null`, `exitMarker=null`이다. 캔들 자체가 없으면 `preview=null`이다. marker는 실제 최초 진입/최종 종료 fill의 시각·가격이며, 카드의 `averageEntryPrice`/`averageExitPrice`와 다를 수 있다.
 - 응답의 모든 페이지 메타데이터는 non-null이다. `totalItems=0`이면 `totalPages=0`이고 `page=1` 빈 응답이 정상이다. `page > totalPages`도 안전한 빈 `items`를 반환한다.
 - 서버는 같은 read-only repeatable-read transaction에서 동일한 사용자·날짜·필터로 count와 선택한 한 페이지의 `LIMIT/OFFSET`만 조회한다. 동기화 완료 후 다음 요청의 페이지 구성이 바뀔 수 있다.
 
@@ -72,12 +80,16 @@
   "items": [{
     "id": 4102,
     "symbol": "BTCUSDT",
+    "marketType": "USD_M_FUTURES",
     "positionSide": "BOTH",
     "direction": "LONG",
     "status": "CLOSED",
     "openedAt": "2026-09-18T03:10:02.123Z",
     "closedAt": "2026-09-18T05:24:41.991Z",
     "entryQuantity": 0.03,
+    "entryNotional": 1803.0075,
+    "leverage": null,
+    "entryInitialMargin": null,
     "exitQuantity": 0.03,
     "averageEntryPrice": 60100.25,
     "averageExitPrice": 60500.75,
@@ -93,7 +105,8 @@
     "outcome": "PROFIT",
     "memo": "돌파 확인 후 진입",
     "important": true,
-    "hidden": false
+    "hidden": false,
+    "preview": null
   }],
   "page": 1,
   "size": 10,
@@ -137,6 +150,21 @@
 ```
 
 `symbol`, `positionSide`, `outcome`, `important`와 날짜 조건은 목록과 같다. `visibility`는 받지 않고 항상 숨김 episode만 센다. `groupTimeZone`은 IANA zone ID이며 기본값은 `Asia/Seoul`이다. `date`는 `openedAt`을 해당 zone으로 변환한 local calendar date이므로 프론트도 같은 zone으로 그룹 키를 만들어야 한다. UTC 날짜로 그룹하는 화면은 `groupTimeZone=UTC`를 명시한다.
+
+연간 잔디 UI는 `GET /episodes/calendar?year=2026&groupTimeZone=Asia/Seoul&symbol=&positionSide=&outcome=&important=&visibility=`를 사용한다. `year`는 필수(1970~9998)이며 나머지 필터는 목록과 같다. `visibility` 기본값은 `VISIBLE`이다. `days`는 해당 연도의 365/366개 local date를 오름차순으로 모두 반환하며 데이터가 없는 날은 `episodeCount=0`, `netPnlByAsset={}`다. 손익은 서로 다른 자산을 합산하지 않고 자산별로 제공한다. 정책 cutoff 이전의 일반 episode와 미래 날짜는 집계하지 않으며 `fromEpochMs`, `toEpochMs`가 `null`이다. `important=true`면 보존된 과거 중요 episode를 조회할 수 있다.
+
+```json
+{
+  "year": 2026,
+  "groupTimeZone": "Asia/Seoul",
+  "days": [
+    {"date": "2026-07-10", "fromEpochMs": 1783609200000, "toEpochMs": 1783695600000,
+      "episodeCount": 2, "netPnlByAsset": {"USDT": -0.82}}
+  ]
+}
+```
+
+날짜를 누르면 같은 필터로 `GET /episodes?page=1&size=10&from={day.fromEpochMs}&to={day.toEpochMs}`를 호출한다. 현재 보기가 상세보기일 때만 `includePreview=true`를 덧붙인다. `to`는 exclusive이며 DST와 조회 당시 보존 정책 cutoff를 반영한 범위이므로 프론트가 날짜 경계를 다시 계산할 필요가 없다. 클릭 사이에 cutoff가 이동해 하루 범위의 일부만 정책 안에 남으면 목록 서버가 현재 cutoff로 시작을 다시 조정한다. 하루 전체가 정책 밖이면 기존 정책 범위 오류다. `fromEpochMs`/`toEpochMs`가 `null`인 날은 선택하지 않는다. 다른 영역에서 날짜 선택을 해제하고 `from`/`to` 없이 목록을 다시 요청하는 것은 프론트 상태 관리다.
 
 ## 상세 이벤트와 차트
 
@@ -228,6 +256,8 @@ One-way `BOTH`에서 한 fill이 0을 넘어 반대 포지션을 열면 종료�
 
 `GET /summary?from={epochMs}&to={epochMs}`는 실현손익, 수수료, 펀딩, 양수/음수 futures wallet transfer, 순변화와 일별 누적 시계열을 반환한다. Summary만 `from`/`to`가 항상 필수이고 `from` 포함, `to` 미포함, `from < to`, 최대 3 calendar years를 유지한다. 체결 손익·수수료는 fill의 `executedAt`, 펀딩과 futures wallet transfer는 원장 이벤트의 `occurredAt`이 기간에 속하는지를 기준으로 집계한다.
 
+`deposits`와 `withdrawals`는 각 futures wallet transfer의 부호를 **개별 건마다 먼저 구분**한 총액이다. 같은 날 +500과 -300이 있으면 입금 500, 출금 300, 순변화 +200이지 입금 200·출금 0이 아니다. `cumulative`는 차트용 **일별 요약**이며 개별 자금 이동 목록이 아니다.
+
 ```json
 {
   "from": "2026-09-01T00:00:00Z",
@@ -244,7 +274,7 @@ One-way `BOTH`에서 한 fill이 0을 넘어 반대 포지션을 열면 종료�
 
 deposit/withdrawal은 USD-M **futures wallet transfer의 부호 방향**이며 블록체인 온체인 입출금이 아니다. 수수료 원본은 asset별로 보존한다. `commission`과 `netPnl`에는 `pnlAsset`과 같은 수수료만 포함하며 BNB 등 다른 자산은 `commissionByAsset`에 남기고 `financialsComplete=false`로 표시한다. income에는 Hedge position side가 없으므로 동시 활성 에피소드에는 당시 절대 수량 비율로 펀딩을 배분한다. 이는 결정적 추정이며 거래소가 제공한 정확한 position-side 귀속은 아니다.
 
-`GET /ledger?page=1&size=10&eventType=FUTURES_WALLET_TRANSFER`는 전체 보유 원장을 기본으로 숫자 페이지 조회한다. 선택한 하루의 `from`/`to` 규칙과 페이지 메타데이터, legacy 호환 정책은 에피소드 목록과 같고 기간 기준은 `occurredAt`이다. 정렬은 `occurredAt DESC, id DESC`이며 `eventType`은 `FUNDING_FEE | FUTURES_WALLET_TRANSFER | OTHER`다. `FUTURES_WALLET_TRANSFER`를 온체인 입출금 UI와 합치면 안 된다.
+`GET /ledger?page=1&size=10&eventType=FUTURES_WALLET_TRANSFER`는 전체 보유 원장을 기본으로 숫자 페이지 조회한다. **자금 이동 표에는 이 endpoint의 `items`를 사용한다. 같은 날 발생한 입금과 출금도 상계하거나 합치지 않고 각각 독립 항목으로 반환한다.** 선택한 하루의 `from`/`to` 규칙과 페이지 메타데이터, legacy 호환 정책은 에피소드 목록과 같고 기간 기준은 `occurredAt`이다. 정렬은 `occurredAt DESC, id DESC`이며 `eventType`은 `FUNDING_FEE | FUTURES_WALLET_TRANSFER | OTHER`다. `FUTURES_WALLET_TRANSFER`를 온체인 입출금 UI와 합치면 안 된다.
 
 ```json
 {
@@ -258,10 +288,20 @@ deposit/withdrawal은 USD-M **futures wallet transfer의 부호 방향**이며 �
     "amount": 500,
     "occurredAtEpochMs": 1789691402123,
     "occurredAt": "2026-09-18T03:10:02.123Z"
+  }, {
+    "id": 80,
+    "transactionId": 99122,
+    "eventType": "FUTURES_WALLET_TRANSFER",
+    "incomeType": "TRANSFER",
+    "asset": "USDT",
+    "symbol": null,
+    "amount": -300,
+    "occurredAtEpochMs": 1789691401123,
+    "occurredAt": "2026-09-18T03:10:01.123Z"
   }],
   "page": 1,
   "size": 10,
-  "totalItems": 1,
+  "totalItems": 2,
   "totalPages": 1,
   "hasPrevious": false,
   "hasNext": false

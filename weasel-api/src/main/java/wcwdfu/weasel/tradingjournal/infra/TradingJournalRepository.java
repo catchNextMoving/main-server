@@ -35,6 +35,8 @@ public class TradingJournalRepository {
         select e.*, s.symbol,
                episode_stats.average_entry_price,
                episode_stats.average_exit_price,
+               episode_stats.initial_entry_price,
+               episode_stats.final_exit_price,
                episode_stats.fill_count
         from trading_position_episode e
         join market_symbol s on s.id = e.market_symbol_id
@@ -48,6 +50,10 @@ public class TradingJournalRepository {
                          then pe.allocated_quantity * f.price else 0 end)
                     / nullif(sum(case when pe.event_type in ('PARTIAL_EXIT', 'FINAL_EXIT')
                                       then pe.allocated_quantity else 0 end), 0) average_exit_price,
+                (array_agg(f.price order by pe.event_sequence)
+                    filter (where pe.event_type = 'INITIAL_ENTRY'))[1] initial_entry_price,
+                (array_agg(f.price order by pe.event_sequence desc)
+                    filter (where pe.event_type = 'FINAL_EXIT'))[1] final_exit_price,
                 count(*) fill_count
             from trading_position_event pe
             join trading_fill f on f.id = pe.fill_id
@@ -1052,6 +1058,34 @@ public class TradingJournalRepository {
         ), args.toArray());
     }
 
+    public List<EpisodeCalendarRecord> episodeCalendar(
+        long connectionId,
+        Instant from,
+        Instant to,
+        String symbol,
+        String positionSide,
+        String outcome,
+        Boolean important,
+        String visibility,
+        String groupTimeZone
+    ) {
+        StringBuilder sql = new StringBuilder("""
+            select date(e.opened_at at time zone ?) trading_date, e.pnl_asset,
+                   count(*) episode_count, coalesce(sum(e.net_pnl), 0) net_pnl
+            from trading_position_episode e
+            join market_symbol s on s.id = e.market_symbol_id
+            where e.connection_id = ?
+            """);
+        List<Object> args = new ArrayList<>(List.of(groupTimeZone, connectionId));
+        appendEpisodeRange(sql, args, from, to);
+        appendEpisodeFilters(sql, args, symbol, positionSide, outcome, important, visibility);
+        sql.append(" group by trading_date, e.pnl_asset order by trading_date, e.pnl_asset");
+        return jdbc.query(sql.toString(), (rs, row) -> new EpisodeCalendarRecord(
+            rs.getObject("trading_date", LocalDate.class), rs.getString("pnl_asset"),
+            rs.getLong("episode_count"), rs.getBigDecimal("net_pnl")
+        ), args.toArray());
+    }
+
     public List<EventRecord> findEpisodeEvents(long connectionId, long episodeId) {
         return jdbc.query("""
             select pe.event_sequence, pe.event_type, pe.allocated_quantity, pe.position_quantity_after,
@@ -1129,7 +1163,7 @@ public class TradingJournalRepository {
             group by date_trunc('day', f.executed_at) order by trading_day
             """, (rs, row) -> new DailyFinancialRecord(
                 instant(rs, "trading_day"), rs.getBigDecimal("realized_pnl"), rs.getBigDecimal("commission"),
-                BigDecimal.ZERO, BigDecimal.ZERO
+                BigDecimal.ZERO
             ), connectionId, Timestamp.from(from), Timestamp.from(to));
     }
 
@@ -1142,20 +1176,22 @@ public class TradingJournalRepository {
             group by date_trunc('day', occurred_at) order by trading_day
             """, (rs, row) -> new DailyFinancialRecord(
                 instant(rs, "trading_day"), BigDecimal.ZERO, BigDecimal.ZERO,
-                rs.getBigDecimal("funding_fee"), BigDecimal.ZERO
+                rs.getBigDecimal("funding_fee")
             ), connectionId, Timestamp.from(from), Timestamp.from(to));
     }
 
-    public List<DailyFinancialRecord> dailyTransfers(long connectionId, Instant from, Instant to) {
+    public List<DailyTransferRecord> dailyTransfers(long connectionId, Instant from, Instant to) {
         return jdbc.query("""
-            select date_trunc('day', occurred_at) trading_day, sum(amount) transfer
+            select date_trunc('day', occurred_at) trading_day,
+                   sum(case when amount > 0 then amount else 0 end) deposits,
+                   sum(case when amount < 0 then -amount else 0 end) withdrawals
             from trading_ledger_event
             where connection_id = ? and event_type = 'FUTURES_WALLET_TRANSFER'
               and occurred_at >= ? and occurred_at < ?
             group by date_trunc('day', occurred_at) order by trading_day
-            """, (rs, row) -> new DailyFinancialRecord(
-                instant(rs, "trading_day"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
-                rs.getBigDecimal("transfer")
+            """, (rs, row) -> new DailyTransferRecord(
+                instant(rs, "trading_day"), rs.getBigDecimal("deposits"),
+                rs.getBigDecimal("withdrawals")
             ), connectionId, Timestamp.from(from), Timestamp.from(to));
     }
 
@@ -1170,7 +1206,8 @@ public class TradingJournalRepository {
             rs.getBigDecimal("funding_fee"), rs.getBigDecimal("net_pnl"), rs.getString("pnl_asset"),
             rs.getString("commission_by_asset"), rs.getBoolean("financials_complete"),
             rs.getString("funding_allocation_status"), rs.getString("outcome"), rs.getString("memo"),
-            rs.getBoolean("important"), rs.getBoolean("hidden")
+            rs.getBoolean("important"), rs.getBoolean("hidden"),
+            rs.getBigDecimal("initial_entry_price"), rs.getBigDecimal("final_exit_price")
         );
     }
 
@@ -1421,8 +1458,25 @@ public class TradingJournalRepository {
         BigDecimal averageEntryPrice, BigDecimal averageExitPrice, int fillCount,
         BigDecimal realizedPnl, BigDecimal commission, BigDecimal fundingFee, BigDecimal netPnl,
         String pnlAsset, String commissionByAsset, boolean financialsComplete,
-        String fundingAllocationStatus, String outcome, String memo, boolean important, boolean hidden
+        String fundingAllocationStatus, String outcome, String memo, boolean important, boolean hidden,
+        BigDecimal initialEntryPrice, BigDecimal finalExitPrice
     ) {
+        public EpisodeRecord(
+            long id, long marketSymbolId, String symbol, String positionKey, String direction, String status,
+            Instant openedAt, Instant closedAt, BigDecimal entryQuantity, BigDecimal exitQuantity,
+            BigDecimal averageEntryPrice, BigDecimal averageExitPrice, int fillCount,
+            BigDecimal realizedPnl, BigDecimal commission, BigDecimal fundingFee, BigDecimal netPnl,
+            String pnlAsset, String commissionByAsset, boolean financialsComplete,
+            String fundingAllocationStatus, String outcome, String memo, boolean important, boolean hidden
+        ) {
+            this(
+                id, marketSymbolId, symbol, positionKey, direction, status, openedAt, closedAt,
+                entryQuantity, exitQuantity, averageEntryPrice, averageExitPrice, fillCount,
+                realizedPnl, commission, fundingFee, netPnl, pnlAsset, commissionByAsset,
+                financialsComplete, fundingAllocationStatus, outcome, memo, important, hidden, null, null
+            );
+        }
+
         public EpisodeRecord(
             long id, long marketSymbolId, String symbol, String positionKey, String direction, String status,
             Instant openedAt, Instant closedAt, BigDecimal entryQuantity, BigDecimal exitQuantity,
@@ -1443,6 +1497,9 @@ public class TradingJournalRepository {
     public record HiddenEpisodeCountRecord(LocalDate date, long count) {
     }
 
+    public record EpisodeCalendarRecord(LocalDate date, String pnlAsset, long count, BigDecimal netPnl) {
+    }
+
     public record EventRecord(
         int sequence, String type, BigDecimal allocatedQuantity, BigDecimal positionQuantityAfter,
         BigDecimal allocatedRealizedPnl, BigDecimal allocatedCommission, long fillId, long tradeId,
@@ -1459,7 +1516,10 @@ public class TradingJournalRepository {
     }
 
     public record DailyFinancialRecord(
-        Instant day, BigDecimal realizedPnl, BigDecimal commission, BigDecimal fundingFee, BigDecimal transfer
+        Instant day, BigDecimal realizedPnl, BigDecimal commission, BigDecimal fundingFee
     ) {
+    }
+
+    public record DailyTransferRecord(Instant day, BigDecimal deposits, BigDecimal withdrawals) {
     }
 }

@@ -86,18 +86,22 @@ class TradingJournalRepositoryIntegrationTest {
             ImportedLedgerEvent transfer = new ImportedLedgerEvent(
                 301, "TRANSFER", "USDT", "", new BigDecimal("500"), 1_700_000_000_456L
             );
+            ImportedLedgerEvent withdrawal = new ImportedLedgerEvent(
+                303, "TRANSFER", "USDT", "", new BigDecimal("-300"), 1_700_000_000_654L
+            );
             ImportedLedgerEvent funding = new ImportedLedgerEvent(
                 302, "FUNDING_FEE", "USDT", "BTCUSDT", new BigDecimal("-0.25"), 1_700_000_000_789L
             );
-            assertThat(repository.saveLedgerEvents(connectionId, List.of(transfer, funding))).isEqualTo(2);
-            assertThat(repository.saveLedgerEvents(connectionId, List.of(transfer, funding))).isZero();
+            assertThat(repository.saveLedgerEvents(connectionId, List.of(transfer, withdrawal, funding)))
+                .isEqualTo(3);
+            assertThat(repository.saveLedgerEvents(connectionId, List.of(transfer, withdrawal, funding)))
+                .isZero();
             assertThat(repository.findLedgerEvents(
                 connectionId, repository.maxLedgerEventId(connectionId), null, null, null, null,
                 "FUTURES_WALLET_TRANSFER", 10
-            )).singleElement().satisfies(event -> {
-                assertThat(event.incomeType()).isEqualTo("TRANSFER");
-                assertThat(event.amount()).isEqualByComparingTo("500");
-            });
+            )).hasSize(2)
+                .anySatisfy(event -> assertThat(event.amount()).isEqualByComparingTo("500"))
+                .anySatisfy(event -> assertThat(event.amount()).isEqualByComparingTo("-300"));
             Instant financialFrom = Instant.parse("2023-11-14T00:00:00Z");
             Instant financialTo = Instant.parse("2023-11-15T00:00:00Z");
             assertThat(repository.dailyTradeFinancials(connectionId, financialFrom, financialTo))
@@ -108,7 +112,10 @@ class TradingJournalRepositoryIntegrationTest {
                 .satisfies(day -> assertThat(day.fundingFee()).isEqualByComparingTo("-0.25"));
             assertThat(repository.dailyTransfers(connectionId, financialFrom, financialTo))
                 .singleElement()
-                .satisfies(day -> assertThat(day.transfer()).isEqualByComparingTo("500"));
+                .satisfies(day -> {
+                    assertThat(day.deposits()).isEqualByComparingTo("500");
+                    assertThat(day.withdrawals()).isEqualByComparingTo("300");
+                });
 
             UUID jobId = UUID.randomUUID();
             Instant from = Instant.parse("2025-09-20T00:00:00Z");
@@ -141,7 +148,9 @@ class TradingJournalRepositoryIntegrationTest {
             assertThat(rebuilt.hidden()).isTrue();
             assertThat(rebuilt.entryQuantity()).isEqualByComparingTo("0.01");
             assertThat(rebuilt.averageEntryPrice()).isEqualByComparingTo("60000.123456789012345678");
+            assertThat(rebuilt.initialEntryPrice()).isEqualByComparingTo("60000.123456789012345678");
             assertThat(rebuilt.averageExitPrice()).isNull();
+            assertThat(rebuilt.finalExitPrice()).isNull();
             assertThat(rebuilt.fillCount()).isOne();
             assertThat(repository.findEpisodes(
                 connectionId, repository.maxEpisodeId(connectionId), null, null, null, null,
@@ -161,6 +170,21 @@ class TradingJournalRepositoryIntegrationTest {
                 assertThat(count.date()).isEqualTo(java.time.LocalDate.of(2023, 11, 15));
                 assertThat(count.count()).isOne();
             });
+            Instant calendarFrom = Instant.parse("2023-11-14T00:00:00Z");
+            Instant calendarTo = Instant.parse("2023-11-16T00:00:00Z");
+            assertThat(repository.episodeCalendar(
+                connectionId, calendarFrom, calendarTo, "BTCUSDT", "BOTH", null,
+                true, "HIDDEN", "Asia/Seoul"
+            )).singleElement().satisfies(day -> {
+                assertThat(day.date()).isEqualTo(java.time.LocalDate.of(2023, 11, 15));
+                assertThat(day.pnlAsset()).isEqualTo("USDT");
+                assertThat(day.count()).isOne();
+                assertThat(day.netPnl()).isEqualByComparingTo(rebuilt.netPnl());
+            });
+            assertThat(repository.episodeCalendar(
+                connectionId, calendarFrom, calendarTo, "BTCUSDT", "BOTH", null,
+                true, "VISIBLE", "Asia/Seoul"
+            )).isEmpty();
             repository.completeJob(jobId, connectionId, "FREE", from, to);
             assertThat(repository.findConnectionCoverage(connectionId)).satisfies(coverage -> {
                 assertThat(coverage.lastSyncedJournalTier()).isEqualTo("FREE");

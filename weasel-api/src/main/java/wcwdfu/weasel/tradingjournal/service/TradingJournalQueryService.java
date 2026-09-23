@@ -7,6 +7,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -41,6 +42,7 @@ public class TradingJournalQueryService {
     private static final int DEFAULT_PAGE_SIZE = 10;
     private static final int CHART_CANDLE_LIMIT = 240;
     private static final int ENTRY_CONTINUATION_CANDLE_LIMIT = 120;
+    private static final int PREVIEW_CANDLE_LIMIT = 120;
     private static final List<String> FULL_CHART_TIMEFRAMES = List.of("5m", "1h", "4h", "1d", "1w");
     private final TradingJournalRepository repository;
     private final ObjectMapper objectMapper;
@@ -130,6 +132,28 @@ public class TradingJournalQueryService {
         Boolean important,
         String visibility
     ) {
+        return episodes(
+            userAccountId, fromEpochMs, toEpochMs, requestedLimit, cursor, requestedPage, requestedSize,
+            symbol, positionSide, outcome, important, visibility, false
+        );
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public TradingJournalResponses.EpisodeCollection episodes(
+        long userAccountId,
+        Long fromEpochMs,
+        Long toEpochMs,
+        Integer requestedLimit,
+        String cursor,
+        Integer requestedPage,
+        Integer requestedSize,
+        String symbol,
+        String positionSide,
+        String outcome,
+        Boolean important,
+        String visibility,
+        boolean includePreview
+    ) {
         JournalPolicy policy = policyService.resolve(userAccountId);
         Instant cutoff = policyService.cutoff(policy, clock.instant());
         String normalizedSymbol = normalizeOptional(symbol);
@@ -138,7 +162,7 @@ public class TradingJournalQueryService {
         String normalizedVisibility = visibility == null || visibility.isBlank()
             ? "VISIBLE" : normalizeEnum(visibility, List.of("VISIBLE", "HIDDEN", "ALL"), "visibility");
         if (requestedPage != null) {
-            QueryRange pageRange = policyPageRange(validatePageMode(
+            QueryRange pageRange = policyEpisodePageRange(validatePageMode(
                 fromEpochMs, toEpochMs, requestedLimit, cursor, requestedPage, requestedSize
             ), cutoff, policy, important);
             ConnectionRecord connection = requireConnectionForRead(userAccountId);
@@ -156,7 +180,8 @@ public class TradingJournalQueryService {
                     size, offset(requestedPage, size)
                 );
             return new TradingJournalResponses.EpisodePage(
-                rows.stream().map(this::episode).toList(), requestedPage, size, totalItems, totalPages,
+                rows.stream().map(row -> episode(row, includePreview)).toList(),
+                requestedPage, size, totalItems, totalPages,
                 requestedPage > 1 && totalPages > 0, requestedPage < totalPages
             );
         }
@@ -191,7 +216,9 @@ public class TradingJournalQueryService {
         String next = hasMore ? encodeCursor(new Cursor(
             1, snapshot, page.getLast().openedAt().toEpochMilli(), page.getLast().id(), filterHash
         )) : null;
-        return new TradingJournalResponses.EpisodeList(page.stream().map(this::episode).toList(), next, hasMore);
+        return new TradingJournalResponses.EpisodeList(
+            page.stream().map(row -> episode(row, includePreview)).toList(), next, hasMore
+        );
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -488,6 +515,68 @@ public class TradingJournalQueryService {
         return new TradingJournalResponses.HiddenEpisodeCounts(normalizedTimeZone, counts);
     }
 
+    public TradingJournalResponses.EpisodeCalendar episodeCalendar(
+        long userAccountId,
+        int year,
+        String symbol,
+        String positionSide,
+        String outcome,
+        Boolean important,
+        String visibility,
+        String groupTimeZone
+    ) {
+        if (year < 1970 || year > 9998) invalid("year must be between 1970 and 9998.");
+        String normalizedSymbol = normalizeOptional(symbol);
+        String normalizedPositionSide = normalizeEnum(positionSide, List.of("BOTH", "LONG", "SHORT"), "positionSide");
+        String normalizedOutcome = normalizeEnum(outcome, List.of("PROFIT", "LOSS", "BREAKEVEN"), "outcome");
+        String normalizedVisibility = visibility == null || visibility.isBlank()
+            ? "VISIBLE" : normalizeEnum(visibility, List.of("VISIBLE", "HIDDEN", "ALL"), "visibility");
+        ZoneId zone;
+        try {
+            zone = ZoneId.of(groupTimeZone);
+        } catch (RuntimeException exception) {
+            invalid("groupTimeZone must be a valid IANA time zone.");
+            return null;
+        }
+        JournalPolicy policy = policyService.resolve(userAccountId);
+        Instant cutoff = policyService.cutoff(policy, clock.instant());
+        Instant latest = clock.instant().plusMillis(1);
+        LocalDate first = LocalDate.of(year, 1, 1);
+        LocalDate afterLast = first.plusYears(1);
+        Instant yearStart = first.atStartOfDay(zone).toInstant();
+        Instant yearEnd = afterLast.atStartOfDay(zone).toInstant();
+        Instant start = Boolean.TRUE.equals(important) || yearStart.isAfter(cutoff) ? yearStart : cutoff;
+        Instant end = yearEnd.isBefore(latest) ? yearEnd : latest;
+        ConnectionRecord connection = requireConnectionForRead(userAccountId);
+        var aggregates = !start.isBefore(end) ? List.<TradingJournalRepository.EpisodeCalendarRecord>of()
+            : repository.episodeCalendar(
+                connection.id(), start, end, normalizedSymbol, normalizedPositionSide,
+                normalizedOutcome, important, normalizedVisibility, zone.getId()
+            );
+        Map<LocalDate, Long> counts = new java.util.HashMap<>();
+        Map<LocalDate, Map<String, BigDecimal>> pnlByDate = new java.util.HashMap<>();
+        for (var aggregate : aggregates) {
+            counts.merge(aggregate.date(), aggregate.count(), Long::sum);
+            if (aggregate.pnlAsset() != null) {
+                pnlByDate.computeIfAbsent(aggregate.date(), ignored -> new LinkedHashMap<>())
+                    .merge(aggregate.pnlAsset(), aggregate.netPnl(), BigDecimal::add);
+            }
+        }
+        List<TradingJournalResponses.EpisodeCalendarDay> days = new ArrayList<>(first.lengthOfYear());
+        for (LocalDate date = first; date.isBefore(afterLast); date = date.plusDays(1)) {
+            Instant dayStart = date.atStartOfDay(zone).toInstant();
+            Instant dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant();
+            Instant from = dayStart.isAfter(start) ? dayStart : start;
+            Instant to = dayEnd.isBefore(end) ? dayEnd : end;
+            boolean selectable = from.isBefore(to);
+            days.add(new TradingJournalResponses.EpisodeCalendarDay(
+                date, selectable ? from.toEpochMilli() : null, selectable ? to.toEpochMilli() : null,
+                counts.getOrDefault(date, 0L), Map.copyOf(pnlByDate.getOrDefault(date, Map.of()))
+            ));
+        }
+        return new TradingJournalResponses.EpisodeCalendar(year, zone.getId(), List.copyOf(days));
+    }
+
     private TradingJournalResponses.ImportantUsage importantUsage(long current) {
         return new TradingJournalResponses.ImportantUsage(current, null, true);
     }
@@ -502,14 +591,19 @@ public class TradingJournalQueryService {
         TreeMap<Instant, MutableDaily> days = new TreeMap<>();
         merge(days, repository.dailyTradeFinancials(connection.id(), from, to));
         merge(days, repository.dailyFunding(connection.id(), from, to));
-        merge(days, repository.dailyTransfers(connection.id(), from, to));
+        for (var transfer : repository.dailyTransfers(connection.id(), from, to)) {
+            MutableDaily day = days.computeIfAbsent(transfer.day(), ignored -> new MutableDaily());
+            day.deposits = day.deposits.add(transfer.deposits());
+            day.withdrawals = day.withdrawals.add(transfer.withdrawals());
+        }
         BigDecimal cumulative = BigDecimal.ZERO;
         List<TradingJournalResponses.SummaryPoint> points = new ArrayList<>();
         for (var entry : days.entrySet()) {
             MutableDaily day = entry.getValue();
-            BigDecimal deposits = day.transfer.max(BigDecimal.ZERO);
-            BigDecimal withdrawals = day.transfer.min(BigDecimal.ZERO).abs();
-            BigDecimal net = day.realized.subtract(day.commission).add(day.funding).add(day.transfer);
+            BigDecimal deposits = day.deposits;
+            BigDecimal withdrawals = day.withdrawals;
+            BigDecimal net = day.realized.subtract(day.commission).add(day.funding)
+                .add(deposits).subtract(withdrawals);
             cumulative = cumulative.add(net);
             points.add(new TradingJournalResponses.SummaryPoint(
                 entry.getKey(), day.realized, day.commission, day.funding, deposits, withdrawals, net, cumulative
@@ -599,15 +693,91 @@ public class TradingJournalQueryService {
     }
 
     private TradingJournalResponses.Episode episode(EpisodeRecord episode) {
+        return episode(episode, false);
+    }
+
+    private TradingJournalResponses.Episode episode(EpisodeRecord episode, boolean includePreview) {
+        BigDecimal entryNotional = episode.entryQuantity() == null || episode.averageEntryPrice() == null
+            ? null : episode.entryQuantity().multiply(episode.averageEntryPrice());
         return new TradingJournalResponses.Episode(
-            episode.id(), episode.symbol(), episode.positionKey(), episode.direction(), episode.status(),
+            episode.id(), episode.symbol(), "USD_M_FUTURES", episode.positionKey(), episode.direction(), episode.status(),
             episode.openedAt(), episode.closedAt(), episode.entryQuantity(), episode.exitQuantity(),
             episode.averageEntryPrice(), episode.averageExitPrice(), episode.fillCount(),
             episode.realizedPnl(), episode.commission(), episode.fundingFee(), episode.netPnl(),
             episode.pnlAsset(), parseMap(episode.commissionByAsset()), episode.financialsComplete(),
             episode.fundingAllocationStatus(), episode.outcome(), episode.memo() == null ? "" : episode.memo(),
-            episode.important(), episode.hidden()
+            episode.important(), episode.hidden(), entryNotional, null, null,
+            includePreview ? preview(episode) : null
         );
+    }
+
+    private TradingJournalResponses.EpisodePreview preview(EpisodeRecord episode) {
+        Instant end = episode.closedAt();
+        if (end == null) {
+            var candles = repository.findCandles(
+                episode.marketSymbolId(), "5m", clock.instant(), PREVIEW_CANDLE_LIMIT
+            );
+            if (candles.isEmpty()) return null;
+            return new TradingJournalResponses.EpisodePreview(
+                "5m", candles.stream().map(this::candle).toList(),
+                candles.stream().anyMatch(candle -> contains(candle, episode.openedAt()))
+                    ? new TradingJournalResponses.FillMarker(
+                        episode.openedAt().toEpochMilli(), episode.initialEntryPrice() == null
+                            ? episode.averageEntryPrice() : episode.initialEntryPrice()
+                    ) : null,
+                null
+            );
+        }
+        for (String timeframe : FULL_CHART_TIMEFRAMES) {
+            if (Duration.between(episode.openedAt(), end).compareTo(
+                previewCandleDuration(timeframe).multipliedBy(PREVIEW_CANDLE_LIMIT)
+            ) > 0) continue;
+            var candles = repository.findCandles(
+                episode.marketSymbolId(), timeframe, end, PREVIEW_CANDLE_LIMIT
+            );
+            if (!coversPreviewWindow(candles, episode.openedAt(), end, timeframe)) continue;
+            return new TradingJournalResponses.EpisodePreview(
+                timeframe, candles.stream().map(this::candle).toList(),
+                new TradingJournalResponses.FillMarker(
+                    episode.openedAt().toEpochMilli(), episode.initialEntryPrice() == null
+                        ? episode.averageEntryPrice() : episode.initialEntryPrice()
+                ),
+                new TradingJournalResponses.FillMarker(
+                    end.toEpochMilli(), episode.finalExitPrice() == null
+                        ? episode.averageExitPrice() : episode.finalExitPrice()
+                )
+            );
+        }
+        return null;
+    }
+
+    private boolean coversPreviewWindow(
+        List<TradingJournalRepository.CandleRecord> candles, Instant entry, Instant exit, String timeframe
+    ) {
+        int entryIndex = -1;
+        int exitIndex = -1;
+        for (int index = 0; index < candles.size(); index++) {
+            if (entryIndex < 0 && contains(candles.get(index), entry)) entryIndex = index;
+            if (contains(candles.get(index), exit)) exitIndex = index;
+        }
+        if (entryIndex < 0 || exitIndex < entryIndex) return false;
+        Duration period = previewCandleDuration(timeframe);
+        for (int index = entryIndex + 1; index <= exitIndex; index++) {
+            if (!Duration.between(candles.get(index - 1).openTime(), candles.get(index).openTime())
+                .equals(period)) return false;
+        }
+        return true;
+    }
+
+    private Duration previewCandleDuration(String timeframe) {
+        return switch (timeframe) {
+            case "5m" -> Duration.ofMinutes(5);
+            case "1h" -> Duration.ofHours(1);
+            case "4h" -> Duration.ofHours(4);
+            case "1d" -> Duration.ofDays(1);
+            case "1w" -> Duration.ofDays(7);
+            default -> throw new IllegalArgumentException("Unsupported preview timeframe: " + timeframe);
+        };
     }
 
     private Map<String, String> parseMap(String json) {
@@ -624,7 +794,6 @@ public class TradingJournalQueryService {
             day.realized = day.realized.add(record.realizedPnl());
             day.commission = day.commission.add(record.commission());
             day.funding = day.funding.add(record.fundingFee());
-            day.transfer = day.transfer.add(record.transfer());
         }
     }
 
@@ -745,6 +914,16 @@ public class TradingJournalQueryService {
         return policyPageRange(requested, cutoff, policy, false);
     }
 
+    private QueryRange policyEpisodePageRange(
+        QueryRange requested, Instant cutoff, JournalPolicy policy, Boolean important
+    ) {
+        if (!Boolean.TRUE.equals(important) && requested.from() != null
+            && requested.from().isBefore(cutoff) && requested.to().isAfter(cutoff)) {
+            return new QueryRange(cutoff, requested.to());
+        }
+        return policyPageRange(requested, cutoff, policy, important);
+    }
+
     private QueryRange policyPageRange(
         QueryRange requested,
         Instant cutoff,
@@ -819,6 +998,7 @@ public class TradingJournalQueryService {
         private BigDecimal realized = BigDecimal.ZERO;
         private BigDecimal commission = BigDecimal.ZERO;
         private BigDecimal funding = BigDecimal.ZERO;
-        private BigDecimal transfer = BigDecimal.ZERO;
+        private BigDecimal deposits = BigDecimal.ZERO;
+        private BigDecimal withdrawals = BigDecimal.ZERO;
     }
 }
