@@ -33,6 +33,8 @@
 
 최초 동기화는 현재 거래일지 등급의 보존 시작 시각을 고정한다. 체결·income은 1년 이하 archive window로, 실제 입금·출금은 Binance Wallet API 제한보다 짧은 89일 window로 나눈다. Wallet window 안에서는 `limit=1000`과 `offset`을 사용해 빈 페이지가 나올 때까지 조회한다. 요청 결과가 불명확한 archive는 월간 quota 중복 소비를 막기 위해 자동 재요청하지 않고 `REQUEST_UNCERTAIN`으로 남긴다. 모든 저장은 거래소 식별자 unique key로 멱등이다.
 
+체결의 심볼이 `market_symbol`에 등록되지 않았으면 해당 행은 저장하지 않고, 연결 ID·로그용으로 안전하게 변환한 심볼·건너뛴 행 수를 심볼별 경고 로그에 남긴다. 이 경고만으로 동기화가 실패하거나 누락분이 자동 복구되지는 않으므로, 발생 시 시장 심볼 등록 상태와 해당 거래 기간의 재수집 필요성을 확인해야 한다. API 자격 증명과 체결 식별자는 로그에 남기지 않는다.
+
 실패한 최초 동기화를 다시 실행하면 새 window 묶음을 만들지 않고 현재 정책 범위를 완전히 덮는 가장 최근 `FAILED` 초기 job을 재개한다. `IMPORTED` window는 건너뛰고, `POLLING` window는 저장된 `downloadId`로 같은 archive를 다시 확인하며, 아직 요청하지 않은 `REQUESTED` window만 새 archive를 요청한다. `REQUESTING` 또는 `REQUEST_UNCERTAIN`은 Binance 월간 quota를 중복 소비할 수 있으므로 자동 재요청하지 않는다. Binance가 반환하는 다운로드 링크는 HTTPS Binance 도메인과 현재 확인된 전용 CloudFront 배포 호스트만 허용한다. CSV parser는 API식 camelCase header와 실제 download archive의 사람이 읽는 header/BOM/UTC 문자열 시각/asset이 붙은 금액 형식을 모두 처리한다.
 
 ## 거래일지 등급과 보존 정책

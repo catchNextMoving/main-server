@@ -16,6 +16,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +28,8 @@ import wcwdfu.weasel.tradingjournal.infra.EpisodeSnapshotMatcher.EpisodeMatch;
 
 @Repository
 public class TradingJournalRepository {
+
+    private static final Logger log = LoggerFactory.getLogger(TradingJournalRepository.class);
 
     private static final String EPISODE_SELECT = """
         select e.*, s.symbol,
@@ -313,9 +317,13 @@ public class TradingJournalRepository {
 
     public int saveFills(long connectionId, List<ImportedFill> fills) {
         int imported = 0;
+        Map<String, Integer> skippedBySymbol = new HashMap<>();
         for (ImportedFill fill : fills) {
             Optional<Long> symbolId = resolveMarketSymbolId(fill.symbol());
-            if (symbolId.isEmpty()) continue;
+            if (symbolId.isEmpty()) {
+                skippedBySymbol.merge(fill.symbol(), 1, Integer::sum);
+                continue;
+            }
             imported += jdbc.update("""
                 insert into trading_fill (
                     connection_id, market_symbol_id, exchange_trade_id, exchange_order_id,
@@ -328,7 +336,16 @@ public class TradingJournalRepository {
                 fill.price(), fill.quantity(), fill.quoteQuantity(), fill.commission(), fill.commissionAsset(),
                 fill.realizedPnl(), fill.maker());
         }
+        skippedBySymbol.forEach((symbol, count) -> log.warn(
+            "Trading journal fills skipped for unregistered market symbol: connectionId={}, symbol={}, skippedRows={}",
+            connectionId, logSafeSymbol(symbol), count
+        ));
         return imported;
+    }
+
+    private static String logSafeSymbol(String symbol) {
+        String safe = String.valueOf(symbol).replaceAll("[^A-Za-z0-9._-]", "_");
+        return safe.length() <= 64 ? safe : safe.substring(0, 64);
     }
 
     public int saveLedgerEvents(long connectionId, List<ImportedLedgerEvent> events) {
