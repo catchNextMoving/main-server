@@ -12,10 +12,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient.Credentials;
+import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient.InstantRange;
 
 class BinanceUsdmUserDataClientTest {
 
@@ -149,6 +151,101 @@ class BinanceUsdmUserDataClientTest {
             .isFalse();
         assertThat(client.isTrustedArchiveUri(URI.create("http://d11ggcthlh2gdm.cloudfront.net/archive.csv")))
             .isFalse();
+    }
+
+    @Test
+    void discoversSymbolsAndReadsIndividualTradeIdsFromRecentRestHistory() {
+        server.createContext("/fapi/v1/allOrders", exchange -> respond(exchange,
+            "[{\"symbol\":\"ARBUSDT\",\"executedQty\":\"1.5\"},"
+                + "{\"symbol\":\"BTCUSDT\",\"executedQty\":\"0\"}]"));
+        server.createContext("/fapi/v1/userTrades", exchange -> respond(exchange,
+            "[{\"id\":42,\"orderId\":99,\"symbol\":\"ARBUSDT\",\"side\":\"BUY\","
+                + "\"positionSide\":\"SHORT\",\"price\":\"1.25\",\"qty\":\"1.5\","
+                + "\"quoteQty\":\"1.875\",\"commission\":\"0.01\","
+                + "\"commissionAsset\":\"USDT\",\"realizedPnl\":\"-0.2\","
+                + "\"time\":1000,\"maker\":false}]"));
+        Credentials credentials = new Credentials("key", "secret");
+        InstantRange range = new InstantRange(Instant.ofEpochMilli(1_000), Instant.ofEpochMilli(2_000));
+
+        assertThat(client().tradedSymbols(range, credentials)).containsExactly("ARBUSDT");
+        var fills = client().trades("ARBUSDT", range, credentials);
+        assertThat(fills).hasSize(1);
+        assertThat(fills.getFirst().tradeId()).isEqualTo(42);
+        assertThat(fills.getFirst().positionSide()).isEqualTo("SHORT");
+    }
+
+    @Test
+    void splitsAFullTradePageInsteadOfSilentlyLosingOlderRows() {
+        AtomicInteger requests = new AtomicInteger();
+        String fullPage = "[" + "{\"id\":1},".repeat(999) + "{\"id\":1}]";
+        server.createContext("/fapi/v1/userTrades", exchange -> {
+            requests.incrementAndGet();
+            String query = exchange.getRequestURI().getRawQuery();
+            respond(exchange, query.contains("endTime=1000") ? fullPage : "[]");
+        });
+        InstantRange range = new InstantRange(Instant.ofEpochMilli(1_000), Instant.ofEpochMilli(1_000));
+
+        assertThatThrownBy(() -> client().trades("ARBUSDT", range, new Credentials("key", "secret")))
+            .isInstanceOf(BinanceJournalClientException.class)
+            .hasMessage("BINANCE_RECENT_HISTORY_PAGE_OVERFLOW");
+        assertThat(requests.get()).isEqualTo(1);
+    }
+
+    @Test
+    void readsBothHalvesWhenATradePageIsFull() {
+        AtomicInteger requests = new AtomicInteger();
+        String fullPage = "[" + "{\"id\":1},".repeat(999) + "{\"id\":1}]";
+        server.createContext("/fapi/v1/userTrades", exchange -> {
+            requests.incrementAndGet();
+            String query = exchange.getRequestURI().getRawQuery();
+            if (query.contains("startTime=1000") && query.contains("endTime=2000")) {
+                respond(exchange, fullPage);
+                return;
+            }
+            long id = query.contains("endTime=1500") ? 1 : 2;
+            respond(exchange, "[{\"id\":" + id + ",\"orderId\":9,\"symbol\":\"ARBUSDT\","
+                + "\"side\":\"BUY\",\"positionSide\":\"SHORT\",\"price\":\"1\","
+                + "\"qty\":\"1\",\"quoteQty\":\"1\",\"commission\":\"0\","
+                + "\"commissionAsset\":\"USDT\",\"realizedPnl\":\"0\","
+                + "\"time\":1000,\"maker\":false}]");
+        });
+
+        var fills = client().trades("ARBUSDT", new InstantRange(
+            Instant.ofEpochMilli(1_000), Instant.ofEpochMilli(2_000)
+        ), new Credentials("key", "secret"));
+
+        assertThat(fills).extracting(fill -> fill.tradeId()).containsExactly(1L, 2L);
+        assertThat(requests.get()).isEqualTo(3);
+    }
+
+    @Test
+    void readsTheNextIncomePageWhenTheFirstPageIsFull() {
+        AtomicInteger requests = new AtomicInteger();
+        String row = "{\"tranId\":1,\"incomeType\":\"FUNDING_FEE\",\"asset\":\"USDT\","
+            + "\"symbol\":\"ARBUSDT\",\"income\":\"-0.01\",\"time\":1000}";
+        server.createContext("/fapi/v1/income", exchange -> {
+            requests.incrementAndGet();
+            respond(exchange, exchange.getRequestURI().getRawQuery().contains("page=1")
+                ? "[" + (row + ",").repeat(999) + row + "]"
+                : "[{\"tranId\":2,\"incomeType\":\"FUNDING_FEE\",\"asset\":\"USDT\","
+                    + "\"symbol\":\"ARBUSDT\",\"income\":\"-0.02\",\"time\":2000}]");
+        });
+
+        var events = client().income(new InstantRange(
+            Instant.ofEpochMilli(1_000), Instant.ofEpochMilli(2_000)
+        ), new Credentials("key", "secret"));
+
+        assertThat(events).hasSize(1_001);
+        assertThat(events.getLast().transactionId()).isEqualTo(2);
+        assertThat(requests.get()).isEqualTo(2);
+    }
+
+    private void respond(com.sun.net.httpserver.HttpExchange exchange, String json) throws java.io.IOException {
+        byte[] body = json.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().add("Content-Type", "application/json");
+        exchange.sendResponseHeaders(200, body.length);
+        exchange.getResponseBody().write(body);
+        exchange.close();
     }
 
     private BinanceUsdmUserDataClient client() {

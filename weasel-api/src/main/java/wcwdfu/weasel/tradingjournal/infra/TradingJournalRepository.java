@@ -376,6 +376,14 @@ public class TradingJournalRepository {
         return imported;
     }
 
+    public List<String> findTradedSymbols(long connectionId) {
+        return jdbc.query("""
+            select distinct s.symbol from trading_fill f
+            join market_symbol s on s.id = f.market_symbol_id
+            where f.connection_id = ?
+            """, (rs, row) -> rs.getString(1), connectionId);
+    }
+
     private static String logSafeSymbol(String symbol) {
         String safe = String.valueOf(symbol).replaceAll("[^A-Za-z0-9._-]", "_");
         return safe.length() <= 64 ? safe : safe.substring(0, 64);

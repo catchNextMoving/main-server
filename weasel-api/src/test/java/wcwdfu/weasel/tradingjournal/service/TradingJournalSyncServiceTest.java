@@ -12,9 +12,11 @@ import static org.mockito.Mockito.when;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.math.BigDecimal;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
@@ -27,7 +29,9 @@ import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ConnectionRec
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ConnectionCoverageRecord;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.DownloadWindowRecord;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.UnidentifiedConnectionRecord;
+import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ImportedFill;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient;
+import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient.InstantRange;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceWalletUserDataClient;
 import wcwdfu.weasel.tradingjournal.security.TradingCredentialCipher;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalPolicy;
@@ -230,7 +234,7 @@ class TradingJournalSyncServiceTest {
         );
         Instant now = Instant.parse("2026-09-21T00:00:00Z");
         Instant cutoff = Instant.parse("2023-09-21T00:00:00Z");
-        ConnectionRecord connection = connection(repository, Instant.parse("2024-01-01T00:00:00Z"));
+        ConnectionRecord connection = connection(repository, now.minus(Duration.ofHours(1)));
         when(repository.findConnectionCoverage(9L)).thenReturn(new ConnectionCoverageRecord(
             "PAID", Instant.parse("2023-09-21T00:00:00Z"), now.minusSeconds(60)
         ));
@@ -248,6 +252,14 @@ class TradingJournalSyncServiceTest {
         when(client.downloadArchive(anyString())).thenReturn(new byte[0]);
         when(client.parseTradeArchive(any())).thenReturn(List.of());
         when(client.parseIncomeArchive(any())).thenReturn(List.of());
+        when(client.income(any(), any())).thenReturn(List.of());
+        when(client.tradedSymbols(any(), any())).thenReturn(Set.of("ARBUSDT"));
+        when(client.trades(anyString(), any(), any())).thenReturn(List.of(new ImportedFill(
+            42, 99, "ARBUSDT", "BUY", "SHORT", BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE,
+            BigDecimal.ZERO, "USDT", BigDecimal.ZERO, now.minus(Duration.ofHours(8)).toEpochMilli(), false
+        )));
+        when(repository.saveFills(org.mockito.ArgumentMatchers.eq(9L), any())).thenReturn(1);
+        when(repository.findTradedSymbols(9L)).thenReturn(List.of());
         when(walletClient.deposits(any(), any(), any())).thenReturn(List.of());
         when(walletClient.withdrawals(any(), any(), any())).thenReturn(List.of());
 
@@ -259,6 +271,14 @@ class TradingJournalSyncServiceTest {
             org.mockito.ArgumentMatchers.eq(connection.lastSyncedAt().minusSeconds(300)),
             org.mockito.ArgumentMatchers.eq(now));
         verify(retentionService).applyAndRebuild(9L, free, now);
+        verify(client).trades(org.mockito.ArgumentMatchers.eq("ARBUSDT"), any(), any());
+        ArgumentCaptor<InstantRange> range = ArgumentCaptor.forClass(InstantRange.class);
+        verify(client).tradedSymbols(range.capture(), any());
+        assertThat(range.getValue().from()).isBefore(now.minus(Duration.ofHours(8)));
+        verify(repository).addImportedCounts(any(UUID.class), org.mockito.ArgumentMatchers.eq(1),
+            org.mockito.ArgumentMatchers.eq(0), org.mockito.ArgumentMatchers.eq(0),
+            org.mockito.ArgumentMatchers.eq(0));
+        verify(client, never()).requestArchive(anyString(), anyLong(), anyLong(), any());
         verify(repository).completeJob(any(UUID.class), org.mockito.ArgumentMatchers.eq(9L),
             org.mockito.ArgumentMatchers.eq("FREE"),
             org.mockito.ArgumentMatchers.eq(connection.lastSyncedAt().minusSeconds(300)),
