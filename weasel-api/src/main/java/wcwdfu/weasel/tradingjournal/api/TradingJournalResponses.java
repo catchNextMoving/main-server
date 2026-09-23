@@ -104,13 +104,32 @@ public final class TradingJournalResponses {
     }
 
     public record Episode(
-        long id, String symbol, String positionSide, String direction, String status,
+        long id, String symbol, String marketType, String positionSide, String direction, String status,
         Instant openedAt, Instant closedAt, BigDecimal entryQuantity, BigDecimal exitQuantity,
         BigDecimal averageEntryPrice, BigDecimal averageExitPrice, int fillCount,
         BigDecimal realizedPnl, BigDecimal commission, BigDecimal fundingFee, BigDecimal netPnl,
         String pnlAsset, Map<String, String> commissionByAsset, boolean financialsComplete,
-        String fundingAllocationStatus, String outcome, String memo, boolean important, boolean hidden
+        String fundingAllocationStatus, String outcome, String memo, boolean important, boolean hidden,
+        BigDecimal entryNotional, Integer leverage, BigDecimal entryInitialMargin, EpisodePreview preview
     ) {
+        public Episode(
+            long id, String symbol, String positionSide, String direction, String status,
+            Instant openedAt, Instant closedAt, BigDecimal entryQuantity, BigDecimal exitQuantity,
+            BigDecimal averageEntryPrice, BigDecimal averageExitPrice, int fillCount,
+            BigDecimal realizedPnl, BigDecimal commission, BigDecimal fundingFee, BigDecimal netPnl,
+            String pnlAsset, Map<String, String> commissionByAsset, boolean financialsComplete,
+            String fundingAllocationStatus, String outcome, String memo, boolean important, boolean hidden
+        ) {
+            this(
+                id, symbol, "USD_M_FUTURES", positionSide, direction, status, openedAt, closedAt, entryQuantity,
+                exitQuantity, averageEntryPrice, averageExitPrice, fillCount, realizedPnl, commission,
+                fundingFee, netPnl, pnlAsset, commissionByAsset, financialsComplete,
+                fundingAllocationStatus, outcome, memo, important, hidden,
+                entryQuantity == null || averageEntryPrice == null
+                    ? null : entryQuantity.multiply(averageEntryPrice), null, null, null
+            );
+        }
+
         public Episode(
             long id, String symbol, String positionSide, String direction, String status,
             Instant openedAt, Instant closedAt, BigDecimal entryQuantity, BigDecimal exitQuantity,
@@ -128,6 +147,11 @@ public final class TradingJournalResponses {
         }
     }
 
+    public record EpisodePreview(
+        String timeframe, List<Candle> candles, FillMarker entryMarker, FillMarker exitMarker
+    ) {
+    }
+
     public record EpisodeState(
         long episodeId, boolean important, boolean hidden, ImportantUsage importantUsage
     ) {
@@ -140,6 +164,15 @@ public final class TradingJournalResponses {
     }
 
     public record HiddenEpisodeCount(LocalDate date, long count) {
+    }
+
+    public record EpisodeCalendar(int year, String groupTimeZone, List<EpisodeCalendarDay> days) {
+    }
+
+    public record EpisodeCalendarDay(
+        LocalDate date, Long fromEpochMs, Long toEpochMs, long episodeCount,
+        Map<String, BigDecimal> netPnlByAsset
+    ) {
     }
 
     public record EpisodeDetail(Episode episode, List<Event> events, List<PresentationAction> actions) {

@@ -94,11 +94,28 @@ public class TradingJournalController {
         @RequestParam(required = false) String positionSide,
         @RequestParam(required = false) String outcome,
         @RequestParam(required = false) Boolean important,
-        @RequestParam(required = false) String visibility
+        @RequestParam(required = false) String visibility,
+        @RequestParam(defaultValue = "false") boolean includePreview
     ) {
         return queryService.episodes(
             userId(principal), from, to, limit, cursor, page, size, symbol, positionSide, outcome,
-            important, visibility
+            important, visibility, includePreview
+        );
+    }
+
+    @GetMapping("/episodes/calendar")
+    public TradingJournalResponses.EpisodeCalendar episodeCalendar(
+        @AuthenticationPrincipal OAuth2User principal,
+        @RequestParam int year,
+        @RequestParam(required = false) String symbol,
+        @RequestParam(required = false) String positionSide,
+        @RequestParam(required = false) String outcome,
+        @RequestParam(required = false) Boolean important,
+        @RequestParam(required = false) String visibility,
+        @RequestParam(defaultValue = "Asia/Seoul") String groupTimeZone
+    ) {
+        return queryService.episodeCalendar(
+            userId(principal), year, symbol, positionSide, outcome, important, visibility, groupTimeZone
         );
     }
 
