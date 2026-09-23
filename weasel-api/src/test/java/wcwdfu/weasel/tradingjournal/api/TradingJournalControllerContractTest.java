@@ -307,7 +307,7 @@ class TradingJournalControllerContractTest {
                 "5m", marker, List.of(), 0, null, TradingJournalResponses.ChartContinuationStatus.NONE
             ))
         );
-        when(query.detail(7L, 4102L)).thenReturn(
+        when(query.detail(7L, 4102L, true)).thenReturn(
             new TradingJournalResponses.EpisodeDetail(episode, List.of(), List.of(action))
         );
         TradingJournalController controller = new TradingJournalController(
@@ -336,6 +336,10 @@ class TradingJournalControllerContractTest {
             .andExpect(jsonPath("$.actions[0].charts.5m.continuationStartIndex").value(0))
             .andExpect(jsonPath("$.actions[0].charts.5m.finalExitMarker").doesNotExist())
             .andExpect(jsonPath("$.actions[0].charts.5m.continuationStatus").value("NONE"));
+
+        mvc.perform(get("/api/v1/trading-journal/episodes/4102").param("includeEventCharts", "false"))
+            .andExpect(status().isOk());
+        verify(query).detail(7L, 4102L, false);
     }
 
     @Test

@@ -478,6 +478,34 @@ class TradingJournalQueryServiceTest {
     }
 
     @Test
+    void detailCanOmitRawChartsWithoutLosingFillsOrPresentationCharts() {
+        connection();
+        Instant entryAt = Instant.parse("2026-01-01T00:02:00Z");
+        Instant exitAt = entryAt.plusSeconds(300);
+        when(repository.findEpisode(11L, 99L)).thenReturn(Optional.of(episode(entryAt, exitAt)));
+        when(repository.findEpisodeEvents(11L, 99L)).thenReturn(List.of(
+            event(0, "INITIAL_ENTRY", 700L, entryAt, "1", "100"),
+            event(1, "FINAL_EXIT", 800L, exitAt, "0", "110")
+        ));
+        when(repository.findCandles(anyLong(), anyString(), any(Instant.class), anyInt()))
+            .thenReturn(List.of(candle(entryAt.minusSeconds(300), entryAt.minusMillis(1))));
+
+        var detail = service.detail(7L, 99L, false);
+
+        assertThat(detail.events()).hasSize(2).allSatisfy(event -> {
+            assertThat(event.fill()).isNotNull();
+            assertThat(event.charts()).isEmpty();
+        });
+        assertThat(detail.actions()).hasSize(2);
+        assertThat(detail.actions().getFirst().charts()).containsOnlyKeys("5m", "1h", "4h", "1d", "1w");
+        assertThat(detail.actions().getLast().charts()).containsOnlyKeys("5m", "1h", "4h", "1d", "1w");
+        verify(repository, org.mockito.Mockito.times(10))
+            .findCandles(anyLong(), anyString(), any(Instant.class), anyInt());
+        verify(repository, org.mockito.Mockito.times(5))
+            .findCandlesAfter(anyLong(), anyString(), any(Instant.class), nullable(Instant.class), anyInt());
+    }
+
+    @Test
     void closedInitialEntryActionStopsAfterOneHundredTwentyCandlesWhenExitIsBeyondCap() {
         connection();
         Instant entryAt = Instant.parse("2026-01-01T00:02:00Z");

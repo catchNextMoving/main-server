@@ -117,6 +117,8 @@ Paid/admin responses use `limit=null` and `unlimited=true`. The 101st free trans
 
 ## Event chart policy
 
+Clients that render only `actions[].charts` may request `GET /episodes/{episodeId}?includeEventCharts=false`. All original `events[].fill` data and presentation `actions[].charts` remain available, while each `events[].charts` is `{}` and the omitted raw chart queries are skipped. Omitting the parameter preserves the existing response with raw event charts.
+
 - `INITIAL_ENTRY` and `FINAL_EXIT`: up to 240 candles for each of `5m`, `1h`, `4h`, `1d`, and `1w`.
 - `SCALE_IN` and `PARTIAL_EXIT`: up to 240 `5m` candles.
 - Candles are ascending and end with the candle containing the fill.
