@@ -1,6 +1,7 @@
 package wcwdfu.weasel.tradingjournal.infra.binance;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
@@ -54,6 +55,36 @@ class BinanceUsdmUserDataClientTest {
         assertThat(apiKey.get()).isEqualTo("key");
         assertThat(query.get()).contains("startTime=1", "endTime=2", "timestamp=1000", "signature=");
         assertThat(query.get()).doesNotContain("top-secret");
+    }
+
+    @Test
+    void readsTheSameAccountAliasFromEveryBalanceAsset() {
+        server.createContext("/fapi/v3/balance", exchange -> {
+            byte[] body = ("[{\"asset\":\"USDT\",\"accountAlias\":\"SgsR\"},"
+                + "{\"asset\":\"USDC\",\"accountAlias\":\"SgsR\"}]")
+                .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+
+        assertThat(client().accountAlias(new Credentials("key", "secret"))).isEqualTo("SgsR");
+    }
+
+    @Test
+    void rejectsMissingAccountAliasInsteadOfAllowingUnidentifiedRegistration() {
+        server.createContext("/fapi/v3/balance", exchange -> {
+            byte[] body = "[{\"asset\":\"USDT\"}]".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+
+        assertThatThrownBy(() -> client().accountAlias(new Credentials("key", "secret")))
+            .isInstanceOf(BinanceJournalClientException.class)
+            .hasMessage("BINANCE_ACCOUNT_ALIAS_MISSING");
     }
 
     @Test

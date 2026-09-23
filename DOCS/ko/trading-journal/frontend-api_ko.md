@@ -6,13 +6,14 @@
 
 사용자는 Binance에서 **거래 및 출금 권한을 끈 조회 전용 key**를 발급해야 한다. 서버는 USD-M 계정 조회와 Wallet `apiRestrictions.enableReading=true`를 모두 확인한다. 거래·출금 권한은 요구하지 않으며 사용자는 Binance 콘솔에서도 해당 권한이 꺼져 있는지 확인해야 한다.
 
-현재 연결 모델은 사용자당 `BINANCE + USD_M_FUTURES` 연결을 최대 1개 허용한다. 같은 사용자가 다시 연결하면 기존 연결의 자격 증명을 교체한다. 연결, 동기화 상태, 에피소드 목록·상세·메모·중요·숨김, 원장은 모두 로그인한 `userAccountId`의 연결 ID로 범위를 제한하며 다른 사용자의 ID를 전달해도 조회하거나 수정할 수 없다.
+현재 연결 모델은 사용자당 `BINANCE + USD_M_FUTURES` 연결을 최대 1개 허용한다. 같은 사용자가 다시 연결하면 기존 연결의 자격 증명을 교체한다. Binance USDⓈ-M 잔고 조회의 `accountAlias`로 계정을 식별하므로, 다른 API key를 사용하더라도 활성 연결이 다른 캐넥트 계정에 있으면 등록을 거절한다. 식별값과 기존 소유자 정보는 API 응답에 포함하지 않는다. 연결, 동기화 상태, 에피소드 목록·상세·메모·중요·숨김, 원장은 모두 로그인한 `userAccountId`의 연결 ID로 범위를 제한하며 다른 사용자의 ID를 전달해도 조회하거나 수정할 수 없다.
 
 ## 연결과 동기화
 
 - `POST /connection`: `{"apiKey":"...","apiSecret":"..."}`로 연결한다.
+- 이미 다른 캐넥트 계정에 연결된 바이낸스 계정이면 `409 TRADING_BINANCE_ACCOUNT_ALREADY_CONNECTED`와 `details={}`를 반환한다. 기존 연결의 식별값을 확인할 수 없으면 중복 여부를 추측하지 않고 `503 TRADING_BINANCE_ACCOUNT_VERIFICATION_UNAVAILABLE`로 등록을 중단한다.
 - `GET /connection`: `exchange`, `marketType`, API key 원문을 포함하지 않는 SHA-256 fingerprint, `status`, `lastSyncedAt`, `connectedAt`, 실행 중인 `activeSyncId`, `journalTier`, `limits`를 반환한다.
-- `DELETE /connection`: `204`. 암호문을 즉시 파기하되 이미 가져온 fills, 원장, 에피소드, 메모는 보존한다.
+- `DELETE /connection`: `204`. 암호문을 즉시 파기하고 계정 점유를 해제하되 이미 가져온 fills, 원장, 에피소드, 메모는 보존한다.
 - `POST /sync`: `202`와 sync 상태를 반환한다.
 - `GET /sync/{syncId}`: `QUEUED | RUNNING | COMPLETED | FAILED`와 `completedWindows`, `totalWindows`, `windows`를 조회한다. 각 window는 `kind(TRADE|INCOME|DEPOSIT|WITHDRAWAL)`, 범위, 상태, 시도 횟수, 공개 오류 코드를 포함한다.
 
@@ -269,4 +270,4 @@ deposit/withdrawal은 USD-M **futures wallet transfer의 부호 방향**이며 �
 
 `GET /wallet-transactions?page=1&size=10&from=&to=&direction=`는 실제 Binance crypto 입출금을 숫자 페이지로 조회한다. `direction`은 `DEPOSIT | WITHDRAWAL`이며 정렬과 날짜 범위 규칙은 원장 페이지와 같다. 응답 항목은 `id`, `direction`, `recordId`, `asset`, `amount`, nullable `withdrawalFee`, `network`, `statusOriginal`, `statusNormalized`, nullable `txId`, `occurredAt`, nullable `completedAt`이다. 주소와 address tag는 저장·응답·로그에 포함하지 않는다. 이 endpoint의 실제 입출금과 `/ledger`의 `FUTURES_WALLET_TRANSFER`는 서로 다른 개념이다.
 
-오류 형식은 `{"code":"...","message":"...","details":{}}`다. 보존 범위 이전을 요청하면 `TRADING_JOURNAL_POLICY_RANGE_EXCEEDED`와 함께 `journalTier`, `historyYears`, `maxFills`, `maxLedgerEvents`, `earliestAllowedAt`을 반환한다. 그 밖의 주요 코드는 `TRADING_CONNECTION_NOT_FOUND`, `TRADING_CONNECTION_NOT_ACTIVE`, `TRADING_ENCRYPTION_KEY_UNAVAILABLE`, `TRADING_CREDENTIAL_DECRYPTION_FAILED`, `BINANCE_CREDENTIAL_VALIDATION_FAILED`, `TRADING_INVALID_REQUEST`, `TRADING_INVALID_CURSOR`, `TRADING_SYNC_NOT_FOUND`, `TRADING_EPISODE_NOT_FOUND`다.
+오류 형식은 `{"code":"...","message":"...","details":{}}`다. 보존 범위 이전을 요청하면 `TRADING_JOURNAL_POLICY_RANGE_EXCEEDED`와 함께 `journalTier`, `historyYears`, `maxFills`, `maxLedgerEvents`, `earliestAllowedAt`을 반환한다. 연결 충돌은 `TRADING_BINANCE_ACCOUNT_ALREADY_CONNECTED`(409), 기존 연결 식별 불가는 `TRADING_BINANCE_ACCOUNT_VERIFICATION_UNAVAILABLE`(503)다. 그 밖의 주요 코드는 `TRADING_CONNECTION_NOT_FOUND`, `TRADING_CONNECTION_NOT_ACTIVE`, `TRADING_ENCRYPTION_KEY_UNAVAILABLE`, `TRADING_CREDENTIAL_DECRYPTION_FAILED`, `BINANCE_CREDENTIAL_VALIDATION_FAILED`, `TRADING_INVALID_REQUEST`, `TRADING_INVALID_CURSOR`, `TRADING_SYNC_NOT_FOUND`, `TRADING_EPISODE_NOT_FOUND`다.

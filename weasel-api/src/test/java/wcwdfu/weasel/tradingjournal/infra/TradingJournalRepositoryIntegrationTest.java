@@ -18,6 +18,7 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import tools.jackson.databind.ObjectMapper;
 import wcwdfu.weasel.tradingjournal.api.TradingJournalResponses;
@@ -73,7 +74,7 @@ class TradingJournalRepositoryIntegrationTest {
             );
             TradingJournalRepository repository = new TradingJournalRepository(new JdbcTemplate(dataSource));
             long connectionId = repository.upsertConnection(
-                1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "fingerprint"
+                1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "fingerprint", "alias-a"
             );
             ImportedFill fill = new ImportedFill(
                 101, 201, "BTCUSDT", "BUY", "BOTH", new BigDecimal("60000.123456789012345678"),
@@ -226,13 +227,13 @@ class TradingJournalRepositoryIntegrationTest {
                 Clock.systemUTC()
             );
             long connectionA = repository.upsertConnection(
-                1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "fingerprint-a"
+                1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "fingerprint-a", "alias-a"
             );
             long replacedConnectionA = repository.upsertConnection(
-                1L, new byte[] {5}, new byte[] {6}, new byte[] {7}, new byte[] {8}, "fingerprint-a-updated"
+                1L, new byte[] {5}, new byte[] {6}, new byte[] {7}, new byte[] {8}, "fingerprint-a-updated", "alias-a"
             );
             long connectionB = repository.upsertConnection(
-                2L, new byte[] {9}, new byte[] {10}, new byte[] {11}, new byte[] {12}, "fingerprint-b"
+                2L, new byte[] {9}, new byte[] {10}, new byte[] {11}, new byte[] {12}, "fingerprint-b", "alias-b"
             );
             assertThat(replacedConnectionA).isEqualTo(connectionA);
             assertThat(jdbc.queryForObject(
@@ -494,6 +495,81 @@ class TradingJournalRepositoryIntegrationTest {
             assertThat(userBLedger.totalItems()).isOne();
             assertThat(userBLedger.items()).singleElement()
                 .satisfies(event -> assertThat(event.amount()).isEqualByComparingTo("20"));
+        } finally {
+            flyway.clean();
+        }
+    }
+
+    @Test
+    void activeBinanceAccountCanBelongToOnlyOneUserAndDisconnectReleasesIt() throws Exception {
+        String schema = "trading_journal_identity_it_" + UUID.randomUUID().toString().replace("-", "");
+        Flyway flyway = Flyway.configure()
+            .dataSource(required("TEST_DB_URL"), required("TEST_DB_USERNAME"), required("TEST_DB_PASSWORD"))
+            .schemas(schema)
+            .defaultSchema(schema)
+            .locations("classpath:db/migration")
+            .cleanDisabled(false)
+            .load();
+        try {
+            flyway.migrate();
+            JdbcTemplate jdbc = new JdbcTemplate(new DriverManagerDataSource(
+                schemaUrl(required("TEST_DB_URL"), schema),
+                required("TEST_DB_USERNAME"), required("TEST_DB_PASSWORD")
+            ));
+            jdbc.update("""
+                insert into user_account (
+                    id, google_sub, email, email_verified, nickname, name, status, role,
+                    last_login_at, created_at, updated_at
+                ) values
+                    (1, 'identity-a', 'identity-a@example.com', true, 'identity-a', 'A', 'ACTIVE', 'USER',
+                        now(), now(), now()),
+                    (2, 'identity-b', 'identity-b@example.com', true, 'identity-b', 'B', 'ACTIVE', 'USER',
+                        now(), now(), now())
+                """);
+            TradingJournalRepository repository = new TradingJournalRepository(jdbc);
+            long first = repository.upsertConnection(
+                1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4},
+                "first-key", "SgsR"
+            );
+            assertThatThrownBy(() -> repository.upsertConnection(
+                2L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4},
+                "first-key", "SgsR"
+            )).isInstanceOf(DuplicateKeyException.class);
+            assertThatThrownBy(() -> repository.upsertConnection(
+                2L, new byte[] {5}, new byte[] {6}, new byte[] {7}, new byte[] {8},
+                "different-key", "SgsR"
+            )).isInstanceOf(DuplicateKeyException.class);
+            assertThat(repository.upsertConnection(
+                1L, new byte[] {5}, new byte[] {6}, new byte[] {7}, new byte[] {8},
+                "replacement-key", "SgsR"
+            )).isEqualTo(first);
+
+            jdbc.update("update trading_exchange_connection set binance_account_alias = null where id = ?", first);
+            assertThat(repository.findUnidentifiedActiveConnections(2L)).singleElement()
+                .satisfies(connection -> assertThat(connection.id()).isEqualTo(first));
+            repository.identifyActiveConnection(first, "replacement-key", "SgsR");
+            assertThatThrownBy(() -> repository.upsertConnection(
+                2L, new byte[] {5}, new byte[] {6}, new byte[] {7}, new byte[] {8},
+                "different-key", "SgsR"
+            )).isInstanceOf(DuplicateKeyException.class);
+
+            repository.disableConnection(1L);
+            assertThat(jdbc.queryForObject(
+                "select binance_account_alias from trading_exchange_connection where id = ?",
+                String.class, first
+            )).isNull();
+            UUID lateJob = UUID.randomUUID();
+            Instant from = Instant.parse("2026-01-01T00:00:00Z");
+            Instant to = Instant.parse("2026-01-02T00:00:00Z");
+            repository.createJob(lateJob, first, "INCREMENTAL", from, to);
+            repository.completeJob(lateJob, first, "FREE", from, to);
+            assertThat(jdbc.queryForObject(
+                "select status from trading_exchange_connection where id = ?", String.class, first
+            )).isEqualTo("DISABLED");
+            assertThat(repository.upsertConnection(
+                2L, new byte[] {5}, new byte[] {6}, new byte[] {7}, new byte[] {8},
+                "different-key", "SgsR"
+            )).isPositive();
         } finally {
             flyway.clean();
         }

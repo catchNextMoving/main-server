@@ -11,6 +11,7 @@ import java.util.UUID;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.task.TaskExecutor;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository;
@@ -18,6 +19,7 @@ import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ConnectionRec
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ConnectionCoverageRecord;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.DownloadWindow;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.DownloadWindowRecord;
+import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.UnidentifiedConnectionRecord;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceJournalClientException;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient.ArchiveStatus;
@@ -70,17 +72,42 @@ public class TradingJournalSyncService {
         Credentials credentials = new Credentials(apiKey.trim(), apiSecret.trim());
         var encryptedKey = cipher.encrypt(credentials.apiKey());
         var encryptedSecret = cipher.encrypt(credentials.apiSecret());
+        String accountAlias;
         try {
             client.validateCredentials(credentials);
             walletClient.validateReadPermission(credentials);
+            accountAlias = client.accountAlias(credentials);
         } catch (RuntimeException exception) {
             throw new TradingJournalApiException(HttpStatus.BAD_GATEWAY, "BINANCE_CREDENTIAL_VALIDATION_FAILED",
                 "Binance rejected the read-only account connection.", Map.of(), exception);
         }
-        return repository.upsertConnection(
-            userAccountId, encryptedKey.ciphertext(), encryptedKey.iv(), encryptedSecret.ciphertext(),
-            encryptedSecret.iv(), cipher.fingerprint(credentials.apiKey())
-        );
+        identifyExistingConnections(userAccountId);
+        try {
+            return repository.upsertConnection(
+                userAccountId, encryptedKey.ciphertext(), encryptedKey.iv(), encryptedSecret.ciphertext(),
+                encryptedSecret.iv(), cipher.fingerprint(credentials.apiKey()), accountAlias
+            );
+        } catch (DuplicateKeyException exception) {
+            throw new TradingJournalApiException(HttpStatus.CONFLICT, "TRADING_BINANCE_ACCOUNT_ALREADY_CONNECTED",
+                "This Binance account is already connected to another CatchNext account.", Map.of(), exception);
+        }
+    }
+
+    private void identifyExistingConnections(long userAccountId) {
+        for (UnidentifiedConnectionRecord connection :
+            repository.findUnidentifiedActiveConnections(userAccountId)) {
+            try {
+                String apiKey = cipher.decrypt(connection.encryptedApiKey(), connection.apiKeyIv());
+                String apiSecret = cipher.decrypt(connection.encryptedSecret(), connection.secretIv());
+                String alias = client.accountAlias(new Credentials(apiKey, apiSecret));
+                repository.identifyActiveConnection(connection.id(), connection.fingerprint(), alias);
+            } catch (RuntimeException exception) {
+                throw new TradingJournalApiException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "TRADING_BINANCE_ACCOUNT_VERIFICATION_UNAVAILABLE",
+                    "An existing Binance connection could not be verified. Try again later or contact support.",
+                    Map.of(), exception);
+            }
+        }
     }
 
     public UUID start(long userAccountId, Instant now) {

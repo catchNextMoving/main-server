@@ -68,14 +68,16 @@ public class TradingJournalRepository {
         byte[] apiKeyIv,
         byte[] secret,
         byte[] secretIv,
-        String fingerprint
+        String fingerprint,
+        String accountAlias
     ) {
         return jdbc.queryForObject("""
             insert into trading_exchange_connection (
                 user_account_id, exchange, market_type, encrypted_api_key, api_key_iv,
-                encrypted_api_secret, api_secret_iv, encryption_key_version, api_key_fingerprint, status,
+                encrypted_api_secret, api_secret_iv, encryption_key_version, api_key_fingerprint,
+                binance_account_alias, status,
                 credentials_destroyed_at, created_at, updated_at
-            ) values (?, 'BINANCE', 'USD_M_FUTURES', ?, ?, ?, ?, 'v1', ?, 'ACTIVE', null, current_timestamp, current_timestamp)
+            ) values (?, 'BINANCE', 'USD_M_FUTURES', ?, ?, ?, ?, 'v1', ?, ?, 'ACTIVE', null, current_timestamp, current_timestamp)
             on conflict (user_account_id, exchange, market_type) do update set
                 encrypted_api_key = excluded.encrypted_api_key,
                 api_key_iv = excluded.api_key_iv,
@@ -83,11 +85,35 @@ public class TradingJournalRepository {
                 api_secret_iv = excluded.api_secret_iv,
                 encryption_key_version = excluded.encryption_key_version,
                 api_key_fingerprint = excluded.api_key_fingerprint,
+                binance_account_alias = excluded.binance_account_alias,
                 status = 'ACTIVE',
                 credentials_destroyed_at = null,
                 updated_at = current_timestamp
             returning id
-            """, Long.class, userAccountId, apiKey, apiKeyIv, secret, secretIv, fingerprint);
+            """, Long.class, userAccountId, apiKey, apiKeyIv, secret, secretIv, fingerprint, accountAlias);
+    }
+
+    public List<UnidentifiedConnectionRecord> findUnidentifiedActiveConnections(long exceptUserAccountId) {
+        return jdbc.query("""
+            select id, api_key_fingerprint, encrypted_api_key, api_key_iv,
+                   encrypted_api_secret, api_secret_iv
+            from trading_exchange_connection
+            where exchange = 'BINANCE' and market_type = 'USD_M_FUTURES'
+              and status = 'ACTIVE' and binance_account_alias is null
+              and user_account_id <> ?
+            """, (rs, row) -> new UnidentifiedConnectionRecord(
+                rs.getLong("id"), rs.getString("api_key_fingerprint"),
+                rs.getBytes("encrypted_api_key"), rs.getBytes("api_key_iv"),
+                rs.getBytes("encrypted_api_secret"), rs.getBytes("api_secret_iv")
+            ), exceptUserAccountId);
+    }
+
+    public void identifyActiveConnection(long connectionId, String fingerprint, String accountAlias) {
+        jdbc.update("""
+            update trading_exchange_connection set binance_account_alias = ?, updated_at = current_timestamp
+            where id = ? and api_key_fingerprint = ? and status = 'ACTIVE'
+              and binance_account_alias is null
+            """, accountAlias, connectionId, fingerprint);
     }
 
     public Optional<ConnectionRecord> findConnection(long userAccountId) {
@@ -160,6 +186,7 @@ public class TradingJournalRepository {
         jdbc.update("""
             update trading_exchange_connection set encrypted_api_key = null, api_key_iv = null,
                 encrypted_api_secret = null, api_secret_iv = null, encryption_key_version = null,
+                binance_account_alias = null,
                 status = 'DISABLED', credentials_destroyed_at = current_timestamp, updated_at = current_timestamp
             where user_account_id = ? and exchange = 'BINANCE' and market_type = 'USD_M_FUTURES'
             """, userAccountId);
@@ -277,7 +304,7 @@ public class TradingJournalRepository {
                 completed_at = current_timestamp where id = ?
             """, jobId);
         jdbc.update("""
-            update trading_exchange_connection set last_synced_at = ?, status = 'ACTIVE',
+            update trading_exchange_connection set last_synced_at = ?,
                 last_synced_journal_tier = ?,
                 journal_coverage_from = case
                     when journal_coverage_from is null or ? < journal_coverage_from then ?
@@ -1257,6 +1284,12 @@ public class TradingJournalRepository {
     public record ConnectionRecord(
         long id, byte[] encryptedApiKey, byte[] apiKeyIv, byte[] encryptedSecret, byte[] secretIv,
         String fingerprint, String status, Instant lastSyncedAt, Instant createdAt
+    ) {
+    }
+
+    public record UnidentifiedConnectionRecord(
+        long id, String fingerprint, byte[] encryptedApiKey, byte[] apiKeyIv,
+        byte[] encryptedSecret, byte[] secretIv
     ) {
     }
 
