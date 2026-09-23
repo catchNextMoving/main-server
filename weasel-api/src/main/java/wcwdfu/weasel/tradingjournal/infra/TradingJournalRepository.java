@@ -723,6 +723,42 @@ public class TradingJournalRepository {
         }
     }
 
+    @Transactional
+    public void rebuildSymbolSummary(long connectionId) {
+        jdbc.update("delete from trading_symbol_summary where connection_id = ?", connectionId);
+        jdbc.update("""
+            insert into trading_symbol_summary (
+                connection_id, market_symbol_id, pnl_asset, closed_episode_count,
+                gross_profit, gross_loss, net_pnl, incomplete_financial_episode_count, updated_at
+            )
+            select e.connection_id, e.market_symbol_id, e.pnl_asset, count(*),
+                   sum(case when e.net_pnl > 0 then e.net_pnl else 0 end),
+                   sum(case when e.net_pnl < 0 then -e.net_pnl else 0 end),
+                   sum(e.net_pnl),
+                   count(*) filter (where not e.financials_complete), current_timestamp
+            from trading_position_episode e
+            where e.connection_id = ? and e.status = 'CLOSED'
+              and e.closed_at is not null and e.pnl_asset is not null
+            group by e.connection_id, e.market_symbol_id, e.pnl_asset
+            """, connectionId);
+    }
+
+    public List<SymbolSummaryRecord> findSymbolSummaries(long connectionId) {
+        return jdbc.query("""
+            select s.symbol, ss.pnl_asset, ss.closed_episode_count, ss.gross_profit,
+                   ss.gross_loss, ss.net_pnl, ss.incomplete_financial_episode_count
+            from trading_symbol_summary ss
+            join market_symbol s on s.id = ss.market_symbol_id
+            where ss.connection_id = ?
+            order by s.symbol, ss.pnl_asset
+            """, (rs, row) -> new SymbolSummaryRecord(
+                rs.getString("symbol"), rs.getString("pnl_asset"),
+                rs.getLong("closed_episode_count"), rs.getBigDecimal("gross_profit"),
+                rs.getBigDecimal("gross_loss"), rs.getBigDecimal("net_pnl"),
+                rs.getLong("incomplete_financial_episode_count")
+            ), connectionId);
+    }
+
     public List<LedgerRecord> findFundingEvents(long connectionId) {
         return jdbc.query("""
             select id, symbol, amount, occurred_at from trading_ledger_event
@@ -1521,5 +1557,11 @@ public class TradingJournalRepository {
     }
 
     public record DailyTransferRecord(Instant day, BigDecimal deposits, BigDecimal withdrawals) {
+    }
+
+    public record SymbolSummaryRecord(
+        String symbol, String pnlAsset, long closedEpisodeCount, BigDecimal grossProfit,
+        BigDecimal grossLoss, BigDecimal netPnl, long incompleteFinancialEpisodeCount
+    ) {
     }
 }

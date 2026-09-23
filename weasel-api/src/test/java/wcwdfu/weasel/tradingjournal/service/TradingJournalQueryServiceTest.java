@@ -31,6 +31,7 @@ import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ConnectionRec
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.DailyTransferRecord;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.EpisodeRecord;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.EventRecord;
+import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.SymbolSummaryRecord;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalPolicy;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalTier;
 
@@ -106,6 +107,30 @@ class TradingJournalQueryServiceTest {
             assertThat(point.withdrawals()).isEqualByComparingTo("300");
             assertThat(point.netChange()).isEqualByComparingTo("200");
         });
+    }
+
+    @Test
+    void symbolSummaryReturnsAllRetainedClosedEpisodeTotalsWithoutDateFilters() {
+        connection();
+        when(repository.findSymbolSummaries(11L)).thenReturn(List.of(
+            new SymbolSummaryRecord(
+                "BTCUSDT", "USDT", 3L, new BigDecimal("13"), new BigDecimal("4"),
+                new BigDecimal("9"), 1L
+            )
+        ));
+
+        var items = service.symbolSummary(7L).items();
+
+        assertThat(items).singleElement().satisfies(item -> {
+            assertThat(item.symbol()).isEqualTo("BTCUSDT");
+            assertThat(item.pnlAsset()).isEqualTo("USDT");
+            assertThat(item.closedEpisodeCount()).isEqualTo(3);
+            assertThat(item.grossProfit()).isEqualByComparingTo("13");
+            assertThat(item.grossLoss()).isEqualByComparingTo("4");
+            assertThat(item.netPnl()).isEqualByComparingTo("9");
+            assertThat(item.incompleteFinancialEpisodeCount()).isOne();
+        });
+        verify(repository).findSymbolSummaries(11L);
     }
 
     @Test

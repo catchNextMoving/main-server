@@ -620,6 +620,18 @@ public class TradingJournalQueryService {
         );
     }
 
+    public TradingJournalResponses.SymbolSummary symbolSummary(long userAccountId) {
+        ConnectionRecord connection = requireConnectionForRead(userAccountId);
+        return new TradingJournalResponses.SymbolSummary(
+            repository.findSymbolSummaries(connection.id()).stream().map(row ->
+                new TradingJournalResponses.SymbolProfitLoss(
+                    row.symbol(), row.pnlAsset(), row.closedEpisodeCount(), row.grossProfit(),
+                    row.grossLoss(), row.netPnl(), row.incompleteFinancialEpisodeCount()
+                )
+            ).toList()
+        );
+    }
+
     public TradingJournalResponses.WalletTransactionPage walletTransactions(
         long userAccountId,
         Long fromEpochMs,

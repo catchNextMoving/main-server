@@ -19,6 +19,7 @@ The current model allows at most one `BINANCE + USD_M_FUTURES` connection per us
 - `GET /ledger?page={1..}&size={1..100}&from=&to=&eventType=`
 - `GET /wallet-transactions?page={1..}&size={1..100}&from=&to=&direction=`
 - `GET /summary?from={epochMs}&to={epochMs}`
+- `GET /summary/symbols`
 
 Disconnecting destroys credential ciphertext and releases account ownership, but retains imported fills, ledger entries, episodes, and notes.
 
@@ -211,6 +212,13 @@ The marker is exact, but a five-minute candle cannot reconstruct the tick path o
 `episode.outcome` values `PROFIT | LOSS | BREAKEVEN` describe only the sign of the result. The currently collected Binance data has no reliable explicit field proving liquidation, so the API does not expose a liquidation flag or exit reason and clients must not infer liquidation from outcome.
 
 ## Financial meaning
+
+`GET /summary/symbols` has no query parameters. It returns totals for **all currently retained closed episodes**, including hidden and important episodes, grouped by symbol and PnL asset without currency conversion. `grossProfit` sums positive episode `netPnl`; `grossLoss` sums the absolute values of negative episode `netPnl`; signed `netPnl` is their difference. `closedEpisodeCount` also counts break-even episodes. A nonzero `incompleteFinancialEpisodeCount` means that some episodes paid commission in another asset, which is not converted into their `netPnl`. The sync rebuild updates these stored totals in the same transaction as episode reconstruction, and the migration populates them for existing retained episodes. Reads scan only the summary rows; an account with no closed episodes receives `{"items":[]}`.
+
+```json
+{"items":[{"symbol":"BTCUSDT","pnlAsset":"USDT","closedEpisodeCount":3,
+  "grossProfit":13,"grossLoss":4,"netPnl":9,"incompleteFinancialEpisodeCount":0}]}
+```
 
 The summary includes realized PnL, settlement-asset commission, funding, positive/negative futures-wallet transfers, net change, and a cumulative daily series. Each transfer is classified by its own sign **before** aggregation: +500 and -300 on the same day mean deposits 500, withdrawals 300, and net transfer +200, not deposits 200 and withdrawals 0. `cumulative` remains a daily chart series, not an itemized transfer list. For individual movements, use the paginated `GET /ledger?page=1&size=10&eventType=FUTURES_WALLET_TRANSFER` response: each signed ledger event is returned separately, even when several occur on the same day. A futures-wallet transfer is not an on-chain deposit or withdrawal.
 
