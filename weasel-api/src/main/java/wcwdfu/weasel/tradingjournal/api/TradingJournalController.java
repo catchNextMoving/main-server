@@ -147,9 +147,10 @@ public class TradingJournalController {
     @GetMapping("/episodes/{episodeId}")
     public TradingJournalResponses.EpisodeDetail detail(
         @AuthenticationPrincipal OAuth2User principal,
-        @PathVariable long episodeId
+        @PathVariable long episodeId,
+        @RequestParam(defaultValue = "true") boolean includeEventCharts
     ) {
-        return queryService.detail(userId(principal), episodeId);
+        return queryService.detail(userId(principal), episodeId, includeEventCharts);
     }
 
     @PatchMapping("/episodes/{episodeId}/memo")

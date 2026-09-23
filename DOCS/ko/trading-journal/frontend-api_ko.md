@@ -143,6 +143,8 @@
 
 `GET /episodes/{episodeId}`는 `INITIAL_ENTRY`, `SCALE_IN`, `PARTIAL_EXIT`, `FINAL_EXIT` 이벤트를 순서대로 제공한다.
 
+표시용 `actions[].charts`만 사용하는 화면은 `GET /episodes/{episodeId}?includeEventCharts=false`를 요청할 수 있다. 이때 모든 원본 `events[].fill`과 표시용 `actions[].charts`는 유지되고 `events[].charts`만 빈 객체 `{}`로 반환된다. 서버도 생략된 원본 차트 조회를 수행하지 않는다. 매개변수를 생략하면 기존과 같이 원본 이벤트 차트를 포함한다.
+
 - 최초 진입·최종 종료: `5m`, `1h`, `4h`, `1d`, `1w` 각각 최대 240개
 - 추가 진입·부분 청산: `5m` 최대 240개
 - 캔들은 과거→현재 순이고 체결이 속한 캔들이 마지막이다.

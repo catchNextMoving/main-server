@@ -256,6 +256,10 @@ public class TradingJournalQueryService {
     }
 
     public TradingJournalResponses.EpisodeDetail detail(long userAccountId, long episodeId) {
+        return detail(userAccountId, episodeId, true);
+    }
+
+    public TradingJournalResponses.EpisodeDetail detail(long userAccountId, long episodeId, boolean includeEventCharts) {
         ConnectionRecord connection = requireConnectionForRead(userAccountId);
         JournalPolicy policy = policyService.resolve(userAccountId);
         Instant cutoff = policyService.cutoff(policy, clock.instant());
@@ -268,10 +272,13 @@ public class TradingJournalQueryService {
         }
         List<EventRecord> eventRecords = repository.findEpisodeEvents(connection.id(), episodeId);
         List<TradingJournalResponses.Event> events = eventRecords.stream()
-            .map(event -> event(episode, event))
+            .map(event -> event(episode, event, includeEventCharts))
             .toList();
-        Map<Integer, TradingJournalResponses.Event> eventsBySequence = events.stream()
-            .collect(java.util.stream.Collectors.toMap(TradingJournalResponses.Event::sequence, event -> event));
+        Map<Integer, EventRecord> eventRecordsBySequence = eventRecords.stream()
+            .collect(java.util.stream.Collectors.toMap(EventRecord::sequence, event -> event));
+        Map<Integer, TradingJournalResponses.Event> eventsBySequence = includeEventCharts
+            ? events.stream().collect(java.util.stream.Collectors.toMap(TradingJournalResponses.Event::sequence, event -> event))
+            : Map.of();
         List<ActionDraft> actionDrafts = actionAggregator.aggregate(eventRecords.stream()
                 .map(event -> new ActionEvent(
                     event.sequence(), event.type(), event.orderId(), event.executedAtEpochMs(), event.price(),
@@ -284,17 +291,22 @@ public class TradingJournalQueryService {
             .findFirst()
             .orElse(null);
         var actions = actionDrafts.stream()
-            .map(action -> new TradingJournalResponses.PresentationAction(
-                actionId(episode.id(), action), action.sequence(), action.type(), action.orderId(), action.fillCount(),
-                action.totalAllocatedQuantity(), action.weightedAveragePrice(),
-                action.summedAllocatedRealizedPnl(), action.summedAllocatedCommission(),
-                action.firstExecutedAtEpochMs(), action.lastExecutedAtEpochMs(),
-                action.positionQuantityAfter(), action.aggregated(), action.representativeEventSequence(),
-                actionCharts(
-                    episode, action, finalExitAction,
-                    eventsBySequence.get(action.representativeEventSequence()).charts()
-                )
-            ))
+            .map(action -> {
+                Map<String, TradingJournalResponses.Chart> sourceCharts = Map.of();
+                if (!"INITIAL_ENTRY".equals(action.type())) {
+                    sourceCharts = includeEventCharts
+                        ? eventsBySequence.get(action.representativeEventSequence()).charts()
+                        : eventCharts(episode, eventRecordsBySequence.get(action.representativeEventSequence()));
+                }
+                return new TradingJournalResponses.PresentationAction(
+                    actionId(episode.id(), action), action.sequence(), action.type(), action.orderId(), action.fillCount(),
+                    action.totalAllocatedQuantity(), action.weightedAveragePrice(),
+                    action.summedAllocatedRealizedPnl(), action.summedAllocatedCommission(),
+                    action.firstExecutedAtEpochMs(), action.lastExecutedAtEpochMs(),
+                    action.positionQuantityAfter(), action.aggregated(), action.representativeEventSequence(),
+                    actionCharts(episode, action, finalExitAction, sourceCharts)
+                );
+            })
             .toList();
         return new TradingJournalResponses.EpisodeDetail(episode(episode), events, actions);
     }
@@ -565,7 +577,21 @@ public class TradingJournalQueryService {
         );
     }
 
-    private TradingJournalResponses.Event event(EpisodeRecord episode, EventRecord event) {
+    private TradingJournalResponses.Event event(EpisodeRecord episode, EventRecord event, boolean includeCharts) {
+        Map<String, TradingJournalResponses.Chart> charts = includeCharts ? eventCharts(episode, event) : Map.of();
+        return new TradingJournalResponses.Event(
+            event.sequence(), event.type(), event.allocatedQuantity(), event.positionQuantityAfter(),
+            event.allocatedRealizedPnl(), event.allocatedCommission(),
+            new TradingJournalResponses.Fill(
+                event.fillId(), event.tradeId(), event.orderId(), event.executedAtEpochMs(), event.executedAt(),
+                event.side(), event.positionSide(), event.price(), event.quantity(), event.quoteQuantity(),
+                event.commission(), event.commissionAsset(), event.realizedPnl(), event.maker()
+            ),
+            charts
+        );
+    }
+
+    private Map<String, TradingJournalResponses.Chart> eventCharts(EpisodeRecord episode, EventRecord event) {
         List<String> timeframes = "INITIAL_ENTRY".equals(event.type()) || "FINAL_EXIT".equals(event.type())
             ? FULL_CHART_TIMEFRAMES : List.of("5m");
         Map<String, TradingJournalResponses.Chart> charts = new LinkedHashMap<>();
@@ -584,16 +610,7 @@ public class TradingJournalQueryService {
                 TradingJournalResponses.ChartContinuationStatus.NONE
             ));
         }
-        return new TradingJournalResponses.Event(
-            event.sequence(), event.type(), event.allocatedQuantity(), event.positionQuantityAfter(),
-            event.allocatedRealizedPnl(), event.allocatedCommission(),
-            new TradingJournalResponses.Fill(
-                event.fillId(), event.tradeId(), event.orderId(), event.executedAtEpochMs(), event.executedAt(),
-                event.side(), event.positionSide(), event.price(), event.quantity(), event.quoteQuantity(),
-                event.commission(), event.commissionAsset(), event.realizedPnl(), event.maker()
-            ),
-            charts
-        );
+        return charts;
     }
 
     private TradingJournalResponses.Episode episode(EpisodeRecord episode) {
