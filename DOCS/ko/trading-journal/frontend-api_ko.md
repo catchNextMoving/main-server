@@ -122,7 +122,7 @@
 }
 ```
 
-유료/관리자는 `importantUsage.limit=null`, `unlimited=true`다. 무료 101번째 중요 전환은 `409 TRADING_IMPORTANT_EPISODE_LIMIT_EXCEEDED`와 `details.limit`, `details.current`를 반환한다. 필드가 없는 `{}`는 `400 TRADING_INVALID_REQUEST`, 존재하지 않거나 타 사용자 episode는 `404 TRADING_EPISODE_NOT_FOUND`다. 현재 FREE·PAID·ADMIN 정책 cutoff 이전의 non-important episode는 `important=true`로 되살릴 수 없고 동일한 `404`를 반환한다. cutoff 이전이어도 이미 중요한 episode는 목록·상세·메모·차트 접근, 숨김 변경, `important=false` 해제가 가능하다.
+유료/관리자는 `importantUsage.limit=null`, `unlimited=true`다. 무료 101번째 중요 전환은 `409 TRADING_IMPORTANT_EPISODE_LIMIT_EXCEEDED`와 `details.limit`, `details.current`를 반환한다. 필드가 없는 `{}`는 `400 TRADING_INVALID_REQUEST`, 존재하지 않거나 타 사용자 episode는 `404 TRADING_EPISODE_NOT_FOUND`다. 현재 FREE·PAID·ADMIN 정책 cutoff 이전의 non-important episode는 `important=true`로 되살릴 수 없고 동일한 `404`를 반환하지만, `hidden`만 바꾸는 요청은 중요 episode로 되살리지 않으므로 허용한다. cutoff 이전이어도 이미 중요한 episode는 목록·상세·메모·차트 접근, 숨김 변경, `important=false` 해제가 가능하다.
 
 날짜 그룹의 숨김 개수는 목록 응답을 비대하게 만들지 않도록 별도 endpoint로 조회한다.
 

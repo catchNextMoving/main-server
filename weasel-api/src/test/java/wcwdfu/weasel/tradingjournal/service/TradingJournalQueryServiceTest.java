@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -291,6 +292,43 @@ class TradingJournalQueryServiceTest {
                 assertThat(exception.getCode()).isEqualTo("TRADING_EPISODE_NOT_FOUND");
             });
         verify(repository, org.mockito.Mockito.never()).updateEpisodeState(anyLong(), anyLong(), any(), any());
+    }
+
+    @Test
+    void historicalNonImportantEpisodeCanChangeHiddenStateWithoutBeingRevived() {
+        connection();
+        EpisodeRecord historical = new EpisodeRecord(
+            99L, 1L, "BTCUSDT", "BOTH", "LONG", "CLOSED",
+            Instant.parse("2022-12-01T00:00:00Z"), Instant.parse("2022-12-01T01:00:00Z"),
+            BigDecimal.ONE, BigDecimal.ONE, new BigDecimal("100"), new BigDecimal("110"), 2,
+            BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE,
+            "USDT", "{}", true, "NONE", "PROFIT", null, false, false
+        );
+        when(repository.findEpisode(11L, 99L)).thenReturn(Optional.of(historical));
+        when(repository.countImportantEpisodesForUser(7L)).thenReturn(12L);
+
+        var state = service.updateEpisodeState(7L, 99L, null, true);
+
+        assertThat(state.important()).isFalse();
+        assertThat(state.hidden()).isTrue();
+        assertThat(state.importantUsage().current()).isEqualTo(12L);
+        verify(repository).updateEpisodeState(11L, 99L, null, true);
+    }
+
+    @Test
+    void episodeRemovedDuringStateUpdateReturnsNotFoundContract() {
+        connection();
+        when(repository.findEpisode(11L, 99L)).thenReturn(Optional.of(
+            episode(Instant.parse("2025-12-01T00:00:00Z"), Instant.parse("2025-12-01T01:00:00Z"))
+        ));
+        doThrow(new org.springframework.dao.EmptyResultDataAccessException(1))
+            .when(repository).updateEpisodeState(11L, 99L, null, true);
+
+        assertThatThrownBy(() -> service.updateEpisodeState(7L, 99L, null, true))
+            .isInstanceOfSatisfying(TradingJournalApiException.class, exception -> {
+                assertThat(exception.getStatus()).isEqualTo(org.springframework.http.HttpStatus.NOT_FOUND);
+                assertThat(exception.getCode()).isEqualTo("TRADING_EPISODE_NOT_FOUND");
+            });
     }
 
     @Test

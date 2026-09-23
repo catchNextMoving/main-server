@@ -306,6 +306,15 @@ class TradingJournalRepositoryIntegrationTest {
             assertThat(query.detail(2L, episodeB).episode().memo()).isEmpty();
             assertThat(repository.findEpisodeEvents(connectionA, episodeB)).isEmpty();
 
+            var updatedState = query.updateEpisodeState(1L, episodeA, true, true);
+            assertThat(updatedState.important()).isTrue();
+            assertThat(updatedState.hidden()).isTrue();
+            assertThat(repository.findEpisode(connectionA, episodeA)).get().satisfies(episode -> {
+                assertThat(episode.important()).isTrue();
+                assertThat(episode.hidden()).isTrue();
+            });
+            query.updateEpisodeState(1L, episodeA, null, false);
+
             assertThat(query.ledger(1L, fromEpochMs, toEpochMs, 30, null, null, null, null).items())
                 .singleElement()
                 .satisfies(event -> assertThat(event.amount()).isEqualByComparingTo("10"));
