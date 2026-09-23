@@ -218,7 +218,7 @@ class TradingJournalRetentionIntegrationTest {
     }
 
     @Test
-    void freeLimitIsAtomicWhileAdminAndPaidRemainUnlimited() throws Exception {
+    void freeAdminAndPaidImportantEpisodeTransitionsAreUnlimited() throws Exception {
         withSchema((jdbc, repository) -> {
             long connectionId = repository.upsertConnection(
                 1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "a"
@@ -260,13 +260,9 @@ class TradingJournalRetentionIntegrationTest {
                 ready.await();
                 start.countDown();
                 List<Object> results = List.of(first.get(), second.get());
-                assertThat(results.stream().filter(result -> result instanceof TradingJournalApiException))
-                    .singleElement().satisfies(result -> assertThat(((TradingJournalApiException) result).getCode())
-                        .isEqualTo("TRADING_IMPORTANT_EPISODE_LIMIT_EXCEEDED"));
-                assertThat(results.stream().filter(result -> !(result instanceof RuntimeException)))
-                    .hasSize(1);
+                assertThat(results).allMatch(result -> !(result instanceof RuntimeException));
             }
-            assertThat(repository.countImportantEpisodes(connectionId)).isEqualTo(100);
+            assertThat(repository.countImportantEpisodes(connectionId)).isEqualTo(101);
 
             jdbc.update("update user_account set role = 'ADMIN' where id = 1");
             TransactionTemplate transactions = new TransactionTemplate(transactionManager);

@@ -41,16 +41,14 @@
 
 거래일지 등급은 검색 기능의 `AccountTier`와 독립적이다. 역할이 `ADMIN`이거나 현재 시각에 유효한 거래일지 `PAID` entitlement가 있으면 유료 정책을 적용하고, 그 외에는 무료 정책을 적용한다.
 
-- `FREE`: UTC 기준 최근 1 calendar year, 체결 최대 10,000개, 금융 이벤트 최대 15,000개
-- `PAID` 및 `ADMIN`: UTC 기준 최근 3 calendar years, 체결 최대 50,000개, 금융 이벤트 최대 100,000개
+- `FREE`, `PAID`, `ADMIN`: 모두 UTC 기준 최근 3 calendar years, 체결 최대 50,000개, 금융 이벤트 최대 100,000개
 - 금융 이벤트 한도는 futures income ledger와 실제 wallet deposit/withdrawal을 합친 개수다.
 - 동기화가 끝날 때 기간과 개수 한도를 적용한 뒤 에피소드를 다시 만든다. 한 에피소드와 flip 양쪽이 공유하는 fill 묶음은 일부만 남기지 않는다.
 - `important=true` 에피소드가 속한 공유-fill 연결 컴포넌트 전체는 기간과 fill 한도에서 제외해 장기 보존한다. 이 fills는 일반 fill 한도를 소비하지 않는다.
 - 중요 에피소드의 활성 구간과 symbol에 해당하는 `FUNDING_FEE`만 금융 이벤트 기간·개수 한도에서 제외한다. 입출금, wallet transfer, 무관 원장은 보호하지 않는다. rebuild 뒤 중요 에피소드의 `fundingFee`, `netPnl`, `outcome`이 유지된다.
-- 무료 사용자는 사용자 전체에서 중요 에피소드 최대 100개다. 동시 전환은 사용자와 연결을 잠가 101번째 `false → true`를 원자적으로 거절한다. `PAID`와 `ADMIN`은 무제한이다. 100개를 넘긴 유료 사용자가 무료로 바뀌어도 기존 중요 표시는 유지하며 신규 `true` 전환만 막는다.
+- 중요 에피소드 개수는 모든 등급에서 무제한이다. 상태 변경은 사용자와 연결을 잠가 동시 전환을 직렬화한다.
 - `important=false`로 해제한 오래된 에피소드는 즉시 삭제하지 않고 다음 sync retention에서 일반 정책을 적용한다. `hidden`과 `important`는 독립이므로 둘 다 `true`일 수 있다.
 - backfill로 더 오래된 최초 fill이 추가돼 canonical `openingFillId`가 바뀌면, 같은 symbol·position lane·direction에서 실제 fill이 겹치는 기존 episode의 메모·중요·숨김을 새 canonical episode로 이관한다. reconstruction 결과에 없는 derived episode는 제거하며 flip 반대편과 Hedge lane의 상태는 합치지 않는다.
-- 유료 전환은 연결에 기록된 실제 coverage 등급을 기준으로 `BACKFILL`을 만들며, 무료 전환이나 entitlement 만료는 다음 동기화에서 무료 범위로 정리한다.
 
 관리자는 `GET|PUT /api/v1/admin/trading-journal/users/{userId}/entitlement`로 `FREE|PAID`, `validFrom`, nullable `validUntil`, `source`를 조회·설정한다. 설정이 없으면 `configuredTier`, 기간, source, `updatedByUserId`, `updatedAt`은 `null`이며 응답에는 항상 `effectiveJournalTier`와 현재 `limits`가 포함된다. `FREE` PUT은 유료 entitlement를 명시적으로 초기화한다.
 
@@ -120,11 +118,11 @@
   "episodeId": 4102,
   "important": true,
   "hidden": true,
-  "importantUsage": {"current": 17, "limit": 100, "unlimited": false}
+  "importantUsage": {"current": 17, "limit": null, "unlimited": true}
 }
 ```
 
-유료/관리자는 `importantUsage.limit=null`, `unlimited=true`다. 무료 101번째 중요 전환은 `409 TRADING_IMPORTANT_EPISODE_LIMIT_EXCEEDED`와 `details.limit`, `details.current`를 반환한다. 필드가 없는 `{}`는 `400 TRADING_INVALID_REQUEST`, 존재하지 않거나 타 사용자 episode는 `404 TRADING_EPISODE_NOT_FOUND`다. 현재 FREE·PAID·ADMIN 정책 cutoff 이전의 non-important episode는 `important=true`로 되살릴 수 없고 동일한 `404`를 반환하지만, `hidden`만 바꾸는 요청은 중요 episode로 되살리지 않으므로 허용한다. cutoff 이전이어도 이미 중요한 episode는 목록·상세·메모·차트 접근, 숨김 변경, `important=false` 해제가 가능하다.
+모든 등급에서 `importantUsage.limit=null`, `unlimited=true`다. 필드가 없는 `{}`는 `400 TRADING_INVALID_REQUEST`, 존재하지 않거나 타 사용자 episode는 `404 TRADING_EPISODE_NOT_FOUND`다. 현재 정책 cutoff 이전의 non-important episode는 `important=true`로 되살릴 수 없고 동일한 `404`를 반환하지만, `hidden`만 바꾸는 요청은 중요 episode로 되살리지 않으므로 허용한다. cutoff 이전이어도 이미 중요한 episode는 목록·상세·메모·차트 접근, 숨김 변경, `important=false` 해제가 가능하다.
 
 날짜 그룹의 숨김 개수는 목록 응답을 비대하게 만들지 않도록 별도 endpoint로 조회한다.
 
@@ -271,4 +269,4 @@ deposit/withdrawal은 USD-M **futures wallet transfer의 부호 방향**이며 �
 
 `GET /wallet-transactions?page=1&size=10&from=&to=&direction=`는 실제 Binance crypto 입출금을 숫자 페이지로 조회한다. `direction`은 `DEPOSIT | WITHDRAWAL`이며 정렬과 날짜 범위 규칙은 원장 페이지와 같다. 응답 항목은 `id`, `direction`, `recordId`, `asset`, `amount`, nullable `withdrawalFee`, `network`, `statusOriginal`, `statusNormalized`, nullable `txId`, `occurredAt`, nullable `completedAt`이다. 주소와 address tag는 저장·응답·로그에 포함하지 않는다. 이 endpoint의 실제 입출금과 `/ledger`의 `FUTURES_WALLET_TRANSFER`는 서로 다른 개념이다.
 
-오류 형식은 `{"code":"...","message":"...","details":{}}`다. 보존 범위 이전을 요청하면 `TRADING_JOURNAL_POLICY_RANGE_EXCEEDED`와 함께 `journalTier`, `historyYears`, `maxFills`, `maxLedgerEvents`, `earliestAllowedAt`을 반환한다. 그 밖의 주요 코드는 `TRADING_CONNECTION_NOT_FOUND`, `TRADING_CONNECTION_NOT_ACTIVE`, `TRADING_ENCRYPTION_KEY_UNAVAILABLE`, `TRADING_CREDENTIAL_DECRYPTION_FAILED`, `BINANCE_CREDENTIAL_VALIDATION_FAILED`, `TRADING_INVALID_REQUEST`, `TRADING_INVALID_CURSOR`, `TRADING_SYNC_NOT_FOUND`, `TRADING_EPISODE_NOT_FOUND`, `TRADING_IMPORTANT_EPISODE_LIMIT_EXCEEDED`다.
+오류 형식은 `{"code":"...","message":"...","details":{}}`다. 보존 범위 이전을 요청하면 `TRADING_JOURNAL_POLICY_RANGE_EXCEEDED`와 함께 `journalTier`, `historyYears`, `maxFills`, `maxLedgerEvents`, `earliestAllowedAt`을 반환한다. 그 밖의 주요 코드는 `TRADING_CONNECTION_NOT_FOUND`, `TRADING_CONNECTION_NOT_ACTIVE`, `TRADING_ENCRYPTION_KEY_UNAVAILABLE`, `TRADING_CREDENTIAL_DECRYPTION_FAILED`, `BINANCE_CREDENTIAL_VALIDATION_FAILED`, `TRADING_INVALID_REQUEST`, `TRADING_INVALID_CURSOR`, `TRADING_SYNC_NOT_FOUND`, `TRADING_EPISODE_NOT_FOUND`다.

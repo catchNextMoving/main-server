@@ -148,7 +148,7 @@ class TradingJournalSyncServiceTest {
     }
 
     @Test
-    void paidToFreeDowngradeUsesFreeCutoffAndAppliesFreePruningDuringTheNextSync() {
+    void paidToFreeDowngradeUsesSharedCutoffAndRetentionDuringTheNextSync() {
         TradingJournalRepository repository = mock(TradingJournalRepository.class);
         TradingCredentialCipher cipher = mock(TradingCredentialCipher.class);
         BinanceUsdmUserDataClient client = mock(BinanceUsdmUserDataClient.class);
@@ -160,12 +160,12 @@ class TradingJournalSyncServiceTest {
             repository, cipher, client, walletClient, policyService, retentionService, submitted
         );
         Instant now = Instant.parse("2026-09-21T00:00:00Z");
-        Instant cutoff = Instant.parse("2025-09-21T00:00:00Z");
+        Instant cutoff = Instant.parse("2023-09-21T00:00:00Z");
         ConnectionRecord connection = connection(repository, Instant.parse("2024-01-01T00:00:00Z"));
         when(repository.findConnectionCoverage(9L)).thenReturn(new ConnectionCoverageRecord(
             "PAID", Instant.parse("2023-09-21T00:00:00Z"), now.minusSeconds(60)
         ));
-        JournalPolicy free = new JournalPolicy(JournalTier.FREE, 1, 10_000, 15_000);
+        JournalPolicy free = new JournalPolicy(JournalTier.FREE, 3, 50_000, 100_000);
         when(policyService.resolve(7L)).thenReturn(free);
         when(policyService.cutoff(free, now)).thenReturn(cutoff);
         when(repository.findConnectionById(9L)).thenReturn(Optional.of(connection));
@@ -186,11 +186,13 @@ class TradingJournalSyncServiceTest {
         submitted.get().run();
 
         verify(repository).createJob(any(UUID.class), org.mockito.ArgumentMatchers.eq(9L),
-            org.mockito.ArgumentMatchers.eq("INCREMENTAL"), org.mockito.ArgumentMatchers.eq(cutoff),
+            org.mockito.ArgumentMatchers.eq("INCREMENTAL"),
+            org.mockito.ArgumentMatchers.eq(connection.lastSyncedAt().minusSeconds(300)),
             org.mockito.ArgumentMatchers.eq(now));
         verify(retentionService).applyAndRebuild(9L, free, now);
         verify(repository).completeJob(any(UUID.class), org.mockito.ArgumentMatchers.eq(9L),
-            org.mockito.ArgumentMatchers.eq("FREE"), org.mockito.ArgumentMatchers.eq(cutoff),
+            org.mockito.ArgumentMatchers.eq("FREE"),
+            org.mockito.ArgumentMatchers.eq(connection.lastSyncedAt().minusSeconds(300)),
             org.mockito.ArgumentMatchers.eq(now));
     }
 

@@ -36,7 +36,7 @@ class AdminTradingJournalEntitlementServiceTest {
         OAuth2User principal = adminPrincipal();
         when(repository.findUserRole(7L)).thenReturn(Optional.of("USER"));
         when(repository.findJournalEntitlement(7L)).thenReturn(Optional.empty());
-        when(policyService.resolve(7L)).thenReturn(new JournalPolicy(JournalTier.FREE, 1, 10_000, 15_000));
+        when(policyService.resolve(7L)).thenReturn(new JournalPolicy(JournalTier.FREE, 3, 50_000, 100_000));
 
         var response = service.get(principal, 7L);
 
@@ -55,7 +55,7 @@ class AdminTradingJournalEntitlementServiceTest {
         );
         when(repository.upsertJournalEntitlement(7L, "FREE", NOW, null, "MANUAL_ADMIN", 99L))
             .thenReturn(saved);
-        when(policyService.resolve(7L)).thenReturn(new JournalPolicy(JournalTier.FREE, 1, 10_000, 15_000));
+        when(policyService.resolve(7L)).thenReturn(new JournalPolicy(JournalTier.FREE, 3, 50_000, 100_000));
 
         var response = service.update(principal, 7L, new UpdateEntitlementRequest("free", null, null, null));
 
