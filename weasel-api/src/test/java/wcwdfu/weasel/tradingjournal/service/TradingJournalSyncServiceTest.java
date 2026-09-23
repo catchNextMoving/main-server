@@ -1,6 +1,7 @@
 package wcwdfu.weasel.tradingjournal.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -11,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -18,11 +20,13 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.core.task.SyncTaskExecutor;
+import org.springframework.dao.DuplicateKeyException;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.DownloadWindow;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ConnectionRecord;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ConnectionCoverageRecord;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.DownloadWindowRecord;
+import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.UnidentifiedConnectionRecord;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceWalletUserDataClient;
 import wcwdfu.weasel.tradingjournal.security.TradingCredentialCipher;
@@ -30,6 +34,71 @@ import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalP
 import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalTier;
 
 class TradingJournalSyncServiceTest {
+
+    @Test
+    void anotherUserCannotConnectTheSameBinanceAccountWithADifferentApiKey() {
+        TradingJournalRepository repository = mock(TradingJournalRepository.class);
+        BinanceUsdmUserDataClient client = mock(BinanceUsdmUserDataClient.class);
+        TradingJournalSyncService service = service(repository, testCipher(), client,
+            mock(BinanceWalletUserDataClient.class), mock(TradingJournalPolicyService.class),
+            mock(TradingJournalRetentionService.class), new AtomicReference<>());
+        when(client.accountAlias(any())).thenReturn("SgsR");
+        when(repository.upsertConnection(anyLong(), any(), any(), any(), any(), anyString(), anyString()))
+            .thenThrow(new DuplicateKeyException("duplicate account alias"));
+
+        assertThatThrownBy(() -> service.connect(7L, "another-api-key", "secret"))
+            .isInstanceOfSatisfying(TradingJournalApiException.class, exception -> {
+                assertThat(exception.getStatus()).isEqualTo(org.springframework.http.HttpStatus.CONFLICT);
+                assertThat(exception.getCode()).isEqualTo("TRADING_BINANCE_ACCOUNT_ALREADY_CONNECTED");
+                assertThat(exception.getDetails()).isEmpty();
+                assertThat(exception.getMessage()).doesNotContain("SgsR", "another-api-key");
+            });
+    }
+
+    @Test
+    void resolvesAnExistingUnidentifiedConnectionBeforeRegisteringAnotherUser() {
+        TradingJournalRepository repository = mock(TradingJournalRepository.class);
+        BinanceUsdmUserDataClient client = mock(BinanceUsdmUserDataClient.class);
+        TradingCredentialCipher cipher = testCipher();
+        var oldKey = cipher.encrypt("old-api-key");
+        var oldSecret = cipher.encrypt("old-secret");
+        when(repository.findUnidentifiedActiveConnections(7L)).thenReturn(List.of(
+            new UnidentifiedConnectionRecord(9L, "old-fingerprint", oldKey.ciphertext(), oldKey.iv(),
+                oldSecret.ciphertext(), oldSecret.iv())
+        ));
+        when(client.accountAlias(any())).thenReturn("SgsR");
+        when(repository.upsertConnection(anyLong(), any(), any(), any(), any(), anyString(), anyString()))
+            .thenReturn(10L);
+        TradingJournalSyncService service = service(repository, cipher, client,
+            mock(BinanceWalletUserDataClient.class), mock(TradingJournalPolicyService.class),
+            mock(TradingJournalRetentionService.class), new AtomicReference<>());
+
+        assertThat(service.connect(7L, "new-api-key", "new-secret")).isEqualTo(10L);
+
+        verify(repository).identifyActiveConnection(9L, "old-fingerprint", "SgsR");
+        verify(repository).upsertConnection(anyLong(), any(), any(), any(), any(), anyString(),
+            org.mockito.ArgumentMatchers.eq("SgsR"));
+    }
+
+    @Test
+    void unknownExistingAccountIdentityFailsClosed() {
+        TradingJournalRepository repository = mock(TradingJournalRepository.class);
+        BinanceUsdmUserDataClient client = mock(BinanceUsdmUserDataClient.class);
+        when(client.accountAlias(any())).thenReturn("SgsR");
+        when(repository.findUnidentifiedActiveConnections(7L)).thenReturn(List.of(
+            new UnidentifiedConnectionRecord(9L, "old-fingerprint", null, null, null, null)
+        ));
+        TradingJournalSyncService service = service(repository, testCipher(), client,
+            mock(BinanceWalletUserDataClient.class), mock(TradingJournalPolicyService.class),
+            mock(TradingJournalRetentionService.class), new AtomicReference<>());
+
+        assertThatThrownBy(() -> service.connect(7L, "new-api-key", "new-secret"))
+            .isInstanceOfSatisfying(TradingJournalApiException.class, exception -> {
+                assertThat(exception.getStatus()).isEqualTo(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE);
+                assertThat(exception.getCode()).isEqualTo("TRADING_BINANCE_ACCOUNT_VERIFICATION_UNAVAILABLE");
+            });
+        verify(repository, never()).upsertConnection(anyLong(), any(), any(), any(), any(), anyString(), anyString());
+    }
 
     @Test
     void initialThreeYearsUseYearlyArchivesAndEightyNineDayWalletWindows() {
@@ -238,6 +307,10 @@ class TradingJournalSyncServiceTest {
             repository, cipher, client, walletClient, policyService, retentionService,
             submitted::set, 1, Duration.ZERO
         );
+    }
+
+    private TradingCredentialCipher testCipher() {
+        return new TradingCredentialCipher(Base64.getEncoder().encodeToString(new byte[32]));
     }
 
     private ConnectionRecord connection(TradingJournalRepository repository, Instant lastSyncedAt) {

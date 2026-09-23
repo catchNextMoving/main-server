@@ -1,12 +1,15 @@
 package wcwdfu.weasel.tradingjournal.api;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -24,6 +27,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository;
 import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeActionAggregator;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalQueryService;
+import wcwdfu.weasel.tradingjournal.service.TradingJournalApiException;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalSyncService;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalPolicy;
@@ -33,6 +37,35 @@ import wcwdfu.weasel.user.account.service.UserAccountService;
 
 @Tag("medium")
 class TradingJournalControllerContractTest {
+
+    @Test
+    void duplicateBinanceAccountReturnsConflictWithoutExposingTheOwnerOrCredentials() throws Exception {
+        UserAccountService users = mock(UserAccountService.class);
+        UserAccount user = mock(UserAccount.class);
+        when(user.getId()).thenReturn(7L);
+        when(users.getByGoogleSubOrThrow(any())).thenReturn(user);
+        TradingJournalSyncService sync = mock(TradingJournalSyncService.class);
+        doThrow(new TradingJournalApiException(
+            org.springframework.http.HttpStatus.CONFLICT, "TRADING_BINANCE_ACCOUNT_ALREADY_CONNECTED",
+            "This Binance account is already connected to another CatchNext account."
+        )).when(sync).connect(7L, "api-key", "api-secret");
+        TradingJournalController controller = new TradingJournalController(
+            users, mock(TradingJournalRepository.class), sync, mock(TradingJournalQueryService.class)
+        );
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)
+            .setControllerAdvice(new TradingJournalApiExceptionHandler())
+            .setCustomArgumentResolvers(new OAuth2PrincipalResolver())
+            .build();
+
+        mvc.perform(post("/api/v1/trading-journal/connection")
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content("{\"apiKey\":\"api-key\",\"apiSecret\":\"api-secret\"}"))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("TRADING_BINANCE_ACCOUNT_ALREADY_CONNECTED"))
+            .andExpect(jsonPath("$.details").isEmpty())
+            .andExpect(result -> assertThat(result.getResponse().getContentAsString())
+                .doesNotContain("api-key", "api-secret", "userAccountId", "SgsR"));
+    }
 
     @Test
     void episodeListUsesDocumentedJsonFieldNames() throws Exception {

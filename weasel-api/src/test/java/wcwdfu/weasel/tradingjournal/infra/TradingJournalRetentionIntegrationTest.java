@@ -39,10 +39,10 @@ class TradingJournalRetentionIntegrationTest {
     void combinedLedgerAndWalletCapsAreExactAndUserScoped() throws Exception {
         withSchema((jdbc, repository) -> {
             long connectionA = repository.upsertConnection(
-                1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "a"
+                1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "a", "alias-a"
             );
             long connectionB = repository.upsertConnection(
-                2L, new byte[] {5}, new byte[] {6}, new byte[] {7}, new byte[] {8}, "b"
+                2L, new byte[] {5}, new byte[] {6}, new byte[] {7}, new byte[] {8}, "b", "alias-b"
             );
             Instant cutoff = Instant.parse("2025-09-21T00:00:00Z");
             jdbc.update("""
@@ -106,7 +106,7 @@ class TradingJournalRetentionIntegrationTest {
     void fillPruneAndEpisodeRebuildRollBackTogetherThenKeepWholeRecentEpisodes() throws Exception {
         withSchema((jdbc, repository) -> {
             long connectionId = repository.upsertConnection(
-                1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "a"
+                1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "a", "alias-a"
             );
             saveRoundTrip(repository, connectionId, 10L, Instant.parse("2026-01-01T00:00:00Z"));
             saveRoundTrip(repository, connectionId, 20L, Instant.parse("2026-02-01T00:00:00Z"));
@@ -150,7 +150,7 @@ class TradingJournalRetentionIntegrationTest {
     void importantEpisodeAndItsFundingSurviveDateAndFillCapsWithoutConsumingOrdinaryCaps() throws Exception {
         withSchema((jdbc, repository) -> {
             long connectionId = repository.upsertConnection(
-                1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "a"
+                1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "a", "alias-a"
             );
             Instant importantOpenedAt = Instant.parse("2024-01-01T00:00:00Z");
             repository.saveFills(connectionId, List.of(
@@ -221,7 +221,7 @@ class TradingJournalRetentionIntegrationTest {
     void freeAdminAndPaidImportantEpisodeTransitionsAreUnlimited() throws Exception {
         withSchema((jdbc, repository) -> {
             long connectionId = repository.upsertConnection(
-                1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "a"
+                1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "a", "alias-a"
             );
             Instant openedAt = Instant.parse("2026-01-01T00:00:00Z");
             for (int index = 0; index < 102; index++) {
@@ -292,7 +292,7 @@ class TradingJournalRetentionIntegrationTest {
     void retentionWaitsForPreferenceUpdateAndPreservesTheNewImportantState() throws Exception {
         withSchema((jdbc, repository) -> {
             long connectionId = repository.upsertConnection(
-                1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "a"
+                1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "a", "alias-a"
             );
             Instant openedAt = Instant.parse("2024-01-01T00:00:00Z");
             saveRoundTrip(repository, connectionId, 10L, openedAt);
@@ -349,7 +349,7 @@ class TradingJournalRetentionIntegrationTest {
     void backfillOpeningFillChangeMovesPreferencesRemovesStaleFlipAndPreservesFunding() throws Exception {
         withSchema((jdbc, repository) -> {
             long connectionId = repository.upsertConnection(
-                1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "a"
+                1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "a", "alias-a"
             );
             Instant openedAt = Instant.parse("2024-01-01T00:00:00Z");
             repository.saveFills(connectionId, List.of(

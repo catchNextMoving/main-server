@@ -4,11 +4,11 @@ All endpoints are under `/api/v1/trading-journal` and use the authenticated sess
 
 Users must create a Binance key with trading and withdrawal disabled. The server validates both the USD-M account and Wallet `apiRestrictions.enableReading=true`; trading and withdrawal permissions are not required. Users must still verify that those permission toggles remain disabled in the Binance console.
 
-The current model allows at most one `BINANCE + USD_M_FUTURES` connection per user. Reconnecting replaces that user's stored credentials. Connections, sync status, episode lists/details/notes, and ledger entries are all scoped through the authenticated `userAccountId`; one user cannot read or mutate another user's resources by supplying their IDs.
+The current model allows at most one `BINANCE + USD_M_FUTURES` connection per user. Reconnecting replaces that user's stored credentials. The Binance USDⓈ-M balance `accountAlias` identifies the account, so another CatchNext account cannot connect it even with a different API key. Neither this identity nor the existing owner's details are returned. Connections, sync status, episode lists/details/notes, and ledger entries are all scoped through the authenticated `userAccountId`; one user cannot read or mutate another user's resources by supplying their IDs.
 
 ## Endpoints
 
-- `POST /connection`, `GET /connection`, `DELETE /connection`
+- `POST /connection`, `GET /connection`, `DELETE /connection`. A different CatchNext account already holding this Binance account causes `409 TRADING_BINANCE_ACCOUNT_ALREADY_CONNECTED` with empty `details`. If an existing connection cannot be identified, registration fails closed with `503 TRADING_BINANCE_ACCOUNT_VERIFICATION_UNAVAILABLE`.
 - `POST /sync`, `GET /sync/{syncId}`
 - `GET /episodes?page={1..}&size={1..100}&from=&to=&symbol=&positionSide=&outcome=&important=&visibility=`
 - `GET /episodes/hidden-counts?from=&to=&symbol=&positionSide=&outcome=&important=&groupTimeZone=`
@@ -19,7 +19,7 @@ The current model allows at most one `BINANCE + USD_M_FUTURES` connection per us
 - `GET /wallet-transactions?page={1..}&size={1..100}&from=&to=&direction=`
 - `GET /summary?from={epochMs}&to={epochMs}`
 
-Disconnecting destroys credential ciphertext but retains imported fills, ledger entries, episodes, and notes.
+Disconnecting destroys credential ciphertext and releases account ownership, but retains imported fills, ledger entries, episodes, and notes.
 
 An initial sync fixes its upper bound at the current journal tier's retention cutoff. Trade and income data use archive windows of at most one year. Actual crypto deposits and withdrawals use separate 89-day Wallet API windows and paginate each window with `limit=1000` and `offset` until an empty page. An ambiguous archive request failure is not automatically retried because it can consume the monthly quota. Re-imports are idempotent through exchange identity keys.
 

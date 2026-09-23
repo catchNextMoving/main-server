@@ -64,6 +64,25 @@ public class BinanceUsdmUserDataClient {
         signedGet("/fapi/v3/account", Map.of("recvWindow", "5000"), credentials);
     }
 
+    public String accountAlias(Credentials credentials) {
+        JsonNode balances = signedGet("/fapi/v3/balance", Map.of("recvWindow", "5000"), credentials);
+        if (balances == null || !balances.isArray() || balances.size() == 0) {
+            throw new BinanceJournalClientException("BINANCE_ACCOUNT_ALIAS_MISSING");
+        }
+        String alias = null;
+        for (JsonNode balance : balances) {
+            String value = text(balance, "accountAlias");
+            if (value == null || value.isBlank() || value.length() > 100) {
+                throw new BinanceJournalClientException("BINANCE_ACCOUNT_ALIAS_MISSING");
+            }
+            if (alias != null && !alias.equals(value)) {
+                throw new BinanceJournalClientException("BINANCE_ACCOUNT_ALIAS_INCONSISTENT");
+            }
+            alias = value;
+        }
+        return alias;
+    }
+
     public String requestArchive(String kind, long fromEpochMs, long toEpochMs, Credentials credentials) {
         JsonNode response = signedGet(archivePath(kind), Map.of(
             "startTime", Long.toString(fromEpochMs),
