@@ -41,16 +41,14 @@ Only `GET /summary` always requires `from` and `to`. Its range remains inclusive
 
 The journal entitlement is independent from search `AccountTier`. An `ADMIN` role or an active `PAID` journal entitlement receives the paid policy; every other user receives the free policy.
 
-- `FREE`: one UTC calendar year, at most 10,000 fills, and 15,000 combined financial events.
-- `PAID` and `ADMIN`: three UTC calendar years, at most 50,000 fills, and 100,000 combined financial events.
+- `FREE`, `PAID`, and `ADMIN`: three UTC calendar years, at most 50,000 fills, and 100,000 combined financial events.
 - The financial-event cap is the deterministic union of futures income-ledger events and Wallet deposit/withdrawal events.
 - Retention runs after every sync and before episode reconstruction. A complete episode and both sides of a shared flip-fill component are retained or removed together.
 - An `important=true` episode protects its complete shared-fill retention component from both age and fill-count pruning. Protected fills do not consume the ordinary fill cap.
 - Only `FUNDING_FEE` ledger events whose symbol and active interval match an important episode are protected from age and financial-event caps. Deposits, withdrawals, wallet transfers, and unrelated ledger entries are not protected. This keeps the episode's `fundingFee`, `netPnl`, and `outcome` stable across reconstruction.
-- Free accounts may have at most 100 important episodes across all of the user's connections. User and connection row locks serialize concurrent transitions so the 101st `false → true` is rejected. `PAID` and `ADMIN` are unlimited. A downgrade does not clear grandfathered important flags above 100; it only blocks new transitions to `true`.
+- Important episodes are unlimited for every tier. User and connection row locks serialize concurrent state transitions.
 - `important` and `hidden` are independent and may both be true. Clearing `important` does not delete old data immediately; normal retention applies on the next sync.
 - If backfill adds an older first fill and changes the canonical `openingFillId`, memo, important, and hidden state move from the overlapping episode with the same symbol, position lane, and direction to the new canonical row. Derived rows absent from reconstruction are removed; opposite flip directions and Hedge lanes are never merged for state transfer.
-- A free-to-paid transition creates a three-year `BACKFILL` from explicit connection coverage. A downgrade or entitlement expiry applies free retention on the next sync.
 
 Administrators use `GET|PUT /api/v1/admin/trading-journal/users/{userId}/entitlement` to read or set `FREE | PAID`, `validFrom`, nullable `validUntil`, and `source`. With no configured entitlement, configured fields including `updatedByUserId` are `null`; `effectiveJournalTier` and `limits` are always returned. A `FREE` PUT explicitly resets a paid entitlement.
 
@@ -100,11 +98,11 @@ All numbered-page metadata is non-null. When `totalItems` is zero, `totalPages` 
   "episodeId": 4102,
   "important": true,
   "hidden": true,
-  "importantUsage": {"current": 17, "limit": 100, "unlimited": false}
+  "importantUsage": {"current": 17, "limit": null, "unlimited": true}
 }
 ```
 
-Paid/admin responses use `limit=null` and `unlimited=true`. The 101st free transition returns `409 TRADING_IMPORTANT_EPISODE_LIMIT_EXCEEDED` with `details.limit` and `details.current`. `{}` returns `400 TRADING_INVALID_REQUEST`; missing or foreign-owned episodes return `404 TRADING_EPISODE_NOT_FOUND`. A non-important episode before the current FREE, PAID, or ADMIN cutoff cannot be revived with `important=true` and also returns that 404, but a hidden-only update remains valid because it does not revive the episode as important. An already-important historical episode remains available through list, detail, memo, and chart APIs, may change hidden state, and may be released with `important=false`.
+Every tier returns `limit=null` and `unlimited=true`. `{}` returns `400 TRADING_INVALID_REQUEST`; missing or foreign-owned episodes return `404 TRADING_EPISODE_NOT_FOUND`. A non-important episode before the current policy cutoff cannot be revived with `important=true` and also returns that 404, but a hidden-only update remains valid because it does not revive the episode as important. An already-important historical episode remains available through list, detail, memo, and chart APIs, may change hidden state, and may be released with `important=false`.
 
 `GET /episodes/hidden-counts` returns date-group counts without expanding every paginated list response. It uses the same optional date, `symbol`, `positionSide`, `outcome`, and `important` filters, ignores list visibility, and always counts hidden episodes. `groupTimeZone` is an IANA zone ID, defaults to `Asia/Seoul`, and defines each `date` by converting episode `openedAt` into that local calendar date. A client grouping by UTC must explicitly send `groupTimeZone=UTC` and use the same zone for its group keys.
 
@@ -195,4 +193,4 @@ The summary includes realized PnL, settlement-asset commission, funding, positiv
 
 Raw commission is retained by asset. `commission` and `netPnl` include only commission in `pnlAsset`; other assets remain in `commissionByAsset` and set `financialsComplete=false`. Binance income does not carry hedge position side, so funding during simultaneous hedge episodes is allocated proportionally by absolute exposure. This is deterministic, not an exchange-provided exact position-side attribution.
 
-Errors use `{"code":"...","message":"...","details":{}}`. A request before the retained cutoff returns `TRADING_JOURNAL_POLICY_RANGE_EXCEEDED` with `journalTier`, `historyYears`, `maxFills`, `maxLedgerEvents`, and `earliestAllowedAt`. Other important codes include `TRADING_CONNECTION_NOT_FOUND`, `TRADING_CONNECTION_NOT_ACTIVE`, `TRADING_ENCRYPTION_KEY_UNAVAILABLE`, `TRADING_CREDENTIAL_DECRYPTION_FAILED`, `BINANCE_CREDENTIAL_VALIDATION_FAILED`, `TRADING_INVALID_REQUEST`, `TRADING_INVALID_CURSOR`, `TRADING_SYNC_NOT_FOUND`, `TRADING_EPISODE_NOT_FOUND`, and `TRADING_IMPORTANT_EPISODE_LIMIT_EXCEEDED`.
+Errors use `{"code":"...","message":"...","details":{}}`. A request before the retained cutoff returns `TRADING_JOURNAL_POLICY_RANGE_EXCEEDED` with `journalTier`, `historyYears`, `maxFills`, `maxLedgerEvents`, and `earliestAllowedAt`. Other important codes include `TRADING_CONNECTION_NOT_FOUND`, `TRADING_CONNECTION_NOT_ACTIVE`, `TRADING_ENCRYPTION_KEY_UNAVAILABLE`, `TRADING_CREDENTIAL_DECRYPTION_FAILED`, `BINANCE_CREDENTIAL_VALIDATION_FAILED`, `TRADING_INVALID_REQUEST`, `TRADING_INVALID_CURSOR`, `TRADING_SYNC_NOT_FOUND`, and `TRADING_EPISODE_NOT_FOUND`.

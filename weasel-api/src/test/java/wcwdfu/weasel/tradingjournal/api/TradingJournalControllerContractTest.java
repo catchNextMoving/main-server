@@ -351,7 +351,7 @@ class TradingJournalControllerContractTest {
         when(users.getByGoogleSubOrThrow(any())).thenReturn(user);
         when(query.updateEpisodeState(7L, 4102L, true, true)).thenReturn(
             new TradingJournalResponses.EpisodeState(
-                4102L, true, true, new TradingJournalResponses.ImportantUsage(17, 100, false)
+                4102L, true, true, new TradingJournalResponses.ImportantUsage(17, null, true)
             )
         );
         TradingJournalController controller = new TradingJournalController(
@@ -369,8 +369,8 @@ class TradingJournalControllerContractTest {
             .andExpect(jsonPath("$.important").value(true))
             .andExpect(jsonPath("$.hidden").value(true))
             .andExpect(jsonPath("$.importantUsage.current").value(17))
-            .andExpect(jsonPath("$.importantUsage.limit").value(100))
-            .andExpect(jsonPath("$.importantUsage.unlimited").value(false));
+            .andExpect(jsonPath("$.importantUsage.limit").doesNotExist())
+            .andExpect(jsonPath("$.importantUsage.unlimited").value(true));
     }
 
     @Test

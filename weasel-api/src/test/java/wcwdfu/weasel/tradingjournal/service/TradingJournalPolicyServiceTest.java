@@ -29,10 +29,10 @@ class TradingJournalPolicyServiceTest {
         var policy = service.resolve(7L);
 
         assertThat(policy.tier()).isEqualTo(JournalTier.FREE);
-        assertThat(policy.historyYears()).isOne();
-        assertThat(policy.maxFills()).isEqualTo(10_000);
-        assertThat(policy.maxLedgerEvents()).isEqualTo(15_000);
-        assertThat(service.cutoff(policy, NOW)).isEqualTo(Instant.parse("2025-09-21T00:00:00Z"));
+        assertThat(policy.historyYears()).isEqualTo(3);
+        assertThat(policy.maxFills()).isEqualTo(50_000);
+        assertThat(policy.maxLedgerEvents()).isEqualTo(100_000);
+        assertThat(service.cutoff(policy, NOW)).isEqualTo(Instant.parse("2023-09-21T00:00:00Z"));
     }
 
     @Test

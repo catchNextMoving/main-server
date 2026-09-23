@@ -41,7 +41,6 @@ public class TradingJournalQueryService {
     private static final int DEFAULT_PAGE_SIZE = 10;
     private static final int CHART_CANDLE_LIMIT = 240;
     private static final int ENTRY_CONTINUATION_CANDLE_LIMIT = 120;
-    private static final int FREE_IMPORTANT_EPISODE_LIMIT = 100;
     private static final List<String> FULL_CHART_TIMEFRAMES = List.of("5m", "1h", "4h", "1d", "1w");
     private final TradingJournalRepository repository;
     private final ObjectMapper objectMapper;
@@ -438,17 +437,6 @@ public class TradingJournalQueryService {
                 "Trading episode was not found.");
         }
         long current = repository.countImportantEpisodesForUser(userAccountId);
-        if (Boolean.TRUE.equals(important) && !episode.important()
-            && policy.tier() == TradingJournalPolicyService.JournalTier.FREE
-            && current >= FREE_IMPORTANT_EPISODE_LIMIT) {
-            throw new TradingJournalApiException(
-                HttpStatus.CONFLICT,
-                "TRADING_IMPORTANT_EPISODE_LIMIT_EXCEEDED",
-                "The free important episode limit has been reached.",
-                Map.of("limit", FREE_IMPORTANT_EPISODE_LIMIT, "current", current),
-                null
-            );
-        }
         try {
             repository.updateEpisodeState(connection.id(), episodeId, important, hidden);
         } catch (org.springframework.dao.EmptyResultDataAccessException exception) {
@@ -463,7 +451,7 @@ public class TradingJournalQueryService {
             episodeId,
             updatedImportant,
             updatedHidden,
-            importantUsage(policy, updatedCount)
+            importantUsage(updatedCount)
         );
     }
 
@@ -500,11 +488,8 @@ public class TradingJournalQueryService {
         return new TradingJournalResponses.HiddenEpisodeCounts(normalizedTimeZone, counts);
     }
 
-    private TradingJournalResponses.ImportantUsage importantUsage(JournalPolicy policy, long current) {
-        boolean unlimited = policy.tier() == TradingJournalPolicyService.JournalTier.PAID;
-        return new TradingJournalResponses.ImportantUsage(
-            current, unlimited ? null : FREE_IMPORTANT_EPISODE_LIMIT, unlimited
-        );
+    private TradingJournalResponses.ImportantUsage importantUsage(long current) {
+        return new TradingJournalResponses.ImportantUsage(current, null, true);
     }
 
     public TradingJournalResponses.Summary summary(long userAccountId, Long fromEpochMs, Long toEpochMs) {

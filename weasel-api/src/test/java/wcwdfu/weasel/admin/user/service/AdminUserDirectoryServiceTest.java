@@ -33,7 +33,7 @@ class AdminUserDirectoryServiceTest {
         when(repository.findPage("user", 20, 0L)).thenReturn(List.of(user));
         when(accountTierService.resolve(7L)).thenReturn(AccountTier.PAID);
         when(journalPolicyService.resolve(7L)).thenReturn(
-            new JournalPolicy(JournalTier.FREE, 1, 10_000, 15_000)
+            new JournalPolicy(JournalTier.FREE, 3, 50_000, 100_000)
         );
 
         var result = service.users("  user  ", 1, 20);

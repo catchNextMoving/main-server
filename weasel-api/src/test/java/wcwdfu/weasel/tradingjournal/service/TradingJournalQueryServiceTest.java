@@ -187,21 +187,21 @@ class TradingJournalQueryServiceTest {
     }
 
     @Test
-    void freeImportantLimitRejectsOneHundredFirstEpisode() {
+    void freeImportantEpisodesAreUnlimited() {
         connection();
-        JournalPolicy free = new JournalPolicy(JournalTier.FREE, 1, 10_000, 15_000);
+        JournalPolicy free = new JournalPolicy(JournalTier.FREE, 3, 50_000, 100_000);
         when(policyService.resolve(7L)).thenReturn(free);
         when(repository.findEpisode(11L, 99L)).thenReturn(Optional.of(
             episode(Instant.parse("2025-12-01T00:00:00Z"), Instant.parse("2025-12-01T01:00:00Z"))
         ));
         when(repository.countImportantEpisodesForUser(7L)).thenReturn(100L);
 
-        assertThatThrownBy(() -> service.updateEpisodeState(7L, 99L, true, null))
-            .isInstanceOfSatisfying(TradingJournalApiException.class, exception -> {
-                assertThat(exception.getStatus()).isEqualTo(org.springframework.http.HttpStatus.CONFLICT);
-                assertThat(exception.getCode()).isEqualTo("TRADING_IMPORTANT_EPISODE_LIMIT_EXCEEDED");
-                assertThat(exception.getDetails()).containsEntry("limit", 100).containsEntry("current", 100L);
-            });
+        var state = service.updateEpisodeState(7L, 99L, true, null);
+
+        assertThat(state.importantUsage().current()).isEqualTo(101L);
+        assertThat(state.importantUsage().limit()).isNull();
+        assertThat(state.importantUsage().unlimited()).isTrue();
+        verify(repository).updateEpisodeState(11L, 99L, true, null);
     }
 
     @Test
@@ -252,9 +252,9 @@ class TradingJournalQueryServiceTest {
     }
 
     @Test
-    void downgradedFreeAccountKeepsGrandfatheredImportantEpisodesAboveLimit() {
+    void downgradedFreeAccountKeepsImportantEpisodes() {
         connection();
-        JournalPolicy free = new JournalPolicy(JournalTier.FREE, 1, 10_000, 15_000);
+        JournalPolicy free = new JournalPolicy(JournalTier.FREE, 3, 50_000, 100_000);
         when(policyService.resolve(7L)).thenReturn(free);
         EpisodeRecord grandfathered = new EpisodeRecord(
             99L, 1L, "BTCUSDT", "BOTH", "LONG", "CLOSED",
@@ -271,6 +271,8 @@ class TradingJournalQueryServiceTest {
         assertThat(state.important()).isTrue();
         assertThat(state.hidden()).isTrue();
         assertThat(state.importantUsage().current()).isEqualTo(101L);
+        assertThat(state.importantUsage().limit()).isNull();
+        assertThat(state.importantUsage().unlimited()).isTrue();
         verify(repository).updateEpisodeState(11L, 99L, true, true);
     }
 
