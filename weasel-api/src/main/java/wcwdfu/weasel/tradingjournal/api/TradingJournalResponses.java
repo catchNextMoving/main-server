@@ -251,6 +251,15 @@ public final class TradingJournalResponses {
     ) {
     }
 
+    public record SymbolSummary(List<SymbolProfitLoss> items) {
+    }
+
+    public record SymbolProfitLoss(
+        String symbol, String pnlAsset, long closedEpisodeCount, BigDecimal grossProfit,
+        BigDecimal grossLoss, BigDecimal netPnl, long incompleteFinancialEpisodeCount
+    ) {
+    }
+
     public record Error(String code, String message, Map<String, Object> details) {
     }
 }

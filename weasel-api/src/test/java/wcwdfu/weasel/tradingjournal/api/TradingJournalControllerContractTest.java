@@ -70,6 +70,38 @@ class TradingJournalControllerContractTest {
     }
 
     @Test
+    void symbolSummaryUsesAuthenticatedAccountAndExposesGrossAndNetPnl() throws Exception {
+        UserAccountService users = mock(UserAccountService.class);
+        TradingJournalQueryService query = mock(TradingJournalQueryService.class);
+        UserAccount user = mock(UserAccount.class);
+        when(user.getId()).thenReturn(7L);
+        when(users.getByGoogleSubOrThrow(any())).thenReturn(user);
+        when(query.symbolSummary(7L)).thenReturn(new TradingJournalResponses.SymbolSummary(List.of(
+            new TradingJournalResponses.SymbolProfitLoss(
+                "BTCUSDT", "USDT", 3L, new BigDecimal("13"), new BigDecimal("4"),
+                new BigDecimal("9"), 1L
+            )
+        )));
+        TradingJournalController controller = new TradingJournalController(
+            users, mock(TradingJournalRepository.class), mock(TradingJournalSyncService.class), query
+        );
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)
+            .setCustomArgumentResolvers(new OAuth2PrincipalResolver())
+            .build();
+
+        mvc.perform(get("/api/v1/trading-journal/summary/symbols"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].symbol").value("BTCUSDT"))
+            .andExpect(jsonPath("$.items[0].pnlAsset").value("USDT"))
+            .andExpect(jsonPath("$.items[0].closedEpisodeCount").value(3))
+            .andExpect(jsonPath("$.items[0].grossProfit").value(13))
+            .andExpect(jsonPath("$.items[0].grossLoss").value(4))
+            .andExpect(jsonPath("$.items[0].netPnl").value(9))
+            .andExpect(jsonPath("$.items[0].incompleteFinancialEpisodeCount").value(1));
+        verify(query).symbolSummary(7L);
+    }
+
+    @Test
     void episodeListUsesDocumentedJsonFieldNames() throws Exception {
         UserAccountService users = mock(UserAccountService.class);
         TradingJournalQueryService query = mock(TradingJournalQueryService.class);

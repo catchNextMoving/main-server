@@ -200,6 +200,11 @@ public class TradingJournalController {
         return queryService.summary(userId(principal), from, to);
     }
 
+    @GetMapping("/summary/symbols")
+    public TradingJournalResponses.SymbolSummary symbolSummary(@AuthenticationPrincipal OAuth2User principal) {
+        return queryService.symbolSummary(userId(principal));
+    }
+
     private long userId(OAuth2User principal) {
         return userAccountService.getByGoogleSubOrThrow(principal.getAttribute("sub")).getId();
     }

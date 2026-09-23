@@ -192,6 +192,27 @@ class TradingJournalRepositoryIntegrationTest {
                 assertThat(coverage.coverageTo()).isEqualTo(to);
             });
             assertThat(repository.findConnectionById(connectionId).orElseThrow().lastSyncedAt()).isEqualTo(to);
+
+            repository.rebuildSymbolSummary(connectionId);
+            assertThat(repository.findSymbolSummaries(connectionId)).isEmpty();
+            repository.saveFills(connectionId, List.of(
+                fill(102L, "SELL", "10", Instant.ofEpochMilli(1_700_000_001_123L)),
+                fill(103L, "BUY", "0", Instant.ofEpochMilli(1_700_000_002_123L)),
+                fill(104L, "SELL", "-4", Instant.ofEpochMilli(1_700_000_003_123L))
+            ));
+            repository.replaceEpisodes(
+                connectionId, reconstructor.reconstruct(repository.findAllFills(connectionId)), Map.of()
+            );
+            repository.rebuildSymbolSummary(connectionId);
+            assertThat(repository.findSymbolSummaries(connectionId)).singleElement().satisfies(summary -> {
+                assertThat(summary.symbol()).isEqualTo("BTCUSDT");
+                assertThat(summary.pnlAsset()).isEqualTo("USDT");
+                assertThat(summary.closedEpisodeCount()).isEqualTo(2);
+                assertThat(summary.grossProfit()).isEqualByComparingTo("9.9");
+                assertThat(summary.grossLoss()).isEqualByComparingTo("4");
+                assertThat(summary.netPnl()).isEqualByComparingTo("5.9");
+                assertThat(summary.incompleteFinancialEpisodeCount()).isZero();
+            });
         } finally {
             flyway.clean();
         }

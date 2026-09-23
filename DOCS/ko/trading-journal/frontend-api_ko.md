@@ -254,6 +254,22 @@ One-way `BOTH`에서 한 fill이 0을 넘어 반대 포지션을 열면 종료�
 
 ## 기간 요약과 금융 의미
 
+`GET /summary/symbols`는 요청 파라미터 없이 **현재 보유한 전체 거래일지 데이터**에서 종료된 에피소드만 심볼·손익 자산별로 집계한다. 숨김·중요 상태와 무관하게 모두 포함하며 날짜 필터는 없다. `grossProfit`은 양수 `netPnl`의 합계, `grossLoss`는 음수 `netPnl` 절댓값의 합계, `netPnl`은 부호를 포함한 합계(`grossProfit - grossLoss`)다. `closedEpisodeCount`에는 본전 거래도 포함된다. 손익 자산이 다르면 같은 심볼이라도 별도 항목으로 내려오며 환산하지 않는다. `incompleteFinancialEpisodeCount`가 0보다 크면 다른 자산으로 낸 수수료가 해당 `netPnl`에 포함되지 않은 에피소드가 있다는 뜻이다. 동기화의 에피소드 재구성과 집계 갱신은 같은 트랜잭션에서 이루어지며, 조회는 이미 저장된 심볼별 합계만 읽는다. 기존 보유 에피소드도 DB 마이그레이션 때 집계된다. 종료 거래가 없으면 `items=[]`다.
+
+```json
+{
+  "items": [{
+    "symbol": "BTCUSDT",
+    "pnlAsset": "USDT",
+    "closedEpisodeCount": 3,
+    "grossProfit": 13,
+    "grossLoss": 4,
+    "netPnl": 9,
+    "incompleteFinancialEpisodeCount": 0
+  }]
+}
+```
+
 `GET /summary?from={epochMs}&to={epochMs}`는 실현손익, 수수료, 펀딩, 양수/음수 futures wallet transfer, 순변화와 일별 누적 시계열을 반환한다. Summary만 `from`/`to`가 항상 필수이고 `from` 포함, `to` 미포함, `from < to`, 최대 3 calendar years를 유지한다. 체결 손익·수수료는 fill의 `executedAt`, 펀딩과 futures wallet transfer는 원장 이벤트의 `occurredAt`이 기간에 속하는지를 기준으로 집계한다.
 
 `deposits`와 `withdrawals`는 각 futures wallet transfer의 부호를 **개별 건마다 먼저 구분**한 총액이다. 같은 날 +500과 -300이 있으면 입금 500, 출금 300, 순변화 +200이지 입금 200·출금 0이 아니다. `cumulative`는 차트용 **일별 요약**이며 개별 자금 이동 목록이 아니다.

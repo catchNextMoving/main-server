@@ -76,6 +76,7 @@ public class TradingJournalRetentionService {
             retainedEpisodes, fillById, repository.findFundingEvents(connectionId)
         );
         repository.replaceEpisodes(connectionId, retainedEpisodes, funding);
+        repository.rebuildSymbolSummary(connectionId);
     }
 
     private List<TradingJournalRepository.LedgerRecord> importantFundingEvents(
