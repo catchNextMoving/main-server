@@ -421,7 +421,7 @@ public class TradingJournalQueryService {
             new TradingJournalApiException(HttpStatus.NOT_FOUND, "TRADING_EPISODE_NOT_FOUND",
                 "Trading episode was not found."));
         Instant cutoff = policyService.cutoff(policy, clock.instant());
-        if (episode.openedAt().isBefore(cutoff) && !episode.important()) {
+        if (episode.openedAt().isBefore(cutoff) && !episode.important() && Boolean.TRUE.equals(important)) {
             throw new TradingJournalApiException(HttpStatus.NOT_FOUND, "TRADING_EPISODE_NOT_FOUND",
                 "Trading episode was not found.");
         }
@@ -437,7 +437,12 @@ public class TradingJournalQueryService {
                 null
             );
         }
-        repository.updateEpisodeState(connection.id(), episodeId, important, hidden);
+        try {
+            repository.updateEpisodeState(connection.id(), episodeId, important, hidden);
+        } catch (org.springframework.dao.EmptyResultDataAccessException exception) {
+            throw new TradingJournalApiException(HttpStatus.NOT_FOUND, "TRADING_EPISODE_NOT_FOUND",
+                "Trading episode was not found.");
+        }
         boolean updatedImportant = important == null ? episode.important() : important;
         boolean updatedHidden = hidden == null ? episode.hidden() : hidden;
         long updatedCount = updatedImportant == episode.important()
