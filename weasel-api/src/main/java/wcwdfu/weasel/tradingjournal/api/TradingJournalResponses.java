@@ -32,7 +32,7 @@ public final class TradingJournalResponses {
     public record Sync(
         UUID syncId, String type, String status, Instant from, Instant to,
         int importedFills, int importedLedgerEvents, int importedDeposits, int importedWithdrawals,
-        String errorCode,
+        String errorCode, List<String> enabledPermissions,
         int completedWindows, int totalWindows, List<SyncWindow> windows,
         Instant createdAt, Instant startedAt, Instant completedAt
     ) {

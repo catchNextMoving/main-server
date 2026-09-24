@@ -128,7 +128,16 @@ class TradingJournalRepositoryIntegrationTest {
             assertThat(repository.findActiveJobId(connectionId)).contains(jobId);
             assertThat(repository.findDownloadWindows(jobId)).extracting(
                 TradingJournalRepository.DownloadWindowRecord::kind
-            ).containsExactly("TRADE", "INCOME");
+            ).containsExactlyInAnyOrder("TRADE", "INCOME");
+            repository.failJob(jobId, "BINANCE_API_KEY_UNSAFE_PERMISSIONS",
+                List.of("enableFutures", "enableWithdrawals"));
+            assertThat(repository.findJob(connectionId, jobId).orElseThrow()).satisfies(job -> {
+                assertThat(job.status()).isEqualTo("FAILED");
+                assertThat(job.errorCode()).isEqualTo("BINANCE_API_KEY_UNSAFE_PERMISSIONS");
+                assertThat(job.enabledPermissions()).containsExactly("enableFutures", "enableWithdrawals");
+            });
+            assertThat(repository.resumeJob(jobId)).isTrue();
+            assertThat(repository.findJob(connectionId, jobId).orElseThrow().enabledPermissions()).isEmpty();
 
             PositionEpisodeReconstructor reconstructor = new PositionEpisodeReconstructor();
             var drafts = reconstructor.reconstruct(repository.findAllFills(connectionId));

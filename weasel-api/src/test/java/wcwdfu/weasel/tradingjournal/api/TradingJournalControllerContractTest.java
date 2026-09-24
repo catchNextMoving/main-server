@@ -41,6 +41,57 @@ import wcwdfu.weasel.user.account.service.UserAccountService;
 class TradingJournalControllerContractTest {
 
     @Test
+    void unsafeApiKeyReturnsEnabledPermissionsWithoutCredentials() throws Exception {
+        UserAccountService users = mock(UserAccountService.class);
+        UserAccount user = mock(UserAccount.class);
+        when(user.getId()).thenReturn(7L);
+        when(users.getByGoogleSubOrThrow(any())).thenReturn(user);
+        TradingJournalSyncService sync = mock(TradingJournalSyncService.class);
+        when(sync.connect(7L, "api-key", "api-secret")).thenThrow(new TradingJournalApiException(
+            org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY, "BINANCE_API_KEY_UNSAFE_PERMISSIONS",
+            "Turn off trading and withdrawal permissions in Binance, then register or retry this API key.",
+            Map.of("enabledPermissions", List.of("enableFutures", "enableWithdrawals")), null
+        ));
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new TradingJournalController(
+            users, mock(TradingJournalRepository.class), sync, mock(TradingJournalQueryService.class)
+        )).setControllerAdvice(new TradingJournalApiExceptionHandler())
+            .setCustomArgumentResolvers(new OAuth2PrincipalResolver()).build();
+
+        mvc.perform(post("/api/v1/trading-journal/connection")
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content("{\"apiKey\":\"api-key\",\"apiSecret\":\"api-secret\"}"))
+            .andExpect(status().isUnprocessableEntity())
+            .andExpect(jsonPath("$.code").value("BINANCE_API_KEY_UNSAFE_PERMISSIONS"))
+            .andExpect(jsonPath("$.details.enabledPermissions[0]").value("enableFutures"))
+            .andExpect(jsonPath("$.details.enabledPermissions[1]").value("enableWithdrawals"))
+            .andExpect(result -> assertThat(result.getResponse().getContentAsString())
+                .doesNotContain("api-key", "api-secret"));
+    }
+
+    @Test
+    void syncStartRejectsPermissionsChangedAfterConnection() throws Exception {
+        UserAccountService users = mock(UserAccountService.class);
+        UserAccount user = mock(UserAccount.class);
+        when(user.getId()).thenReturn(7L);
+        when(users.getByGoogleSubOrThrow(any())).thenReturn(user);
+        TradingJournalSyncService sync = mock(TradingJournalSyncService.class);
+        when(sync.start(org.mockito.ArgumentMatchers.eq(7L), any())).thenThrow(new TradingJournalApiException(
+            org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY, "BINANCE_API_KEY_UNSAFE_PERMISSIONS",
+            "Turn off trading, withdrawal, and transfer permissions in Binance, then retry the sync.",
+            Map.of("enabledPermissions", List.of("enableSpotAndMarginTrading")), null
+        ));
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new TradingJournalController(
+            users, mock(TradingJournalRepository.class), sync, mock(TradingJournalQueryService.class)
+        )).setControllerAdvice(new TradingJournalApiExceptionHandler())
+            .setCustomArgumentResolvers(new OAuth2PrincipalResolver()).build();
+
+        mvc.perform(post("/api/v1/trading-journal/sync"))
+            .andExpect(status().isUnprocessableEntity())
+            .andExpect(jsonPath("$.code").value("BINANCE_API_KEY_UNSAFE_PERMISSIONS"))
+            .andExpect(jsonPath("$.details.enabledPermissions[0]").value("enableSpotAndMarginTrading"));
+    }
+
+    @Test
     void duplicateBinanceAccountReturnsConflictWithoutExposingTheOwnerOrCredentials() throws Exception {
         UserAccountService users = mock(UserAccountService.class);
         UserAccount user = mock(UserAccount.class);

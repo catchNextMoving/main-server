@@ -94,7 +94,7 @@ public class TradingJournalQueryService {
         return new TradingJournalResponses.Sync(
             job.id(), job.type(), job.status(), job.from(), job.to(), job.importedFills(),
             job.importedLedgerEvents(), job.importedDeposits(), job.importedWithdrawals(),
-            job.errorCode(), completedWindows, windows.size(), windows,
+            job.errorCode(), job.enabledPermissions(), completedWindows, windows.size(), windows,
             job.createdAt(), job.startedAt(), job.completedAt()
         );
     }

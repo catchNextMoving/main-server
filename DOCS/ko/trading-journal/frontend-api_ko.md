@@ -4,18 +4,21 @@
 
 모든 경로는 `/api/v1/trading-journal` 아래에 있고 로그인 세션과 SPA CSRF 계약을 사용한다. MVP 시장은 Binance USDⓈ-M Futures다. API key와 secret은 응답·로그에 포함하지 않고 AES-256-GCM 암호문으로만 저장한다. `TRADING_JOURNAL_ENCRYPTION_KEY`는 base64 32-byte 값이어야 하며 누락·복호화 실패 시 연결/동기화를 안전하게 거부한다.
 
-사용자는 Binance에서 **거래 및 출금 권한을 끈 조회 전용 key**를 발급해야 한다. 서버는 USD-M 계정 조회와 Wallet `apiRestrictions.enableReading=true`를 모두 확인한다. 거래·출금 권한은 요구하지 않으며 사용자는 Binance 콘솔에서도 해당 권한이 꺼져 있는지 확인해야 한다.
+사용자는 Binance에서 **거래·출금·자금 이동 권한을 모두 끈 조회 전용 key**를 발급해야 한다. 서버는 USD-M 계정 조회와 Wallet `apiRestrictions`의 읽기 권한 및 쓰기 권한 플래그를 확인한다. 연결할 때와 동기화 시작 시 검사하며, 실행 중에도 각 수집 구간·archive 폴링·최근 체결 대조·재구성 전에 다시 검사한다. 확인 응답이 불완전하거나 검사에 실패하면 안전하게 중단한다.
 
 현재 연결 모델은 사용자당 `BINANCE + USD_M_FUTURES` 연결을 최대 1개 허용한다. 같은 사용자가 다시 연결하면 기존 연결의 자격 증명을 교체한다. Binance USDⓈ-M 잔고 조회의 `accountAlias`로 계정을 식별하므로, 다른 API key를 사용하더라도 활성 연결이 다른 캐넥트 계정에 있으면 등록을 거절한다. 식별값과 기존 소유자 정보는 API 응답에 포함하지 않는다. 연결, 동기화 상태, 에피소드 목록·상세·메모·중요·숨김, 원장은 모두 로그인한 `userAccountId`의 연결 ID로 범위를 제한하며 다른 사용자의 ID를 전달해도 조회하거나 수정할 수 없다.
 
 ## 연결과 동기화
 
 - `POST /connection`: `{"apiKey":"...","apiSecret":"..."}`로 연결한다.
+- 쓰기 권한이 켜져 있으면 연결과 동기화 시작을 거절한다: `422 BINANCE_API_KEY_UNSAFE_PERMISSIONS`, `details.enabledPermissions`에는 Binance의 활성 권한 필드명 배열이 담긴다. 프론트는 "바이낸스에서 거래/출금/자금 이동 권한을 끈 뒤 다시 등록하거나 동기화하세요"를 안내한다. 검사 대상은 `enableWithdrawals`, `enableSpotAndMarginTrading`, `enableFutures`, `enableMargin`, `enableInternalTransfer`, `permitsUniversalTransfer`, `enableVanillaOptions`, `enableFixApiTrade`, `enablePortfolioMarginTrading`이다. 핵심 권한 필드가 누락된 응답은 `BINANCE_API_KEY_PERMISSIONS_INVALID`로 거절한다.
 - 이미 다른 캐넥트 계정에 연결된 바이낸스 계정이면 `409 TRADING_BINANCE_ACCOUNT_ALREADY_CONNECTED`와 `details={}`를 반환한다. 기존 연결의 식별값을 확인할 수 없으면 중복 여부를 추측하지 않고 `503 TRADING_BINANCE_ACCOUNT_VERIFICATION_UNAVAILABLE`로 등록을 중단한다.
 - `GET /connection`: `exchange`, `marketType`, API key 원문을 포함하지 않는 SHA-256 fingerprint, `status`, `lastSyncedAt`, `connectedAt`, 실행 중인 `activeSyncId`, 월 한도 대기 중인 `resumableSyncId`, `journalTier`, `limits`를 반환한다.
 - `DELETE /connection`: `204`. 암호문을 즉시 파기하고 계정 점유를 해제하되 이미 가져온 fills, 원장, 에피소드, 메모는 보존한다.
 - `POST /sync`: `202`와 sync 상태를 반환한다.
 - `GET /sync/{syncId}`: `QUEUED | RUNNING | WAITING_QUOTA | COMPLETED | FAILED`와 `completedWindows`, `totalWindows`, `windows`를 조회한다. 각 window는 `kind(TRADE|INCOME|DEPOSIT|WITHDRAWAL)`, 범위, 상태, 시도 횟수, 공개 오류 코드를 포함한다.
+
+동기화 실행 중 권한이 켜지면 다음 검사 지점에서 추가 수집을 중단하고 작업을 `FAILED`로 표시한다. `GET /sync/{syncId}`의 `errorCode=BINANCE_API_KEY_UNSAFE_PERMISSIONS`와 `enabledPermissions`로 이유를 전달한다. 이미 저장된 데이터와 재개 가능한 window는 유지하며, Binance에서 해당 권한을 끈 뒤 동기화를 다시 요청하면 재검사 후 재시도한다. 권한 검사는 각 Binance 요청과 원자적으로 묶을 수 없으므로, 권한 변경 직후부터 다음 검사 전까지의 짧은 구간은 실시간 차단을 보장하지 않는다.
 
 ```json
 {
@@ -28,7 +31,8 @@
   "importedLedgerEvents": 0,
   "importedDeposits": 0,
   "importedWithdrawals": 0,
-  "errorCode": null
+  "errorCode": null,
+  "enabledPermissions": []
 }
 ```
 

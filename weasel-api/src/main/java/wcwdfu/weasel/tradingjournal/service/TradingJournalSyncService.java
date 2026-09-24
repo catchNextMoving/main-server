@@ -26,6 +26,7 @@ import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.DownloadWindo
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.DownloadWindowRecord;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.UnidentifiedConnectionRecord;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceJournalClientException;
+import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUnsafeApiKeyPermissionsException;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient.ArchiveStatus;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient.Credentials;
@@ -80,10 +81,10 @@ public class TradingJournalSyncService {
         Credentials credentials = new Credentials(apiKey.trim(), apiSecret.trim());
         var encryptedKey = cipher.encrypt(credentials.apiKey());
         var encryptedSecret = cipher.encrypt(credentials.apiSecret());
+        validatePermission(credentials);
         String accountAlias;
         try {
             client.validateCredentials(credentials);
-            walletClient.validateReadPermission(credentials);
             accountAlias = client.accountAlias(credentials);
         } catch (RuntimeException exception) {
             throw new TradingJournalApiException(HttpStatus.BAD_GATEWAY, "BINANCE_CREDENTIAL_VALIDATION_FAILED",
@@ -130,6 +131,7 @@ public class TradingJournalSyncService {
                 null
             );
         });
+        validatePermission(decrypt(connection));
         var waitingJobId = repository.findWaitingFullJobId(connection.id());
         if (waitingJobId.isPresent()) {
             UUID jobId = waitingJobId.get();
@@ -250,6 +252,7 @@ public class TradingJournalSyncService {
         try {
             ConnectionRecord connection = repository.findConnectionById(connectionId).orElseThrow();
             Credentials credentials = decrypt(connection);
+            walletClient.validateReadOnlyPermission(credentials);
             boolean quotaReached = false;
             Instant partialCoverageFrom = null;
             for (DownloadWindowRecord window : windows) {
@@ -257,10 +260,12 @@ public class TradingJournalSyncService {
                 if ("DEPOSIT".equals(window.kind()) || "WITHDRAWAL".equals(window.kind())) {
                     if (quotaReached && (partialCoverageFrom == null
                         || window.to().isBefore(partialCoverageFrom))) continue;
+                    walletClient.validateReadOnlyPermission(credentials);
                     importWalletWindow(jobId, connectionId, window, credentials);
                     continue;
                 }
                 if (quotaReached) continue;
+                walletClient.validateReadOnlyPermission(credentials);
                 // The archive API has a small monthly request quota. Recent incremental data
                 // is available from paginated REST endpoints instead.
                 if (!fullSync && !window.from().isBefore(Instant.now().minus(Duration.ofDays(89)))) {
@@ -320,6 +325,7 @@ public class TradingJournalSyncService {
                 return;
             }
             stage = "RECONCILE";
+            walletClient.validateReadOnlyPermission(credentials);
             boolean recentGap = fullSync && coverageTo.isBefore(retentionAt)
                 && !coverageTo.isBefore(retentionAt.minus(Duration.ofDays(89)));
             Instant gapFrom = recentGap ? coverageTo.minus(Duration.ofMinutes(5)) : null;
@@ -345,6 +351,7 @@ public class TradingJournalSyncService {
                 symbols.addAll(client.tradedSymbols(recent, credentials));
                 int recovered = 0;
                 for (String symbol : symbols) {
+                    walletClient.validateReadOnlyPermission(credentials);
                     recovered += repository.saveFills(connectionId, client.trades(symbol, recent, credentials));
                 }
                 repository.addImportedCounts(jobId, recovered, 0, 0, 0);
@@ -353,8 +360,10 @@ public class TradingJournalSyncService {
             }
             if (recentGap) coverageTo = retentionAt;
             stage = "REBUILD";
+            walletClient.validateReadOnlyPermission(credentials);
             retentionService.applyAndRebuild(connectionId, policy, retentionAt);
             stage = "COMPLETE";
+            walletClient.validateReadOnlyPermission(credentials);
             if (quotaReached) {
                 repository.waitForArchiveQuota(jobId, connectionId, partialCoverageFrom, coverageTo);
             } else {
@@ -364,14 +373,17 @@ public class TradingJournalSyncService {
         } catch (RuntimeException exception) {
             String code = exception instanceof BinanceJournalClientException clientException
                 ? clientException.getCode() : "TRADING_SYNC_FAILED";
-            if ("IMPORT".equals(stage) || "RECONCILE".equals(stage)) {
+            if ("IMPORT".equals(stage) || "RECONCILE".equals(stage)
+                || exception instanceof BinanceJournalClientException) {
                 log.error("Trading journal sync failed during {}. syncId={} code={} exceptionType={}",
                     stage, jobId, code, exception.getClass().getName());
             } else {
                 log.error("Trading journal sync failed during {}. syncId={} code={}",
                     stage, jobId, code, exception);
             }
-            repository.failJob(jobId, code);
+            List<String> enabledPermissions = exception instanceof BinanceUnsafeApiKeyPermissionsException unsafe
+                ? unsafe.getEnabledPermissions() : List.of();
+            repository.failJob(jobId, code, enabledPermissions);
         }
     }
 
@@ -414,6 +426,7 @@ public class TradingJournalSyncService {
 
     private byte[] awaitArchive(String kind, String id, Credentials credentials) {
         for (int attempt = 0; attempt < pollAttempts; attempt++) {
+            walletClient.validateReadOnlyPermission(credentials);
             ArchiveStatus status = client.archiveStatus(kind, id, credentials);
             if (status.ready()) return client.downloadArchive(status.url());
             try {
@@ -435,6 +448,23 @@ public class TradingJournalSyncService {
             cipher.decrypt(connection.encryptedApiKey(), connection.apiKeyIv()),
             cipher.decrypt(connection.encryptedSecret(), connection.secretIv())
         );
+    }
+
+    private TradingJournalApiException unsafePermissions(BinanceUnsafeApiKeyPermissionsException exception) {
+        return new TradingJournalApiException(HttpStatus.UNPROCESSABLE_ENTITY, exception.getCode(),
+            "Turn off trading, withdrawal, and transfer permissions in Binance, then register or retry this API key.",
+            Map.of("enabledPermissions", exception.getEnabledPermissions()), exception);
+    }
+
+    private void validatePermission(Credentials credentials) {
+        try {
+            walletClient.validateReadOnlyPermission(credentials);
+        } catch (BinanceUnsafeApiKeyPermissionsException exception) {
+            throw unsafePermissions(exception);
+        } catch (BinanceJournalClientException exception) {
+            throw new TradingJournalApiException(HttpStatus.BAD_GATEWAY, exception.getCode(),
+                "Binance API key permissions could not be verified.", Map.of(), exception);
+        }
     }
 
 }
