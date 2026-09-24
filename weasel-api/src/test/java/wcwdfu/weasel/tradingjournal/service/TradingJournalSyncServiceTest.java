@@ -6,6 +6,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -31,6 +33,7 @@ import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.DownloadWindo
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.UnidentifiedConnectionRecord;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ImportedFill;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient;
+import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUnsafeApiKeyPermissionsException;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient.InstantRange;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceWalletUserDataClient;
 import wcwdfu.weasel.tradingjournal.security.TradingCredentialCipher;
@@ -38,6 +41,73 @@ import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalP
 import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalTier;
 
 class TradingJournalSyncServiceTest {
+
+    @Test
+    void refusesUnsafeKeyBeforeSavingConnectionAndReportsEnabledPermissions() {
+        TradingJournalRepository repository = mock(TradingJournalRepository.class);
+        BinanceWalletUserDataClient walletClient = mock(BinanceWalletUserDataClient.class);
+        TradingJournalSyncService service = service(repository, testCipher(), mock(BinanceUsdmUserDataClient.class),
+            walletClient, mock(TradingJournalPolicyService.class), mock(TradingJournalRetentionService.class),
+            new AtomicReference<>());
+        doThrow(new BinanceUnsafeApiKeyPermissionsException(List.of("enableWithdrawals")))
+            .when(walletClient).validateReadOnlyPermission(any());
+
+        assertThatThrownBy(() -> service.connect(7L, "key", "secret"))
+            .isInstanceOfSatisfying(TradingJournalApiException.class, exception -> {
+                assertThat(exception.getCode()).isEqualTo("BINANCE_API_KEY_UNSAFE_PERMISSIONS");
+                assertThat(exception.getDetails()).containsEntry("enabledPermissions", List.of("enableWithdrawals"));
+            });
+        verify(repository, never()).upsertConnection(anyLong(), any(), any(), any(), any(), anyString(), anyString());
+    }
+
+    @Test
+    void refusesSyncStartWhenPermissionsChangedWithoutCreatingAJob() {
+        TradingJournalRepository repository = mock(TradingJournalRepository.class);
+        BinanceWalletUserDataClient walletClient = mock(BinanceWalletUserDataClient.class);
+        TradingCredentialCipher cipher = mock(TradingCredentialCipher.class);
+        connection(repository, null);
+        when(cipher.decrypt(any(byte[].class), any(byte[].class))).thenReturn("key", "secret");
+        doThrow(new BinanceUnsafeApiKeyPermissionsException(List.of("enableFutures")))
+            .when(walletClient).validateReadOnlyPermission(any());
+        TradingJournalSyncService service = service(repository, cipher, mock(BinanceUsdmUserDataClient.class),
+            walletClient, mock(TradingJournalPolicyService.class), mock(TradingJournalRetentionService.class),
+            new AtomicReference<>());
+
+        assertThatThrownBy(() -> service.start(7L, Instant.now()))
+            .isInstanceOfSatisfying(TradingJournalApiException.class, exception -> {
+                assertThat(exception.getCode()).isEqualTo("BINANCE_API_KEY_UNSAFE_PERMISSIONS");
+                assertThat(exception.getDetails()).containsEntry("enabledPermissions", List.of("enableFutures"));
+            });
+        verify(repository, never()).createJob(any(), anyLong(), anyString(), any(), any());
+    }
+
+    @Test
+    void stopsRunningSyncWhenPermissionsChangeBeforeImport() {
+        TradingJournalRepository repository = mock(TradingJournalRepository.class);
+        BinanceWalletUserDataClient walletClient = mock(BinanceWalletUserDataClient.class);
+        TradingCredentialCipher cipher = mock(TradingCredentialCipher.class);
+        BinanceUsdmUserDataClient client = mock(BinanceUsdmUserDataClient.class);
+        TradingJournalPolicyService policyService = mock(TradingJournalPolicyService.class);
+        AtomicReference<Runnable> submitted = new AtomicReference<>();
+        Instant now = Instant.parse("2026-09-21T00:00:00Z");
+        ConnectionRecord connected = connection(repository, null);
+        when(repository.findConnectionById(connected.id())).thenReturn(Optional.of(connected));
+        when(repository.findConnectionCoverage(connected.id())).thenReturn(new ConnectionCoverageRecord(null, null, null));
+        when(policyService.resolve(7L)).thenReturn(new JournalPolicy(JournalTier.FREE, 3, 50_000, 100_000));
+        when(policyService.cutoff(any(), any())).thenReturn(now.minus(Duration.ofDays(365)));
+        when(cipher.decrypt(any(byte[].class), any(byte[].class))).thenReturn("key", "secret");
+        doNothing().doNothing().doThrow(new BinanceUnsafeApiKeyPermissionsException(List.of("enableWithdrawals")))
+            .when(walletClient).validateReadOnlyPermission(any());
+        TradingJournalSyncService service = service(repository, cipher, client, walletClient, policyService,
+            mock(TradingJournalRetentionService.class), submitted);
+
+        UUID jobId = service.start(7L, now);
+        submitted.get().run();
+
+        verify(repository).failJob(jobId, "BINANCE_API_KEY_UNSAFE_PERMISSIONS", List.of("enableWithdrawals"));
+        verify(client, never()).requestArchive(anyString(), anyLong(), anyLong(), any());
+        verify(walletClient, never()).deposits(any(), any(), any());
+    }
 
     @Test
     void anotherUserCannotConnectTheSameBinanceAccountWithADifferentApiKey() {
@@ -319,7 +389,7 @@ class TradingJournalSyncServiceTest {
         submitted.get().run();
 
         verify(repository).waitForArchiveQuota(jobId, 9L, null, now);
-        verify(repository, never()).failJob(any(), anyString());
+        verify(repository, never()).failJob(any(), anyString(), any());
         verify(client, never()).requestArchive(anyString(), anyLong(), anyLong(), any());
     }
 
@@ -362,7 +432,7 @@ class TradingJournalSyncServiceTest {
 
         verify(retentionService).applyAndRebuild(9L, new JournalPolicy(JournalTier.PAID, 6, 150_000, 300_000), now);
         verify(repository).waitForArchiveQuota(jobId, 9L, recentFrom, now);
-        verify(repository, never()).failJob(any(), anyString());
+        verify(repository, never()).failJob(any(), anyString(), any());
         verify(repository, never()).createJob(any(), anyLong(), anyString(), any(), any());
 
         when(repository.reserveArchiveRequest(anyLong(), anyString(), any())).thenReturn(true);

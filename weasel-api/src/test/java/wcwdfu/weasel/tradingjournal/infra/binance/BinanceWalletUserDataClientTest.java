@@ -1,6 +1,7 @@
 package wcwdfu.weasel.tradingjournal.infra.binance;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
@@ -11,6 +12,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -38,14 +40,60 @@ class BinanceWalletUserDataClientTest {
         List<String> queries = new ArrayList<>();
         server.createContext("/sapi/v1/account/apiRestrictions", exchange -> {
             queries.add(exchange.getRequestURI().getRawQuery());
-            respond(exchange, "{\"enableReading\":true,\"enableFutures\":false,\"enableWithdrawals\":false}");
+            respond(exchange, "{\"enableReading\":true,\"enableFutures\":false,"
+                + "\"enableWithdrawals\":false,\"enableSpotAndMarginTrading\":false}");
         });
 
-        client().validateReadPermission(new Credentials("read-key", "top-secret"));
+        client().validateReadOnlyPermission(new Credentials("read-key", "top-secret"));
 
         assertThat(queries).singleElement().asString()
             .contains("recvWindow=5000", "timestamp=1000", "signature=")
             .doesNotContain("top-secret");
+    }
+
+    @Test
+    void rejectsEveryEnabledWritePermissionAndReportsItsFieldName() {
+        AtomicReference<String> enabledField = new AtomicReference<>();
+        server.createContext("/sapi/v1/account/apiRestrictions", exchange -> {
+            String field = enabledField.get();
+            String extra = List.of("enableWithdrawals", "enableSpotAndMarginTrading", "enableFutures")
+                .contains(field) ? "" : ",\"" + field + "\":true";
+            respond(exchange, "{\"enableReading\":true,\"enableWithdrawals\":"
+                + "enableWithdrawals".equals(field) + ",\"enableSpotAndMarginTrading\":"
+                + "enableSpotAndMarginTrading".equals(field) + ",\"enableFutures\":"
+                + "enableFutures".equals(field) + extra + "}");
+        });
+        for (String field : List.of("enableWithdrawals", "enableSpotAndMarginTrading", "enableFutures",
+            "enableMargin", "enableInternalTransfer", "permitsUniversalTransfer", "enableVanillaOptions",
+            "enableFixApiTrade", "enablePortfolioMarginTrading")) {
+            enabledField.set(field);
+
+            assertThatThrownBy(() -> client().validateReadOnlyPermission(new Credentials("key", "secret")))
+                .isInstanceOfSatisfying(BinanceUnsafeApiKeyPermissionsException.class,
+                    exception -> assertThat(exception.getEnabledPermissions()).containsExactly(field));
+        }
+    }
+
+    @Test
+    void rejectsMissingCorePermissionFieldsInsteadOfAssumingTheyAreDisabled() {
+        server.createContext("/sapi/v1/account/apiRestrictions", exchange ->
+            respond(exchange, "{\"enableReading\":true}"));
+
+        assertThatThrownBy(() -> client().validateReadOnlyPermission(new Credentials("key", "secret")))
+            .isInstanceOfSatisfying(BinanceJournalClientException.class,
+                exception -> assertThat(exception.getCode()).isEqualTo("BINANCE_API_KEY_PERMISSIONS_INVALID"));
+    }
+
+    @Test
+    void rejectsMalformedWritePermissionInsteadOfTreatingItAsFalse() {
+        server.createContext("/sapi/v1/account/apiRestrictions", exchange -> respond(exchange,
+            "{\"enableReading\":true,\"enableWithdrawals\":false,"
+                + "\"enableSpotAndMarginTrading\":false,\"enableFutures\":false,"
+                + "\"enableInternalTransfer\":\"unknown\"}"));
+
+        assertThatThrownBy(() -> client().validateReadOnlyPermission(new Credentials("key", "secret")))
+            .isInstanceOfSatisfying(BinanceJournalClientException.class,
+                exception -> assertThat(exception.getCode()).isEqualTo("BINANCE_API_KEY_PERMISSIONS_INVALID"));
     }
 
     @Test

@@ -225,14 +225,15 @@ public class TradingJournalRepository {
         List<SyncJobRecord> results = jdbc.query("""
             select id, sync_type, status, requested_from, requested_to, imported_fill_count,
                    imported_ledger_count, imported_deposit_count, imported_withdrawal_count,
-                   error_code, created_at, started_at, completed_at
+                   error_code, error_permission_types, created_at, started_at, completed_at
             from trading_sync_job where connection_id = ? and id = ?
             """, (rs, row) -> new SyncJobRecord(
                 rs.getObject("id", UUID.class), rs.getString("sync_type"), rs.getString("status"),
                 instant(rs, "requested_from"), instant(rs, "requested_to"),
                 rs.getInt("imported_fill_count"), rs.getInt("imported_ledger_count"),
                 rs.getInt("imported_deposit_count"), rs.getInt("imported_withdrawal_count"),
-                rs.getString("error_code"), instant(rs, "created_at"), nullableInstant(rs, "started_at"),
+                rs.getString("error_code"), permissionTypes(rs.getString("error_permission_types")),
+                instant(rs, "created_at"), nullableInstant(rs, "started_at"),
                 nullableInstant(rs, "completed_at")
             ), connectionId, jobId);
         return results.stream().findFirst();
@@ -280,14 +281,15 @@ public class TradingJournalRepository {
 
     public boolean resumeJob(UUID jobId) {
         return jdbc.update("""
-            update trading_sync_job set status = 'QUEUED', error_code = null, completed_at = null
+            update trading_sync_job set status = 'QUEUED', error_code = null,
+                error_permission_types = null, completed_at = null
             where id = ? and status in ('FAILED', 'WAITING_QUOTA')
             """, jobId) == 1;
     }
 
     public void markJobRunning(UUID jobId) {
         jdbc.update("""
-            update trading_sync_job set status = 'RUNNING', error_code = null,
+            update trading_sync_job set status = 'RUNNING', error_code = null, error_permission_types = null,
                 started_at = current_timestamp, completed_at = null where id = ?
             """, jobId);
     }
@@ -333,6 +335,7 @@ public class TradingJournalRepository {
     ) {
         jdbc.update("""
             update trading_sync_job set status = 'COMPLETED', error_code = null,
+                error_permission_types = null,
                 completed_at = current_timestamp where id = ?
             """, jobId);
         jdbc.update("""
@@ -366,10 +369,15 @@ public class TradingJournalRepository {
             ), connectionId);
     }
 
-    public void failJob(UUID jobId, String code) {
+    public void failJob(UUID jobId, String code, List<String> enabledPermissions) {
         jdbc.update("""
-            update trading_sync_job set status = 'FAILED', error_code = ?, completed_at = current_timestamp where id = ?
-            """, code, jobId);
+            update trading_sync_job set status = 'FAILED', error_code = ?, error_permission_types = ?,
+                completed_at = current_timestamp where id = ?
+            """, code, enabledPermissions.isEmpty() ? null : String.join(",", enabledPermissions), jobId);
+    }
+
+    private List<String> permissionTypes(String value) {
+        return value == null || value.isBlank() ? List.of() : List.of(value.split(","));
     }
 
     public Optional<Long> resolveMarketSymbolId(String symbol) {
@@ -1421,7 +1429,8 @@ public class TradingJournalRepository {
     public record SyncJobRecord(
         UUID id, String type, String status, Instant from, Instant to, int importedFills,
         int importedLedgerEvents, int importedDeposits, int importedWithdrawals,
-        String errorCode, Instant createdAt, Instant startedAt, Instant completedAt
+        String errorCode, List<String> enabledPermissions,
+        Instant createdAt, Instant startedAt, Instant completedAt
     ) {
     }
 
@@ -1439,6 +1448,7 @@ public class TradingJournalRepository {
     public void waitForArchiveQuota(UUID jobId, long connectionId, Instant coverageFrom, Instant coverageTo) {
         jdbc.update("""
             update trading_sync_job set status = 'WAITING_QUOTA', error_code = null,
+                error_permission_types = null,
                 completed_at = null where id = ?
             """, jobId);
         if (coverageFrom == null) return;

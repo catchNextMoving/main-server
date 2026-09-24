@@ -23,6 +23,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import tools.jackson.databind.JsonNode;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ImportedWalletTransaction;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient.Credentials;
@@ -32,6 +33,11 @@ public class BinanceWalletUserDataClient {
 
     static final int PAGE_LIMIT = 1_000;
     private static final DateTimeFormatter BINANCE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final List<String> WRITE_PERMISSIONS = List.of(
+        "enableWithdrawals", "enableSpotAndMarginTrading", "enableFutures", "enableMargin",
+        "enableInternalTransfer", "permitsUniversalTransfer", "enableVanillaOptions",
+        "enableFixApiTrade", "enablePortfolioMarginTrading"
+    );
 
     private final RestClient restClient;
     private final Clock clock;
@@ -51,9 +57,29 @@ public class BinanceWalletUserDataClient {
         this.restClient = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
     }
 
-    public void validateReadPermission(Credentials credentials) {
-        JsonNode response = signedGet("/sapi/v1/account/apiRestrictions", Map.of("recvWindow", "5000"), credentials);
-        if (response == null || !response.path("enableReading").asBoolean(false)) {
+    public void validateReadOnlyPermission(Credentials credentials) {
+        JsonNode response;
+        try {
+            response = signedGet("/sapi/v1/account/apiRestrictions", Map.of("recvWindow", "5000"), credentials);
+        } catch (RestClientException exception) {
+            throw new BinanceJournalClientException("BINANCE_API_KEY_PERMISSION_CHECK_FAILED", exception);
+        }
+        if (response == null) throw new BinanceJournalClientException("BINANCE_API_KEY_PERMISSIONS_INVALID");
+        for (String required : List.of("enableWithdrawals", "enableSpotAndMarginTrading", "enableFutures")) {
+            if (!response.has(required) || !response.path(required).isBoolean()) {
+                throw new BinanceJournalClientException("BINANCE_API_KEY_PERMISSIONS_INVALID");
+            }
+        }
+        for (String permission : WRITE_PERMISSIONS) {
+            if (response.has(permission) && !response.path(permission).isBoolean()) {
+                throw new BinanceJournalClientException("BINANCE_API_KEY_PERMISSIONS_INVALID");
+            }
+        }
+        List<String> enabled = WRITE_PERMISSIONS.stream()
+            .filter(permission -> response.path(permission).asBoolean(false))
+            .toList();
+        if (!enabled.isEmpty()) throw new BinanceUnsafeApiKeyPermissionsException(enabled);
+        if (!response.path("enableReading").asBoolean(false)) {
             throw new BinanceJournalClientException("BINANCE_WALLET_READING_REQUIRED");
         }
     }

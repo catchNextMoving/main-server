@@ -21,6 +21,8 @@ The current model allows at most one `BINANCE + USD_M_FUTURES` connection per us
 - `GET /summary` or `GET /summary?from={epochMs}&to={epochMs}`
 - `GET /summary/symbols`
 
+Connections require a read-only Binance key. The server checks `apiRestrictions` at connection, sync start, and repeatedly during import. Enabled trading, withdrawal, or transfer permissions cause `422 BINANCE_API_KEY_UNSAFE_PERMISSIONS` with `details.enabledPermissions` (Binance field names) on connection or sync start. Missing core permission fields fail closed with `BINANCE_API_KEY_PERMISSIONS_INVALID`. If permissions change while a sync runs, it stops at the next check and `GET /sync/{syncId}` reports `FAILED`, `errorCode=BINANCE_API_KEY_UNSAFE_PERMISSIONS`, and `enabledPermissions`. Imported data is retained; disable those permissions in Binance and retry the sync. Checks cannot atomically guard every Binance request against a simultaneous permission change.
+
 Disconnecting destroys credential ciphertext and releases account ownership, but retains imported fills, ledger entries, episodes, and notes.
 
 An initial sync fixes its upper bound at the current journal tier's retention cutoff. Trade and income data use archive windows of at most one year. Actual crypto deposits and withdrawals use separate 89-day Wallet API windows and paginate each window with `limit=1000` and `offset` until an empty page. An ambiguous archive request failure is not automatically retried because it can consume the monthly quota. Re-imports are idempotent through exchange identity keys.
