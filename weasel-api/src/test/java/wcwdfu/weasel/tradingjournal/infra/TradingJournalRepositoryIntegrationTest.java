@@ -185,10 +185,21 @@ class TradingJournalRepositoryIntegrationTest {
                 connectionId, calendarFrom, calendarTo, "BTCUSDT", "BOTH", null,
                 true, "VISIBLE", "Asia/Seoul"
             )).isEmpty();
-            repository.completeJob(jobId, connectionId, "FREE", from, to);
+            repository.completeJob(jobId, connectionId, "FREE", 3, from, to);
             assertThat(repository.findConnectionCoverage(connectionId)).satisfies(coverage -> {
                 assertThat(coverage.lastSyncedJournalTier()).isEqualTo("FREE");
+                assertThat(coverage.historyYears()).isEqualTo(3);
                 assertThat(coverage.coverageFrom()).isEqualTo(from);
+                assertThat(coverage.coverageTo()).isEqualTo(to);
+            });
+            assertThat(repository.findConnectionById(connectionId).orElseThrow().lastSyncedAt()).isEqualTo(to);
+            UUID backfillJob = UUID.randomUUID();
+            Instant olderFrom = Instant.parse("2020-01-01T00:00:00Z");
+            repository.createJob(backfillJob, connectionId, "BACKFILL", olderFrom, from.minusMillis(1));
+            repository.completeJob(backfillJob, connectionId, "PAID", 6, olderFrom, from.minusMillis(1));
+            assertThat(repository.findConnectionCoverage(connectionId)).satisfies(coverage -> {
+                assertThat(coverage.historyYears()).isEqualTo(6);
+                assertThat(coverage.coverageFrom()).isEqualTo(olderFrom);
                 assertThat(coverage.coverageTo()).isEqualTo(to);
             });
             assertThat(repository.findConnectionById(connectionId).orElseThrow().lastSyncedAt()).isEqualTo(to);
@@ -607,7 +618,7 @@ class TradingJournalRepositoryIntegrationTest {
             Instant from = Instant.parse("2026-01-01T00:00:00Z");
             Instant to = Instant.parse("2026-01-02T00:00:00Z");
             repository.createJob(lateJob, first, "INCREMENTAL", from, to);
-            repository.completeJob(lateJob, first, "FREE", from, to);
+            repository.completeJob(lateJob, first, "FREE", 3, from, to);
             assertThat(jdbc.queryForObject(
                 "select status from trading_exchange_connection where id = ?", String.class, first
             )).isEqualTo("DISABLED");

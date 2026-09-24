@@ -20,6 +20,7 @@ public final class TradingJournalResponses {
         Instant lastSyncedAt,
         Instant connectedAt,
         UUID activeSyncId,
+        UUID resumableSyncId,
         String journalTier,
         JournalLimits limits
     ) {

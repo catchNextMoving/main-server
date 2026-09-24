@@ -72,6 +72,7 @@ public class TradingJournalQueryService {
         return new TradingJournalResponses.Connection(
             "BINANCE", "USD_M_FUTURES", connection.fingerprint(), connection.status(),
             connection.lastSyncedAt(), connection.createdAt(), repository.findActiveJobId(connection.id()).orElse(null),
+            repository.findWaitingFullJobId(connection.id()).orElse(null),
             policy.tier().name(), new TradingJournalResponses.JournalLimits(
                 policy.historyYears(), policy.maxFills(), policy.maxLedgerEvents()
             )
@@ -583,8 +584,12 @@ public class TradingJournalQueryService {
 
     public TradingJournalResponses.Summary summary(long userAccountId, Long fromEpochMs, Long toEpochMs) {
         JournalPolicy policy = policyService.resolve(userAccountId);
-        Instant cutoff = policyService.cutoff(policy, clock.instant());
-        QueryRange range = validateRange(fromEpochMs, toEpochMs, cutoff, policy);
+        Instant now = clock.instant();
+        Instant cutoff = policyService.cutoff(policy, now);
+        if ((fromEpochMs == null) != (toEpochMs == null)) invalid("from and to must be provided together.");
+        QueryRange range = fromEpochMs == null
+            ? new QueryRange(cutoff, now)
+            : validateRange(fromEpochMs, toEpochMs, cutoff, policy);
         ConnectionRecord connection = requireConnectionForRead(userAccountId);
         Instant from = range.from();
         Instant to = range.to();
@@ -899,7 +904,7 @@ public class TradingJournalQueryService {
         Instant from = Instant.ofEpochMilli(fromEpochMs);
         Instant to = Instant.ofEpochMilli(toEpochMs);
         if (!from.isBefore(to)) invalid("from must be before to.");
-        Instant maximumTo = from.atZone(ZoneOffset.UTC).plusYears(3).toInstant();
+        Instant maximumTo = from.atZone(ZoneOffset.UTC).plusYears(policy.historyYears()).toInstant();
         if (to.isAfter(maximumTo)) policyRangeExceeded(policy, cutoff);
         return new QueryRange(from, to);
     }

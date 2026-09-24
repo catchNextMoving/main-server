@@ -12,10 +12,10 @@
 
 - `POST /connection`: `{"apiKey":"...","apiSecret":"..."}`로 연결한다.
 - 이미 다른 캐넥트 계정에 연결된 바이낸스 계정이면 `409 TRADING_BINANCE_ACCOUNT_ALREADY_CONNECTED`와 `details={}`를 반환한다. 기존 연결의 식별값을 확인할 수 없으면 중복 여부를 추측하지 않고 `503 TRADING_BINANCE_ACCOUNT_VERIFICATION_UNAVAILABLE`로 등록을 중단한다.
-- `GET /connection`: `exchange`, `marketType`, API key 원문을 포함하지 않는 SHA-256 fingerprint, `status`, `lastSyncedAt`, `connectedAt`, 실행 중인 `activeSyncId`, `journalTier`, `limits`를 반환한다.
+- `GET /connection`: `exchange`, `marketType`, API key 원문을 포함하지 않는 SHA-256 fingerprint, `status`, `lastSyncedAt`, `connectedAt`, 실행 중인 `activeSyncId`, 월 한도 대기 중인 `resumableSyncId`, `journalTier`, `limits`를 반환한다.
 - `DELETE /connection`: `204`. 암호문을 즉시 파기하고 계정 점유를 해제하되 이미 가져온 fills, 원장, 에피소드, 메모는 보존한다.
 - `POST /sync`: `202`와 sync 상태를 반환한다.
-- `GET /sync/{syncId}`: `QUEUED | RUNNING | COMPLETED | FAILED`와 `completedWindows`, `totalWindows`, `windows`를 조회한다. 각 window는 `kind(TRADE|INCOME|DEPOSIT|WITHDRAWAL)`, 범위, 상태, 시도 횟수, 공개 오류 코드를 포함한다.
+- `GET /sync/{syncId}`: `QUEUED | RUNNING | WAITING_QUOTA | COMPLETED | FAILED`와 `completedWindows`, `totalWindows`, `windows`를 조회한다. 각 window는 `kind(TRADE|INCOME|DEPOSIT|WITHDRAWAL)`, 범위, 상태, 시도 횟수, 공개 오류 코드를 포함한다.
 
 ```json
 {
@@ -38,13 +38,16 @@
 
 체결의 심볼이 `market_symbol`에 등록되지 않았으면 해당 행은 저장하지 않고, 연결 ID·로그용으로 안전하게 변환한 심볼·건너뛴 행 수를 심볼별 경고 로그에 남긴다. 이 경고만으로 동기화가 실패하거나 누락분이 자동 복구되지는 않으므로, 발생 시 시장 심볼 등록 상태와 해당 거래 기간의 재수집 필요성을 확인해야 한다. API 자격 증명과 체결 식별자는 로그에 남기지 않는다.
 
-실패한 최초 동기화를 다시 실행하면 새 window 묶음을 만들지 않고 현재 정책 범위를 완전히 덮는 가장 최근 `FAILED` 초기 job을 재개한다. `IMPORTED` window는 건너뛰고, `POLLING` window는 저장된 `downloadId`로 같은 archive를 다시 확인하며, 아직 요청하지 않은 `REQUESTED` window만 새 archive를 요청한다. `REQUESTING` 또는 `REQUEST_UNCERTAIN`은 Binance 월간 quota를 중복 소비할 수 있으므로 자동 재요청하지 않는다. Binance가 반환하는 다운로드 링크는 HTTPS Binance 도메인과 현재 확인된 전용 CloudFront 배포 호스트만 허용한다. CSV parser는 API식 camelCase header와 실제 download archive의 사람이 읽는 header/BOM/UTC 문자열 시각/asset이 붙은 금액 형식을 모두 처리한다.
+실패한 최초 동기화 또는 백필을 다시 실행하면 새 window 묶음을 만들지 않고 현재 정책 범위를 완전히 덮는 가장 최근 `FAILED` job을 재개한다. `IMPORTED` window는 건너뛰고, `POLLING` window는 저장된 `downloadId`로 같은 archive를 다시 확인하며, 아직 요청하지 않은 `REQUESTED` window만 새 archive를 요청한다. `REQUESTING` 또는 `REQUEST_UNCERTAIN`은 Binance 월간 quota를 중복 소비할 수 있으므로 자동 재요청하지 않는다. Binance가 반환하는 다운로드 링크는 HTTPS Binance 도메인과 현재 확인된 전용 CloudFront 배포 호스트만 허용한다. CSV parser는 API식 camelCase header와 실제 download archive의 사람이 읽는 header/BOM/UTC 문자열 시각/asset이 붙은 금액 형식을 모두 처리한다.
+
+유료·관리자의 6년 백필은 기존 보관 시작 이전의 부족한 기간만 요청한다. 모든 동기화 window는 종료 시각이 가장 최근인 구간부터 실행하고, 대기 중인 job의 재개도 같은 순서를 따른다. Binance 체결·income archive는 각각 한 번에 최대 1년, UTC 월별 최대 5회 요청을 로컬에서 예약하므로 신규 6년 최초 동기화는 한 달에 완료할 수 없다. 로컬 한도에 도달하면 이미 가져온 연속 구간과 그에 대응하는 Wallet window로 에피소드를 재구성하고 job을 오류 없이 `WAITING_QUOTA`로 둔다. `GET /connection`의 `resumableSyncId`로 대기 작업을 찾을 수 있으며, 다음 동기화 요청은 같은 sync ID의 미완료 window부터 다시 진행한다. 그동안 새로 발생한 최근 89일 이내의 체결·income·Wallet 이동도 REST로 보충한다. 더 오래된 새 공백은 별도 증분 동기화가 필요하다. 같은 UTC 월에 다시 누르면 추가 archive 요청 없이 계속 대기할 수 있다. 바이낸스 웹 다운로드 등 외부에서 사용한 횟수는 로컬에서 알 수 없으므로 실제 잔여 한도는 더 적을 수 있다. 아직 수집하지 않은 과거 구간의 체결이 추가되면 기존 에피소드·손익 집계가 재구성될 수 있다.
 
 ## 거래일지 등급과 보존 정책
 
 거래일지 등급은 검색 기능의 `AccountTier`와 독립적이다. 역할이 `ADMIN`이거나 현재 시각에 유효한 거래일지 `PAID` entitlement가 있으면 유료 정책을 적용하고, 그 외에는 무료 정책을 적용한다.
 
-- `FREE`, `PAID`, `ADMIN`: 모두 UTC 기준 최근 3 calendar years, 체결 최대 50,000개, 금융 이벤트 최대 100,000개
+- `FREE`: UTC 기준 최근 3 calendar years, 체결 최대 50,000개, 금융 이벤트 최대 100,000개
+- `PAID` 및 `ADMIN`: UTC 기준 최근 6 calendar years, 체결 최대 150,000개, 금융 이벤트 최대 300,000개
 - 금융 이벤트 한도는 futures income ledger와 실제 wallet deposit/withdrawal을 합친 개수다.
 - 동기화가 끝날 때 기간과 개수 한도를 적용한 뒤 에피소드를 다시 만든다. 한 에피소드와 flip 양쪽이 공유하는 fill 묶음은 일부만 남기지 않는다.
 - `important=true` 에피소드가 속한 공유-fill 연결 컴포넌트 전체는 기간과 fill 한도에서 제외해 장기 보존한다. 이 fills는 일반 fill 한도를 소비하지 않는다.
@@ -119,7 +122,7 @@
 }
 ```
 
-배포 호환을 위해 `page`가 없는 기존 `from`/`to`/`limit`/`cursor` keyset 모드도 유지한다. Legacy 모드는 기존처럼 `from`/`to`가 필수이고, `important=true`로 정책 cutoff 이전을 조회할 때도 한 요청 범위는 최대 3 calendar years다. cursor에는 `important`와 `visibility`가 함께 서명되므로 필터를 바꿔 재사용할 수 없다. 숫자 page 모드의 `important=true` 무날짜 요청은 장기 보존한 중요 episode 전체를 조회한다. 숫자 page 모드에서 `cursor`나 `limit`을 함께 보내면 `TRADING_INVALID_REQUEST`이며, `size`는 `page` 없이 사용할 수 없다. 숫자 page 모드의 `from`/`to` 한 쌍은 허용된다.
+배포 호환을 위해 `page`가 없는 기존 `from`/`to`/`limit`/`cursor` keyset 모드도 유지한다. Legacy 모드는 기존처럼 `from`/`to`가 필수이고, `important=true`로 정책 cutoff 이전을 조회할 때도 한 요청 범위는 현재 정책의 최대 보관 연수(FREE 3년, PAID/ADMIN 6년)다. cursor에는 `important`와 `visibility`가 함께 서명되므로 필터를 바꿔 재사용할 수 없다. 숫자 page 모드의 `important=true` 무날짜 요청은 장기 보존한 중요 episode 전체를 조회한다. 숫자 page 모드에서 `cursor`나 `limit`을 함께 보내면 `TRADING_INVALID_REQUEST`이며, `size`는 `page` 없이 사용할 수 없다. 숫자 page 모드의 `from`/`to` 한 쌍은 허용된다.
 
 `PATCH /episodes/{episodeId}/memo`는 `{"memo":"..."}`를 받고 최대 4,000자, 성공 시 `204`다. 빈 문자열은 메모 삭제다.
 
@@ -272,7 +275,7 @@ One-way `BOTH`에서 한 fill이 0을 넘어 반대 포지션을 열면 종료�
 }
 ```
 
-`GET /summary?from={epochMs}&to={epochMs}`는 실현손익, 수수료, 펀딩, 양수/음수 futures wallet transfer, 순변화와 일별 누적 시계열을 반환한다. Summary만 `from`/`to`가 항상 필수이고 `from` 포함, `to` 미포함, `from < to`, 최대 3 calendar years를 유지한다. 체결 손익·수수료는 fill의 `executedAt`, 펀딩과 futures wallet transfer는 원장 이벤트의 `occurredAt`이 기간에 속하는지를 기준으로 집계한다.
+`GET /summary?from={epochMs}&to={epochMs}`는 실현손익, 수수료, 펀딩, 양수/음수 futures wallet transfer, 순변화와 일별 누적 시계열을 반환한다. `GET /summary`처럼 날짜 둘 다 생략하면 현재 계정 정책의 보관 시작 시각(FREE 3년, PAID/ADMIN 6년 전)부터 요청 시각까지 전체를 조회한다. 이는 **현재 보관된 데이터 전체에 대한 조회**이며, 아직 동기화되지 않은 과거 구간까지 수집한다는 뜻은 아니다. 날짜를 지정할 때는 둘 다 필수이고 `from` 포함, `to` 미포함, `from < to`, 현재 정책의 최대 보관 연수를 적용한다. 한쪽 날짜만 보내면 `TRADING_INVALID_REQUEST`다. 체결 손익·수수료는 fill의 `executedAt`, 펀딩과 futures wallet transfer는 원장 이벤트의 `occurredAt`이 기간에 속하는지를 기준으로 집계한다.
 
 `deposits`와 `withdrawals`는 각 futures wallet transfer의 부호를 **개별 건마다 먼저 구분**한 총액이다. 같은 날 +500과 -300이 있으면 입금 500, 출금 300, 순변화 +200이지 입금 200·출금 0이 아니다. `cumulative`는 차트용 **일별 요약**이며 개별 자금 이동 목록이 아니다.
 

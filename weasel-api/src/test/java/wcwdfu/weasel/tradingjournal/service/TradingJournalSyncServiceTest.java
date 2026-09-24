@@ -130,18 +130,43 @@ class TradingJournalSyncServiceTest {
             .hasSize(13);
         assertThat(windows.stream().filter(window -> "WITHDRAWAL".equals(window.kind())))
             .hasSize(13);
+        assertThat(windows).isSortedAccordingTo(
+            java.util.Comparator.comparing(DownloadWindow::to).reversed()
+                .thenComparing(DownloadWindow::kind)
+        );
         List<DownloadWindow> trade = windows.stream().filter(window -> "TRADE".equals(window.kind())).toList();
-        assertThat(trade.getFirst().from()).isEqualTo(from);
-        assertThat(trade.get(1).from()).isEqualTo(trade.get(0).to().plusMillis(1));
-        assertThat(trade.get(2).from()).isEqualTo(trade.get(1).to().plusMillis(1));
-        assertThat(trade.getLast().to()).isEqualTo(to);
+        assertThat(trade.getFirst().to()).isEqualTo(to);
+        assertThat(trade.get(1).to()).isEqualTo(trade.getFirst().from().minusMillis(1));
+        assertThat(trade.get(2).to()).isEqualTo(trade.get(1).from().minusMillis(1));
+        assertThat(trade.getLast().from()).isEqualTo(from);
         List<DownloadWindow> deposits = windows.stream()
             .filter(window -> "DEPOSIT".equals(window.kind()))
             .toList();
-        assertThat(deposits.getFirst().from()).isEqualTo(from);
-        assertThat(deposits.get(1).from()).isEqualTo(deposits.getFirst().to().plusMillis(1));
-        assertThat(deposits.getFirst().to()).isEqualTo(from.plus(Duration.ofDays(89)).minusMillis(1));
-        assertThat(deposits.getLast().to()).isEqualTo(to);
+        assertThat(deposits.getFirst().to()).isEqualTo(to);
+        assertThat(deposits.get(1).to()).isEqualTo(deposits.getFirst().from().minusMillis(1));
+        assertThat(deposits.getLast().from()).isEqualTo(from);
+        assertThat(deposits.getLast().to()).isEqualTo(from.plus(Duration.ofDays(89)).minusMillis(1));
+    }
+
+    @Test
+    void paidSixYearsCreateSixArchivesPerKind() {
+        TradingJournalSyncService service = service(mock(TradingJournalRepository.class),
+            mock(TradingCredentialCipher.class), mock(BinanceUsdmUserDataClient.class),
+            mock(BinanceWalletUserDataClient.class), mock(TradingJournalPolicyService.class),
+            mock(TradingJournalRetentionService.class), new AtomicReference<>());
+        Instant from = Instant.parse("2020-09-21T00:00:00Z");
+        Instant to = Instant.parse("2026-09-21T00:00:00Z");
+
+        List<DownloadWindow> windows = service.windows(from, to, true);
+
+        List<DownloadWindow> trade = windows.stream()
+            .filter(window -> "TRADE".equals(window.kind())).toList();
+        assertThat(trade).hasSize(6);
+        assertThat(windows.stream().filter(window -> "INCOME".equals(window.kind()))).hasSize(6);
+        assertThat(trade.getFirst().to()).isEqualTo(to);
+        assertThat(trade.subList(0, 5).getLast().from())
+            .isEqualTo(Instant.parse("2021-09-21T00:00:00Z"));
+        assertThat(trade.getLast().from()).isEqualTo(from);
     }
 
     @Test
@@ -192,7 +217,7 @@ class TradingJournalSyncServiceTest {
     }
 
     @Test
-    void freeToPaidUpgradeCreatesThreeYearBackfillFromThePaidCutoff() {
+    void freeToPaidUpgradeBackfillsOnlyTheMissingSixYearRange() {
         TradingJournalRepository repository = mock(TradingJournalRepository.class);
         TradingJournalPolicyService policyService = mock(TradingJournalPolicyService.class);
         AtomicReference<Runnable> submitted = new AtomicReference<>();
@@ -202,22 +227,164 @@ class TradingJournalSyncServiceTest {
             mock(TradingJournalRetentionService.class), submitted
         );
         Instant now = Instant.parse("2026-09-21T00:00:00Z");
-        Instant cutoff = Instant.parse("2023-09-21T00:00:00Z");
+        Instant cutoff = Instant.parse("2020-09-21T00:00:00Z");
+        Instant existingFrom = Instant.parse("2025-09-20T00:00:00Z");
         connection(repository, now.minusSeconds(60));
         when(repository.findConnectionCoverage(9L)).thenReturn(new ConnectionCoverageRecord(
-            "FREE", Instant.parse("2025-09-20T00:00:00Z"), now.minusSeconds(60)
+            "FREE", existingFrom, now.minusSeconds(60), 3
         ));
-        when(policyService.resolve(7L)).thenReturn(new JournalPolicy(JournalTier.PAID, 3, 50_000, 100_000));
+        when(policyService.resolve(7L)).thenReturn(new JournalPolicy(JournalTier.PAID, 6, 150_000, 300_000));
         when(policyService.cutoff(any(), any())).thenReturn(cutoff);
         when(repository.findLatestFailedFullJobId(9L, "BACKFILL")).thenReturn(Optional.empty());
 
         service.start(7L, now);
 
         ArgumentCaptor<Instant> from = ArgumentCaptor.forClass(Instant.class);
+        ArgumentCaptor<Instant> to = ArgumentCaptor.forClass(Instant.class);
         verify(repository).createJob(any(UUID.class), org.mockito.ArgumentMatchers.eq(9L),
-            org.mockito.ArgumentMatchers.eq("BACKFILL"), from.capture(), org.mockito.ArgumentMatchers.eq(now));
+            org.mockito.ArgumentMatchers.eq("BACKFILL"), from.capture(), to.capture());
         assertThat(from.getValue()).isEqualTo(cutoff);
+        assertThat(to.getValue()).isEqualTo(existingFrom.minusMillis(1));
         assertThat(submitted.get()).isNotNull();
+    }
+
+    @Test
+    void existingPaidThreeYearConnectionBackfillsWhenRetentionExpands() {
+        TradingJournalRepository repository = mock(TradingJournalRepository.class);
+        TradingJournalPolicyService policyService = mock(TradingJournalPolicyService.class);
+        AtomicReference<Runnable> submitted = new AtomicReference<>();
+        TradingJournalSyncService service = service(repository, mock(TradingCredentialCipher.class),
+            mock(BinanceUsdmUserDataClient.class), mock(BinanceWalletUserDataClient.class),
+            policyService, mock(TradingJournalRetentionService.class), submitted);
+        Instant now = Instant.parse("2026-09-21T00:00:00Z");
+        Instant cutoff = Instant.parse("2020-09-21T00:00:00Z");
+        Instant existingFrom = Instant.parse("2023-09-21T00:00:00Z");
+        connection(repository, now.minusSeconds(60));
+        when(repository.findConnectionCoverage(9L)).thenReturn(new ConnectionCoverageRecord(
+            "PAID", existingFrom, now.minusSeconds(60), 3
+        ));
+        when(policyService.resolve(7L)).thenReturn(new JournalPolicy(JournalTier.PAID, 6, 150_000, 300_000));
+        when(policyService.cutoff(any(), any())).thenReturn(cutoff);
+
+        service.start(7L, now);
+
+        verify(repository).createJob(any(UUID.class), org.mockito.ArgumentMatchers.eq(9L),
+            org.mockito.ArgumentMatchers.eq("BACKFILL"), org.mockito.ArgumentMatchers.eq(cutoff),
+            org.mockito.ArgumentMatchers.eq(existingFrom.minusMillis(1)));
+        assertThat(submitted.get()).isNotNull();
+    }
+
+    @Test
+    void completedPaidSixYearCoverageUsesIncrementalSync() {
+        TradingJournalRepository repository = mock(TradingJournalRepository.class);
+        TradingJournalPolicyService policyService = mock(TradingJournalPolicyService.class);
+        AtomicReference<Runnable> submitted = new AtomicReference<>();
+        TradingJournalSyncService service = service(repository, mock(TradingCredentialCipher.class),
+            mock(BinanceUsdmUserDataClient.class), mock(BinanceWalletUserDataClient.class),
+            policyService, mock(TradingJournalRetentionService.class), submitted);
+        Instant now = Instant.parse("2026-09-21T00:00:00Z");
+        connection(repository, now.minusSeconds(60));
+        when(repository.findConnectionCoverage(9L)).thenReturn(new ConnectionCoverageRecord(
+            "PAID", Instant.parse("2020-09-21T00:00:00Z"), now.minusSeconds(60), 6
+        ));
+        when(policyService.resolve(7L)).thenReturn(new JournalPolicy(JournalTier.PAID, 6, 150_000, 300_000));
+        when(policyService.cutoff(any(), any())).thenReturn(Instant.parse("2020-09-21T00:00:00Z"));
+
+        service.start(7L, now);
+
+        verify(repository).createJob(any(UUID.class), org.mockito.ArgumentMatchers.eq(9L),
+            org.mockito.ArgumentMatchers.eq("INCREMENTAL"), any(), org.mockito.ArgumentMatchers.eq(now));
+        assertThat(submitted.get()).isNotNull();
+    }
+
+    @Test
+    void exhaustedArchiveQuotaWaitsWithoutSendingAnotherRequest() {
+        TradingJournalRepository repository = mock(TradingJournalRepository.class);
+        TradingCredentialCipher cipher = mock(TradingCredentialCipher.class);
+        BinanceUsdmUserDataClient client = mock(BinanceUsdmUserDataClient.class);
+        TradingJournalPolicyService policyService = mock(TradingJournalPolicyService.class);
+        AtomicReference<Runnable> submitted = new AtomicReference<>();
+        TradingJournalSyncService service = service(repository, cipher, client,
+            mock(BinanceWalletUserDataClient.class), policyService,
+            mock(TradingJournalRetentionService.class), submitted);
+        Instant now = Instant.parse("2026-09-21T00:00:00Z");
+        ConnectionRecord connected = connection(repository, null);
+        when(repository.findConnectionById(9L)).thenReturn(Optional.of(connected));
+        when(repository.findConnectionCoverage(9L)).thenReturn(new ConnectionCoverageRecord(null, null, null));
+        when(policyService.resolve(7L)).thenReturn(new JournalPolicy(JournalTier.PAID, 6, 150_000, 300_000));
+        when(policyService.cutoff(any(), any())).thenReturn(Instant.parse("2020-09-21T00:00:00Z"));
+        when(cipher.decrypt(any(byte[].class), any(byte[].class))).thenReturn("key", "secret");
+
+        UUID jobId = service.start(7L, now);
+        submitted.get().run();
+
+        verify(repository).waitForArchiveQuota(jobId, 9L, null, now);
+        verify(repository, never()).failJob(any(), anyString());
+        verify(client, never()).requestArchive(anyString(), anyLong(), anyLong(), any());
+    }
+
+    @Test
+    void waitingInitialSyncRebuildsRecentFiveYearsAndKeepsOldestYearPending() {
+        TradingJournalRepository repository = mock(TradingJournalRepository.class);
+        TradingCredentialCipher cipher = mock(TradingCredentialCipher.class);
+        BinanceUsdmUserDataClient client = mock(BinanceUsdmUserDataClient.class);
+        TradingJournalPolicyService policyService = mock(TradingJournalPolicyService.class);
+        TradingJournalRetentionService retentionService = mock(TradingJournalRetentionService.class);
+        AtomicReference<Runnable> submitted = new AtomicReference<>();
+        TradingJournalSyncService service = service(repository, cipher, client,
+            mock(BinanceWalletUserDataClient.class), policyService, retentionService, submitted);
+        Instant now = Instant.parse("2026-09-21T00:00:00Z");
+        Instant oldest = Instant.parse("2020-09-21T00:00:00Z");
+        Instant recentFrom = Instant.parse("2021-09-21T00:00:00Z");
+        UUID jobId = UUID.randomUUID();
+        ConnectionRecord connected = connection(repository, null);
+        when(repository.findWaitingFullJobId(9L)).thenReturn(Optional.of(jobId));
+        when(repository.resumeJob(jobId)).thenReturn(true);
+        when(repository.findConnectionById(9L)).thenReturn(Optional.of(connected));
+        when(policyService.resolve(7L)).thenReturn(new JournalPolicy(JournalTier.PAID, 6, 150_000, 300_000));
+        when(policyService.cutoff(any(), any())).thenReturn(oldest);
+        when(cipher.decrypt(any(byte[].class), any(byte[].class))).thenReturn("key", "secret");
+        List<DownloadWindowRecord> windows = new java.util.ArrayList<>();
+        for (int year = 2025; year >= 2021; year--) {
+            Instant from = Instant.parse(year + "-09-21T00:00:00Z");
+            Instant to = year == 2025 ? now
+                : from.atZone(java.time.ZoneOffset.UTC).plusYears(1).toInstant().minusMillis(1);
+            windows.add(new DownloadWindowRecord("INCOME", from, to, "id", "IMPORTED", 1, null));
+            windows.add(new DownloadWindowRecord("TRADE", from, to, "id", "IMPORTED", 1, null));
+        }
+        Instant olderTo = recentFrom.minusMillis(1);
+        windows.add(new DownloadWindowRecord("INCOME", oldest, olderTo, null, "REQUESTED", 0, null));
+        windows.add(new DownloadWindowRecord("TRADE", oldest, olderTo, null, "REQUESTED", 0, null));
+        when(repository.findDownloadWindows(jobId)).thenReturn(windows);
+
+        assertThat(service.start(7L, now)).isEqualTo(jobId);
+        submitted.get().run();
+
+        verify(retentionService).applyAndRebuild(9L, new JournalPolicy(JournalTier.PAID, 6, 150_000, 300_000), now);
+        verify(repository).waitForArchiveQuota(jobId, 9L, recentFrom, now);
+        verify(repository, never()).failJob(any(), anyString());
+        verify(repository, never()).createJob(any(), anyLong(), anyString(), any(), any());
+
+        when(repository.reserveArchiveRequest(anyLong(), anyString(), any())).thenReturn(true);
+        when(client.requestArchive(anyString(), anyLong(), anyLong(), any())).thenReturn("download");
+        when(client.archiveStatus(anyString(), anyString(), any())).thenReturn(
+            new BinanceUsdmUserDataClient.ArchiveStatus("COMPLETED", "https://download.binance.com/archive.csv")
+        );
+        when(client.downloadArchive(anyString())).thenReturn(new byte[0]);
+
+        Instant resumedAt = now.plus(Duration.ofDays(31));
+        assertThat(service.start(7L, resumedAt)).isEqualTo(jobId);
+        submitted.get().run();
+
+        verify(client).requestArchive(org.mockito.ArgumentMatchers.eq("INCOME"),
+            org.mockito.ArgumentMatchers.eq(oldest.toEpochMilli()),
+            org.mockito.ArgumentMatchers.eq(olderTo.toEpochMilli()), any());
+        verify(client).requestArchive(org.mockito.ArgumentMatchers.eq("TRADE"),
+            org.mockito.ArgumentMatchers.eq(oldest.toEpochMilli()),
+            org.mockito.ArgumentMatchers.eq(olderTo.toEpochMilli()), any());
+        verify(client).income(org.mockito.ArgumentMatchers.eq(
+            new InstantRange(now.minus(Duration.ofMinutes(5)), resumedAt)), any());
+        verify(repository).completeJob(jobId, 9L, "PAID", 6, oldest, resumedAt);
     }
 
     @Test
@@ -280,7 +447,7 @@ class TradingJournalSyncServiceTest {
             org.mockito.ArgumentMatchers.eq(0));
         verify(client, never()).requestArchive(anyString(), anyLong(), anyLong(), any());
         verify(repository).completeJob(any(UUID.class), org.mockito.ArgumentMatchers.eq(9L),
-            org.mockito.ArgumentMatchers.eq("FREE"),
+            org.mockito.ArgumentMatchers.eq("FREE"), org.mockito.ArgumentMatchers.eq(3),
             org.mockito.ArgumentMatchers.eq(connection.lastSyncedAt().minusSeconds(300)),
             org.mockito.ArgumentMatchers.eq(now));
     }

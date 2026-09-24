@@ -6,6 +6,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -255,11 +256,21 @@ public class TradingJournalRepository {
         return ids.stream().findFirst();
     }
 
+    public Optional<UUID> findWaitingFullJobId(long connectionId) {
+        List<UUID> ids = jdbc.query("""
+            select id from trading_sync_job
+            where connection_id = ? and sync_type in ('INITIAL', 'BACKFILL')
+              and status = 'WAITING_QUOTA'
+            order by created_at desc limit 1
+            """, (rs, row) -> rs.getObject(1, UUID.class), connectionId);
+        return ids.stream().findFirst();
+    }
+
     public List<DownloadWindowRecord> findDownloadWindows(UUID jobId) {
         return jdbc.query("""
             select download_kind, range_start, range_end, download_id, status, attempt_count, last_error_code
             from trading_async_download_window
-            where sync_job_id = ? order by range_start, download_kind desc
+            where sync_job_id = ? order by range_end desc, download_kind
             """, (rs, row) -> new DownloadWindowRecord(
                 rs.getString("download_kind"), instant(rs, "range_start"), instant(rs, "range_end"),
                 rs.getString("download_id"), rs.getString("status"), rs.getInt("attempt_count"),
@@ -270,7 +281,7 @@ public class TradingJournalRepository {
     public boolean resumeJob(UUID jobId) {
         return jdbc.update("""
             update trading_sync_job set status = 'QUEUED', error_code = null, completed_at = null
-            where id = ? and status = 'FAILED'
+            where id = ? and status in ('FAILED', 'WAITING_QUOTA')
             """, jobId) == 1;
     }
 
@@ -298,10 +309,25 @@ public class TradingJournalRepository {
             """, fills, ledger, deposits, withdrawals, jobId);
     }
 
+    public boolean reserveArchiveRequest(long connectionId, String kind, Instant now) {
+        Instant monthStart = now.atZone(ZoneOffset.UTC).withDayOfMonth(1).toLocalDate()
+            .atStartOfDay(ZoneOffset.UTC).toInstant();
+        Instant nextMonth = monthStart.atZone(ZoneOffset.UTC).plusMonths(1).toInstant();
+        return jdbc.update("""
+            insert into trading_archive_request_usage (connection_id, request_kind, requested_at)
+            select ?, ?, ? where (
+                select count(*) from trading_archive_request_usage
+                where connection_id = ? and request_kind = ? and requested_at >= ? and requested_at < ?
+            ) < 5
+            """, connectionId, kind, Timestamp.from(now), connectionId, kind,
+            Timestamp.from(monthStart), Timestamp.from(nextMonth)) == 1;
+    }
+
     public void completeJob(
         UUID jobId,
         long connectionId,
         String journalTier,
+        int historyYears,
         Instant coverageFrom,
         Instant coverageTo
     ) {
@@ -310,8 +336,11 @@ public class TradingJournalRepository {
                 completed_at = current_timestamp where id = ?
             """, jobId);
         jdbc.update("""
-            update trading_exchange_connection set last_synced_at = ?,
+            update trading_exchange_connection set last_synced_at = case
+                    when last_synced_at is null or ? > last_synced_at then ?
+                    else last_synced_at end,
                 last_synced_journal_tier = ?,
+                last_synced_history_years = ?,
                 journal_coverage_from = case
                     when journal_coverage_from is null or ? < journal_coverage_from then ?
                     else journal_coverage_from end,
@@ -319,18 +348,21 @@ public class TradingJournalRepository {
                     when journal_coverage_to is null or ? > journal_coverage_to then ?
                     else journal_coverage_to end,
                 updated_at = current_timestamp where id = ?
-            """, Timestamp.from(coverageTo), journalTier, Timestamp.from(coverageFrom), Timestamp.from(coverageFrom),
+            """, Timestamp.from(coverageTo), Timestamp.from(coverageTo), journalTier, historyYears,
+            Timestamp.from(coverageFrom), Timestamp.from(coverageFrom),
             Timestamp.from(coverageTo), Timestamp.from(coverageTo), connectionId);
     }
 
     public ConnectionCoverageRecord findConnectionCoverage(long connectionId) {
         return jdbc.queryForObject("""
-            select last_synced_journal_tier, journal_coverage_from, journal_coverage_to
+            select last_synced_journal_tier, last_synced_history_years,
+                   journal_coverage_from, journal_coverage_to
             from trading_exchange_connection where id = ?
             """, (rs, row) -> new ConnectionCoverageRecord(
                 rs.getString("last_synced_journal_tier"),
                 nullableInstant(rs, "journal_coverage_from"),
-                nullableInstant(rs, "journal_coverage_to")
+                nullableInstant(rs, "journal_coverage_to"),
+                (Integer) rs.getObject("last_synced_history_years")
             ), connectionId);
     }
 
@@ -1396,8 +1428,34 @@ public class TradingJournalRepository {
     public record ConnectionCoverageRecord(
         String lastSyncedJournalTier,
         Instant coverageFrom,
-        Instant coverageTo
+        Instant coverageTo,
+        Integer historyYears
     ) {
+        public ConnectionCoverageRecord(String lastSyncedJournalTier, Instant coverageFrom, Instant coverageTo) {
+            this(lastSyncedJournalTier, coverageFrom, coverageTo, null);
+        }
+    }
+
+    public void waitForArchiveQuota(UUID jobId, long connectionId, Instant coverageFrom, Instant coverageTo) {
+        jdbc.update("""
+            update trading_sync_job set status = 'WAITING_QUOTA', error_code = null,
+                completed_at = null where id = ?
+            """, jobId);
+        if (coverageFrom == null) return;
+        jdbc.update("""
+            update trading_exchange_connection set last_synced_at = case
+                    when last_synced_at is null or ? > last_synced_at then ?
+                    else last_synced_at end,
+                journal_coverage_from = case
+                    when journal_coverage_from is null or ? < journal_coverage_from then ?
+                    else journal_coverage_from end,
+                journal_coverage_to = case
+                    when journal_coverage_to is null or ? > journal_coverage_to then ?
+                    else journal_coverage_to end,
+                updated_at = current_timestamp where id = ?
+            """, Timestamp.from(coverageTo), Timestamp.from(coverageTo),
+            Timestamp.from(coverageFrom), Timestamp.from(coverageFrom),
+            Timestamp.from(coverageTo), Timestamp.from(coverageTo), connectionId);
     }
 
     public record DownloadWindow(String kind, Instant from, Instant to) {
