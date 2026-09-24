@@ -25,6 +25,7 @@ import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeReconstructor;
 import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeActionAggregator;
 import wcwdfu.weasel.tradingjournal.domain.TradingJournalFillRetentionPolicy;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ImportedFill;
+import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.DownloadWindow;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalApiException;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalQueryService;
@@ -34,6 +35,71 @@ import wcwdfu.weasel.tradingjournal.service.TradingJournalRetentionService;
 
 @Tag("medium")
 class TradingJournalRetentionIntegrationTest {
+
+    @Test
+    void archiveQuotaIsPerConnectionKindAndUtcMonth() throws Exception {
+        withSchema((jdbc, repository) -> {
+            long connectionId = repository.upsertConnection(
+                1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "a", "alias-a"
+            );
+            Instant september = Instant.parse("2026-09-30T23:00:00Z");
+            for (int index = 0; index < 5; index++) {
+                assertThat(repository.reserveArchiveRequest(connectionId, "TRADE", september)).isTrue();
+            }
+            assertThat(repository.reserveArchiveRequest(connectionId, "TRADE", september)).isFalse();
+            assertThat(repository.reserveArchiveRequest(connectionId, "INCOME", september)).isTrue();
+            assertThat(repository.reserveArchiveRequest(connectionId, "TRADE",
+                Instant.parse("2026-10-01T00:00:00Z"))).isTrue();
+        });
+    }
+
+    @Test
+    void resumedDownloadWindowsStartWithTheNewestRange() throws Exception {
+        withSchema((jdbc, repository) -> {
+            long connectionId = repository.upsertConnection(
+                1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "a", "alias-a"
+            );
+            UUID jobId = UUID.randomUUID();
+            Instant oldest = Instant.parse("2020-09-21T00:00:00Z");
+            Instant newest = Instant.parse("2026-09-21T00:00:00Z");
+            repository.createJob(jobId, connectionId, "INITIAL", oldest, newest);
+            repository.createDownloadWindows(jobId, List.of(
+                new DownloadWindow("TRADE", oldest, Instant.parse("2021-09-20T23:59:59.999Z")),
+                new DownloadWindow("TRADE", Instant.parse("2025-09-21T00:00:00Z"), newest)
+            ));
+
+            assertThat(repository.findDownloadWindows(jobId))
+                .extracting(window -> window.from())
+                .containsExactly(Instant.parse("2025-09-21T00:00:00Z"), oldest);
+        });
+    }
+
+    @Test
+    void partialCoverageRemainsReadableAndWaitingJobCanResume() throws Exception {
+        withSchema((jdbc, repository) -> {
+            long connectionId = repository.upsertConnection(
+                1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "a", "alias-a"
+            );
+            UUID jobId = UUID.randomUUID();
+            Instant from = Instant.parse("2021-09-21T00:00:00Z");
+            Instant to = Instant.parse("2026-09-21T00:00:00Z");
+            repository.createJob(jobId, connectionId, "INITIAL", Instant.parse("2020-09-21T00:00:00Z"), to);
+            repository.markJobRunning(jobId);
+
+            repository.waitForArchiveQuota(jobId, connectionId, from, to);
+
+            assertThat(repository.findJob(connectionId, jobId).orElseThrow().status()).isEqualTo("WAITING_QUOTA");
+            assertThat(repository.findWaitingFullJobId(connectionId)).contains(jobId);
+            assertThat(repository.findConnectionCoverage(connectionId)).satisfies(coverage -> {
+                assertThat(coverage.coverageFrom()).isEqualTo(from);
+                assertThat(coverage.coverageTo()).isEqualTo(to);
+                assertThat(coverage.historyYears()).isNull();
+            });
+            assertThat(repository.findConnectionById(connectionId).orElseThrow().lastSyncedAt()).isEqualTo(to);
+            assertThat(repository.resumeJob(jobId)).isTrue();
+            assertThat(repository.findJob(connectionId, jobId).orElseThrow().status()).isEqualTo("QUEUED");
+        });
+    }
 
     @Test
     void combinedLedgerAndWalletCapsAreExactAndUserScoped() throws Exception {

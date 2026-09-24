@@ -89,6 +89,67 @@ class TradingJournalQueryServiceTest {
     }
 
     @Test
+    void summaryWithoutDatesUsesTheFreeRetentionWindow() {
+        JournalPolicy free = new JournalPolicy(JournalTier.FREE, 3, 50_000, 100_000);
+        when(policyService.resolve(7L)).thenReturn(free);
+        Instant cutoff = Instant.parse("2023-01-01T00:00:00Z");
+        when(policyService.cutoff(free, clock.instant())).thenReturn(cutoff);
+        connection();
+
+        var summary = service.summary(7L, null, null);
+
+        assertThat(summary.from()).isEqualTo(cutoff);
+        assertThat(summary.to()).isEqualTo(clock.instant());
+        verify(repository).dailyTradeFinancials(11L, cutoff, clock.instant());
+        verify(repository).dailyFunding(11L, cutoff, clock.instant());
+        verify(repository).dailyTransfers(11L, cutoff, clock.instant());
+    }
+
+    @Test
+    void summaryWithoutDatesUsesThePaidRetentionWindow() {
+        JournalPolicy paid = new JournalPolicy(JournalTier.PAID, 6, 150_000, 300_000);
+        when(policyService.resolve(7L)).thenReturn(paid);
+        Instant cutoff = Instant.parse("2020-01-01T00:00:00Z");
+        when(policyService.cutoff(paid, clock.instant())).thenReturn(cutoff);
+        connection();
+
+        var summary = service.summary(7L, null, null);
+
+        assertThat(summary.from()).isEqualTo(cutoff);
+        assertThat(summary.to()).isEqualTo(clock.instant());
+        verify(repository).dailyTradeFinancials(11L, cutoff, clock.instant());
+    }
+
+    @Test
+    void summaryRejectsOnlyOneDateBeforeReadingConnection() {
+        assertInvalid(() -> service.summary(7L, clock.instant().toEpochMilli(), null),
+            "from and to must be provided together.");
+        assertInvalid(() -> service.summary(7L, null, clock.instant().toEpochMilli()),
+            "from and to must be provided together.");
+
+        verifyNoInteractions(repository);
+    }
+
+    @Test
+    void paidPolicyAllowsSixYearSummaryAndImportantEpisodeRange() {
+        JournalPolicy paid = new JournalPolicy(JournalTier.PAID, 6, 150_000, 300_000);
+        when(policyService.resolve(7L)).thenReturn(paid);
+        when(policyService.cutoff(paid, clock.instant()))
+            .thenReturn(Instant.parse("2020-01-01T00:00:00Z"));
+        connection();
+        long from = Instant.parse("2020-01-01T00:00:00Z").toEpochMilli();
+        long to = Instant.parse("2026-01-01T00:00:00Z").toEpochMilli();
+
+        service.summary(7L, from, to);
+        service.episodes(7L, from, to, 10, null, null, null,
+            null, null, null, true, "ALL");
+
+        verify(repository).findEpisodes(anyLong(), anyLong(), any(), any(),
+            nullable(Instant.class), nullable(Long.class), nullable(String.class),
+            nullable(String.class), nullable(String.class), any(), anyString(), anyInt());
+    }
+
+    @Test
     void summaryPreservesGrossDepositAndWithdrawalOnTheSameDay() {
         connection();
         Instant day = Instant.parse("2025-12-01T00:00:00Z");
@@ -621,6 +682,8 @@ class TradingJournalQueryServiceTest {
     @Test
     void connectionAndWalletPageExposeJournalPolicyAndSafeWalletFields() {
         connection();
+        java.util.UUID resumableSyncId = java.util.UUID.randomUUID();
+        when(repository.findWaitingFullJobId(11L)).thenReturn(Optional.of(resumableSyncId));
         Instant occurredAt = Instant.parse("2025-12-01T00:00:00Z");
         when(repository.countWalletTransactions(
             11L, Instant.parse("2023-01-01T00:00:00Z"), Instant.parse("2026-01-01T00:00:00.001Z"), "DEPOSIT"
@@ -637,6 +700,7 @@ class TradingJournalQueryServiceTest {
         var page = service.walletTransactions(7L, null, null, 1, 10, "deposit");
 
         assertThat(connection.journalTier()).isEqualTo("PAID");
+        assertThat(connection.resumableSyncId()).isEqualTo(resumableSyncId);
         assertThat(connection.limits().historyYears()).isEqualTo(3);
         assertThat(connection.limits().maxFills()).isEqualTo(50_000);
         assertThat(connection.limits().maxLedgerEvents()).isEqualTo(100_000);

@@ -37,7 +37,9 @@ public class TradingJournalPolicyService {
             && !now.isBefore(entitlement.validFrom())
             && (entitlement.validUntil() == null || now.isBefore(entitlement.validUntil()));
         boolean paid = "ADMIN".equals(role) || activePaidEntitlement;
-        return new JournalPolicy(paid ? JournalTier.PAID : JournalTier.FREE, 3, 50_000, 100_000);
+        return paid
+            ? new JournalPolicy(JournalTier.PAID, 6, 150_000, 300_000)
+            : new JournalPolicy(JournalTier.FREE, 3, 50_000, 100_000);
     }
 
     public Instant cutoff(JournalPolicy policy, Instant now) {

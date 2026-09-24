@@ -40,7 +40,12 @@ class TradingJournalPolicyServiceTest {
         when(repository.findUserRole(7L)).thenReturn(Optional.of("ADMIN"));
         when(repository.findJournalEntitlement(7L)).thenReturn(Optional.empty());
 
-        assertThat(service.resolve(7L).tier()).isEqualTo(JournalTier.PAID);
+        var policy = service.resolve(7L);
+        assertThat(policy.tier()).isEqualTo(JournalTier.PAID);
+        assertThat(policy.historyYears()).isEqualTo(6);
+        assertThat(policy.maxFills()).isEqualTo(150_000);
+        assertThat(policy.maxLedgerEvents()).isEqualTo(300_000);
+        assertThat(service.cutoff(policy, NOW)).isEqualTo(Instant.parse("2020-09-21T00:00:00Z"));
     }
 
     @Test
@@ -54,7 +59,11 @@ class TradingJournalPolicyServiceTest {
         when(repository.findJournalEntitlement(7L)).thenReturn(Optional.of(entitlement(
             NOW, NOW.plusSeconds(1)
         )));
-        assertThat(service.resolve(7L).tier()).isEqualTo(JournalTier.PAID);
+        var paidPolicy = service.resolve(7L);
+        assertThat(paidPolicy.tier()).isEqualTo(JournalTier.PAID);
+        assertThat(paidPolicy.historyYears()).isEqualTo(6);
+        assertThat(paidPolicy.maxFills()).isEqualTo(150_000);
+        assertThat(paidPolicy.maxLedgerEvents()).isEqualTo(300_000);
 
         when(repository.findJournalEntitlement(7L)).thenReturn(Optional.of(entitlement(
             NOW.minusSeconds(1), NOW

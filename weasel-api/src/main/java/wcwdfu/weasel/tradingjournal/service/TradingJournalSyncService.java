@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.time.Period;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -129,11 +130,25 @@ public class TradingJournalSyncService {
                 null
             );
         });
+        var waitingJobId = repository.findWaitingFullJobId(connection.id());
+        if (waitingJobId.isPresent()) {
+            UUID jobId = waitingJobId.get();
+            List<DownloadWindowRecord> existingWindows = repository.findDownloadWindows(jobId);
+            if (!repository.resumeJob(jobId)) {
+                throw new TradingJournalApiException(HttpStatus.CONFLICT, "TRADING_SYNC_ALREADY_RUNNING",
+                    "A trading journal sync is already running.", Map.of("syncId", jobId.toString()), null);
+            }
+            executor.execute(() -> run(jobId, connection.id(), existingWindows, policy, true, now));
+            return jobId;
+        }
         boolean initial = connection.lastSyncedAt() == null;
         ConnectionCoverageRecord coverage = repository.findConnectionCoverage(connection.id());
+        Instant cutoff = policyService.cutoff(policy, now);
         boolean upgradeBackfill = !initial
             && policy.tier() == JournalTier.PAID
-            && !JournalTier.PAID.name().equals(coverage.lastSyncedJournalTier());
+            && (coverage.coverageFrom() == null || coverage.coverageFrom().isAfter(cutoff))
+            && (!JournalTier.PAID.name().equals(coverage.lastSyncedJournalTier())
+                || coverage.historyYears() == null || coverage.historyYears() < policy.historyYears());
         boolean fullSync = initial || upgradeBackfill;
         String type = initial ? "INITIAL" : upgradeBackfill ? "BACKFILL" : "INCREMENTAL";
         if (fullSync) {
@@ -157,20 +172,21 @@ public class TradingJournalSyncService {
                             null
                         );
                     }
-                    executor.execute(() -> run(jobId, connection.id(), existingWindows, policy, true));
+                    executor.execute(() -> run(jobId, connection.id(), existingWindows, policy, true, now));
                     return jobId;
                 }
             }
         }
-        Instant cutoff = policyService.cutoff(policy, now);
         Instant from = fullSync
             ? cutoff
             : connection.lastSyncedAt().minus(Duration.ofMinutes(5)).isBefore(cutoff)
                 ? cutoff : connection.lastSyncedAt().minus(Duration.ofMinutes(5));
+        Instant to = upgradeBackfill && coverage.coverageFrom() != null
+            ? coverage.coverageFrom().minusMillis(1) : now;
         UUID jobId = UUID.randomUUID();
-        List<DownloadWindow> windows = windows(from, now, fullSync);
+        List<DownloadWindow> windows = windows(from, to, fullSync);
         try {
-            repository.createJob(jobId, connection.id(), type, from, now);
+            repository.createJob(jobId, connection.id(), type, from, to);
         } catch (org.springframework.dao.DataIntegrityViolationException exception) {
             throw new TradingJournalApiException(HttpStatus.CONFLICT, "TRADING_SYNC_ALREADY_RUNNING",
                 "A trading journal sync is already running.", Map.of(), exception);
@@ -181,7 +197,7 @@ public class TradingJournalSyncService {
                 window.kind(), window.from(), window.to(), null, "REQUESTED", 0, null
             ))
             .toList();
-        executor.execute(() -> run(jobId, connection.id(), executionWindows, policy, fullSync));
+        executor.execute(() -> run(jobId, connection.id(), executionWindows, policy, fullSync, now));
         return jobId;
     }
 
@@ -216,6 +232,8 @@ public class TradingJournalSyncService {
             result.add(new DownloadWindow("WITHDRAWAL", cursor, end));
             cursor = end.plusMillis(1);
         } while (!cursor.isAfter(to));
+        result.sort(Comparator.comparing(DownloadWindow::to).reversed()
+            .thenComparing(DownloadWindow::kind));
         return result;
     }
 
@@ -224,19 +242,25 @@ public class TradingJournalSyncService {
         long connectionId,
         List<DownloadWindowRecord> windows,
         JournalPolicy policy,
-        boolean fullSync
+        boolean fullSync,
+        Instant syncAt
     ) {
         repository.markJobRunning(jobId);
         String stage = "IMPORT";
         try {
             ConnectionRecord connection = repository.findConnectionById(connectionId).orElseThrow();
             Credentials credentials = decrypt(connection);
+            boolean quotaReached = false;
+            Instant partialCoverageFrom = null;
             for (DownloadWindowRecord window : windows) {
                 if ("IMPORTED".equals(window.status())) continue;
                 if ("DEPOSIT".equals(window.kind()) || "WITHDRAWAL".equals(window.kind())) {
+                    if (quotaReached && (partialCoverageFrom == null
+                        || window.to().isBefore(partialCoverageFrom))) continue;
                     importWalletWindow(jobId, connectionId, window, credentials);
                     continue;
                 }
+                if (quotaReached) continue;
                 // The archive API has a small monthly request quota. Recent incremental data
                 // is available from paginated REST endpoints instead.
                 if (!fullSync && !window.from().isBefore(Instant.now().minus(Duration.ofDays(89)))) {
@@ -255,6 +279,11 @@ public class TradingJournalSyncService {
                 if (!"POLLING".equals(window.status()) || id == null || id.isBlank()) {
                     if ("REQUESTING".equals(window.status()) || "REQUEST_UNCERTAIN".equals(window.status())) {
                         throw new BinanceJournalClientException("BINANCE_ARCHIVE_REQUEST_UNCERTAIN");
+                    }
+                    if (!repository.reserveArchiveRequest(connectionId, window.kind(), Instant.now())) {
+                        quotaReached = true;
+                        partialCoverageFrom = contiguousImportedArchiveFrom(repository.findDownloadWindows(jobId));
+                        continue;
                     }
                     repository.updateDownload(jobId, window.kind(), window.from(), null, "REQUESTING");
                     try {
@@ -278,12 +307,32 @@ public class TradingJournalSyncService {
                 repository.addImportedCounts(jobId, fills, ledger, 0, 0);
                 repository.updateDownload(jobId, window.kind(), window.from(), id, "IMPORTED");
             }
-            Instant retentionAt = windows.stream().map(DownloadWindowRecord::to).max(Instant::compareTo)
+            Instant coverageTo = windows.stream().map(DownloadWindowRecord::to).max(Instant::compareTo)
                 .orElse(Instant.now());
+            if (connection.lastSyncedAt() != null && connection.lastSyncedAt().isAfter(coverageTo)) {
+                coverageTo = connection.lastSyncedAt();
+            }
             Instant coverageFrom = windows.stream().map(DownloadWindowRecord::from).min(Instant::compareTo)
-                .orElse(retentionAt);
+                .orElse(coverageTo);
+            Instant retentionAt = syncAt;
+            if (quotaReached && partialCoverageFrom == null) {
+                repository.waitForArchiveQuota(jobId, connectionId, null, coverageTo);
+                return;
+            }
             stage = "RECONCILE";
-            Instant recentFrom = fullSync ? retentionAt.minus(Duration.ofDays(7))
+            boolean recentGap = fullSync && coverageTo.isBefore(retentionAt)
+                && !coverageTo.isBefore(retentionAt.minus(Duration.ofDays(89)));
+            Instant gapFrom = recentGap ? coverageTo.minus(Duration.ofMinutes(5)) : null;
+            if (recentGap) {
+                int ledger = repository.saveLedgerEvents(connectionId,
+                    client.income(new InstantRange(gapFrom, retentionAt), credentials));
+                int deposits = repository.saveWalletTransactions(connectionId,
+                    walletClient.deposits(gapFrom, retentionAt, credentials));
+                int withdrawals = repository.saveWalletTransactions(connectionId,
+                    walletClient.withdrawals(gapFrom, retentionAt, credentials));
+                repository.addImportedCounts(jobId, 0, ledger, deposits, withdrawals);
+            }
+            Instant recentFrom = recentGap ? gapFrom : fullSync ? retentionAt.minus(Duration.ofDays(7))
                 : coverageFrom.minus(Duration.ofDays(7));
             Instant restCutoff = retentionAt.minus(Duration.ofDays(89));
             if (recentFrom.isBefore(restCutoff)) recentFrom = restCutoff;
@@ -302,10 +351,16 @@ public class TradingJournalSyncService {
                 if (recovered > 0) log.info("Trading journal recent fills reconciled. syncId={} recovered={}",
                     jobId, recovered);
             }
+            if (recentGap) coverageTo = retentionAt;
             stage = "REBUILD";
             retentionService.applyAndRebuild(connectionId, policy, retentionAt);
             stage = "COMPLETE";
-            repository.completeJob(jobId, connectionId, policy.tier().name(), coverageFrom, retentionAt);
+            if (quotaReached) {
+                repository.waitForArchiveQuota(jobId, connectionId, partialCoverageFrom, coverageTo);
+            } else {
+                repository.completeJob(jobId, connectionId, policy.tier().name(), policy.historyYears(),
+                    coverageFrom, coverageTo);
+            }
         } catch (RuntimeException exception) {
             String code = exception instanceof BinanceJournalClientException clientException
                 ? clientException.getCode() : "TRADING_SYNC_FAILED";
@@ -318,6 +373,25 @@ public class TradingJournalSyncService {
             }
             repository.failJob(jobId, code);
         }
+    }
+
+    private Instant contiguousImportedArchiveFrom(List<DownloadWindowRecord> windows) {
+        List<DownloadWindowRecord> trades = windows.stream()
+            .filter(window -> "TRADE".equals(window.kind()))
+            .sorted(Comparator.comparing(DownloadWindowRecord::to).reversed())
+            .toList();
+        Instant expectedEnd = trades.isEmpty() ? null : trades.getFirst().to();
+        Instant coveredFrom = null;
+        for (DownloadWindowRecord trade : trades) {
+            if (!trade.to().equals(expectedEnd) || !"IMPORTED".equals(trade.status())) break;
+            boolean incomeImported = windows.stream().anyMatch(window ->
+                "INCOME".equals(window.kind()) && "IMPORTED".equals(window.status())
+                    && window.from().equals(trade.from()) && window.to().equals(trade.to()));
+            if (!incomeImported) break;
+            coveredFrom = trade.from();
+            expectedEnd = coveredFrom.minusMillis(1);
+        }
+        return coveredFrom;
     }
 
     private void importWalletWindow(
