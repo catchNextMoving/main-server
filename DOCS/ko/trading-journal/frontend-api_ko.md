@@ -16,7 +16,11 @@
 - `GET /connection`: `exchange`, `marketType`, API key 원문을 포함하지 않는 SHA-256 fingerprint, `status`, `lastSyncedAt`, `connectedAt`, 실행 중인 `activeSyncId`, 월 한도 대기 중인 `resumableSyncId`, `journalTier`, `limits`를 반환한다.
 - `DELETE /connection`: `204`. 암호문을 즉시 파기하고 계정 점유를 해제하되 이미 가져온 fills, 원장, 에피소드, 메모는 보존한다.
 - `POST /sync`: `202`와 sync 상태를 반환한다.
-- `GET /sync/{syncId}`: `QUEUED | RUNNING | WAITING_QUOTA | COMPLETED | FAILED`와 `completedWindows`, `totalWindows`, `windows`를 조회한다. 각 window는 `kind(TRADE|INCOME|DEPOSIT|WITHDRAWAL)`, 범위, 상태, 시도 횟수, 공개 오류 코드를 포함한다.
+- `GET /sync/{syncId}`: `QUEUED | RUNNING | WAITING_RATE_LIMIT | WAITING_QUOTA | COMPLETED | FAILED`와 `completedWindows`, `totalWindows`, `windows`를 조회한다. 각 window는 `kind(TRADE|INCOME|DEPOSIT|WITHDRAWAL)`, 범위, 상태, 시도 횟수, 공개 오류 코드를 포함한다.
+
+`WAITING_RATE_LIMIT`는 실패가 아니라 서버가 요청 예산 또는 실행 공간을 기다리는 상태다. 동일한 `syncId`가 유지되고 `activeSyncId`에도 포함된다. `retryAt`(UTC ISO 시각)은 다음 재개 시도 시점이며 그때 즉시 완료된다는 뜻은 아니다. 이 상태에서도 프론트는 기존 상태 폴링을 유지하고 “바이낸스 요청 한도 대기 중 / 자동 재개 예정”으로 표시한다. 재시도 버튼으로 새 동기화를 만들지 않는다. `errorCode`는 `BINANCE_RATE_LIMIT_WAIT`, `BINANCE_IP_BANNED`, `BINANCE_RATE_LIMIT_COORDINATOR_UNAVAILABLE`, `TRADING_SYNC_WORKER_BUSY` 중 하나이고, 다른 상태에서는 `retryAt=null`이다. 큐 크기나 앞 순번은 반환하지 않는다.
+
+연결 등록이나 동기화 시작 전 검사에서 한도 대기가 발생하면 아직 작업이 생성되지 않았을 수 있다. 이 경우 HTTP `503`과 `code`, `details.retryAt`을 반환하므로 안내한 시각 이후 사용자가 다시 시도한다. 이는 쓰기 권한 경고가 아니다. `WAITING_QUOTA`는 기존대로 월간 아카이브 한도 대기이며 자동 IP 한도 재개와 다르다. 서버의 공유 제한기·배포 설정은 [요청 가중치 제한](request-weight_ko.md)을 따른다.
 
 동기화 실행 중 권한이 켜지면 다음 검사 지점에서 추가 수집을 중단하고 작업을 `FAILED`로 표시한다. `GET /sync/{syncId}`의 `errorCode=BINANCE_API_KEY_UNSAFE_PERMISSIONS`와 `enabledPermissions`로 이유를 전달한다. 이미 저장된 데이터와 재개 가능한 window는 유지하며, Binance에서 해당 권한을 끈 뒤 동기화를 다시 요청하면 재검사 후 재시도한다. 권한 검사는 각 Binance 요청과 원자적으로 묶을 수 없으므로, 권한 변경 직후부터 다음 검사 전까지의 짧은 구간은 실시간 차단을 보장하지 않는다.
 

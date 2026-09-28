@@ -31,6 +31,9 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
+import wcwdfu.weasel.binance.ratelimit.BinanceRequestWeightLimiter;
+import wcwdfu.weasel.binance.ratelimit.BinanceRequestWeightLimiter.Permit;
 import tools.jackson.databind.JsonNode;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ImportedFill;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ImportedLedgerEvent;
@@ -45,18 +48,36 @@ public class BinanceUsdmUserDataClient {
     private final RestClient restClient;
     private final Clock clock;
     private final String baseUrl;
+    private final BinanceRequestWeightLimiter limiter;
+    private final BinanceSyncRequestCheckpoint checkpoints;
 
     @Autowired
     public BinanceUsdmUserDataClient(
         @Value("${app.trading-journal.binance-base-url:https://fapi.binance.com}") String baseUrl,
-        @Value("${app.trading-journal.request-timeout:20s}") Duration requestTimeout
+        @Value("${app.trading-journal.request-timeout:20s}") Duration requestTimeout,
+        BinanceRequestWeightLimiter limiter,
+        BinanceSyncRequestCheckpoint checkpoints
     ) {
-        this(baseUrl, requestTimeout, Clock.systemUTC());
+        this(baseUrl, requestTimeout, Clock.systemUTC(), limiter, checkpoints);
     }
 
     BinanceUsdmUserDataClient(String baseUrl, Duration requestTimeout, Clock clock) {
+        this(baseUrl, requestTimeout, clock, null, null);
+    }
+
+    BinanceUsdmUserDataClient(String baseUrl, Duration requestTimeout, Clock clock, BinanceRequestWeightLimiter limiter) {
+        this(baseUrl, requestTimeout, clock, limiter, null);
+    }
+
+    BinanceUsdmUserDataClient(String baseUrl, Duration requestTimeout, Clock clock, BinanceRequestWeightLimiter limiter,
+                              BinanceSyncRequestCheckpoint checkpoints) {
+        if (limiter != null && requestTimeout.compareTo(limiter.requestLease()) >= 0) {
+            throw new IllegalArgumentException("Binance HTTP timeout must be shorter than the request lease.");
+        }
         this.baseUrl = baseUrl;
         this.clock = clock;
+        this.limiter = limiter;
+        this.checkpoints = checkpoints;
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory();
         factory.setReadTimeout(requestTimeout);
         this.restClient = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
@@ -86,11 +107,16 @@ public class BinanceUsdmUserDataClient {
     }
 
     public String requestArchive(String kind, long fromEpochMs, long toEpochMs, Credentials credentials) {
+        return requestArchive(kind, fromEpochMs, toEpochMs, credentials, () -> { });
+    }
+
+    public String requestArchive(String kind, long fromEpochMs, long toEpochMs, Credentials credentials,
+                                 Runnable beforeSend) {
         JsonNode response = signedGet(archivePath(kind), Map.of(
             "startTime", Long.toString(fromEpochMs),
             "endTime", Long.toString(toEpochMs),
             "recvWindow", "5000"
-        ), credentials);
+        ), credentials, beforeSend);
         String id = text(response, "downloadId", "id");
         if (id == null || id.isBlank()) throw new BinanceJournalClientException("BINANCE_ARCHIVE_ID_MISSING");
         return id;
@@ -281,6 +307,28 @@ public class BinanceUsdmUserDataClient {
     }
 
     private JsonNode signedGet(String path, Map<String, String> parameters, Credentials credentials) {
+        return checkpoints == null ? signedGet(path, parameters, credentials, () -> { })
+            : checkpoints.read(path, parameters, () -> signedGet(path, parameters, credentials, () -> { }));
+    }
+
+    private JsonNode signedGet(String path, Map<String, String> parameters, Credentials credentials,
+                               Runnable beforeSend) {
+        // Admission precedes monthly quota reservation and signing. Never wait on
+        // a permit with an already-expired Binance recvWindow signature.
+        Permit permit = limiter == null ? null : limiter.reserve(path);
+        try {
+            beforeSend.run();
+        } catch (RuntimeException exception) {
+            if (permit != null) {
+                try {
+                    limiter.cancelUnsent(permit);
+                } catch (RuntimeException cancellationFailure) {
+                    // Retain the original local failure; stale weight expires conservatively.
+                    exception.addSuppressed(cancellationFailure);
+                }
+            }
+            throw exception;
+        }
         Map<String, String> signed = new java.util.TreeMap<>(parameters);
         signed.put("timestamp", Long.toString(clock.millis()));
         String query = query(signed);
@@ -290,6 +338,16 @@ public class BinanceUsdmUserDataClient {
             .header("X-MBX-APIKEY", credentials.apiKey())
             .header(HttpHeaders.ACCEPT, "application/json")
             .retrieve()
+            .onStatus(status -> true, (request, response) -> {
+                if (permit != null) limiter.observe(permit, response.getStatusCode().value(),
+                    response.getHeaders().getFirst(permit.rule().header()),
+                    response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER));
+                if (response.getStatusCode().isError()) {
+                    throw new RestClientResponseException("Binance request failed", response.getStatusCode().value(),
+                        response.getStatusText(), response.getHeaders(), response.getBody().readAllBytes(),
+                        StandardCharsets.UTF_8);
+                }
+            })
             .body(JsonNode.class);
     }
 

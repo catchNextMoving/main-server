@@ -16,6 +16,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import wcwdfu.weasel.binance.ratelimit.BinanceRequestWeightLimiter;
+import wcwdfu.weasel.binance.ratelimit.BinanceRateLimitException;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient.Credentials;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient.InstantRange;
 
@@ -57,6 +59,47 @@ class BinanceUsdmUserDataClientTest {
         assertThat(apiKey.get()).isEqualTo("key");
         assertThat(query.get()).contains("startTime=1", "endTime=2", "timestamp=1000", "signature=");
         assertThat(query.get()).doesNotContain("top-secret");
+    }
+
+    @Test
+    void refusedAdmissionDoesNotSendHttpOrReserveMonthlyQuota() {
+        var limiter = org.mockito.Mockito.mock(BinanceRequestWeightLimiter.class);
+        org.mockito.Mockito.when(limiter.requestLease()).thenReturn(Duration.ofSeconds(60));
+        org.mockito.Mockito.when(limiter.reserve("/fapi/v1/trade/asyn"))
+            .thenThrow(new BinanceRateLimitException("BINANCE_RATE_LIMIT_WAIT", Instant.now().plusSeconds(60)));
+        AtomicInteger requests = new AtomicInteger();
+        AtomicInteger quotaReservations = new AtomicInteger();
+        server.createContext("/fapi/v1/trade/asyn", exchange -> {
+            requests.incrementAndGet();
+            exchange.sendResponseHeaders(500, -1);
+            exchange.close();
+        });
+        var client = new BinanceUsdmUserDataClient(baseUrl, Duration.ofSeconds(2), Clock.systemUTC(), limiter);
+        assertThatThrownBy(() -> client.requestArchive("TRADE", 1, 2, new Credentials("key", "secret"),
+            quotaReservations::incrementAndGet)).isInstanceOf(BinanceRateLimitException.class);
+        assertThat(requests.get()).isZero();
+        assertThat(quotaReservations.get()).isZero();
+    }
+
+    @Test
+    void forwardsErrorResponseHeadersBeforeDefaultErrorMapping() {
+        var limiter = org.mockito.Mockito.mock(BinanceRequestWeightLimiter.class);
+        org.mockito.Mockito.when(limiter.requestLease()).thenReturn(Duration.ofSeconds(60));
+        var permit = new BinanceRequestWeightLimiter.Permit("fixture", "/fapi/v1/trade/asyn",
+            new BinanceRequestWeightLimiter.Rule("fapi", 1000, 2160, Duration.ofMinutes(1), "X-MBX-USED-WEIGHT-1M"));
+        org.mockito.Mockito.when(limiter.reserve("/fapi/v1/trade/asyn")).thenReturn(permit);
+        org.mockito.Mockito.doThrow(new BinanceRateLimitException("BINANCE_RATE_LIMIT_WAIT", Instant.now().plusSeconds(17)))
+            .when(limiter).observe(permit, 429, "2400", "17");
+        server.createContext("/fapi/v1/trade/asyn", exchange -> {
+            exchange.getResponseHeaders().add("X-MBX-USED-WEIGHT-1M", "2400");
+            exchange.getResponseHeaders().add("Retry-After", "17");
+            exchange.sendResponseHeaders(429, -1);
+            exchange.close();
+        });
+        var client = new BinanceUsdmUserDataClient(baseUrl, Duration.ofSeconds(2), Clock.systemUTC(), limiter);
+        assertThatThrownBy(() -> client.requestArchive("TRADE", 1, 2, new Credentials("key", "secret")))
+            .isInstanceOf(BinanceRateLimitException.class);
+        org.mockito.Mockito.verify(limiter).observe(permit, 429, "2400", "17");
     }
 
     @Test

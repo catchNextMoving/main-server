@@ -8,7 +8,8 @@ import wcwdfu.weasel.market.symbol.domain.MarketSymbolStatus;
 
 class BinanceExchangeInfoClientTest {
 
-    private final BinanceExchangeInfoClient client = new BinanceExchangeInfoClient(new ObjectMapper());
+    private final BinanceExchangeInfoClient client = new BinanceExchangeInfoClient(new ObjectMapper(),
+        org.mockito.Mockito.mock(wcwdfu.weasel.binance.ratelimit.BinanceRequestWeightLimiter.class));
 
     @Test
     void mapsObservedSpotAndUsdMFuturesStatuses() {

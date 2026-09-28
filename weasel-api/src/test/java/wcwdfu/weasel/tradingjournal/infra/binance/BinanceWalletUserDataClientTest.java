@@ -20,6 +20,18 @@ import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient.Cred
 
 class BinanceWalletUserDataClientTest {
 
+    @org.junit.jupiter.api.Test
+    void rateLimitAdmissionIsNotMisclassifiedAsUnsafeOrInvalidPermissions() {
+        var limiter = org.mockito.Mockito.mock(wcwdfu.weasel.binance.ratelimit.BinanceRequestWeightLimiter.class);
+        org.mockito.Mockito.when(limiter.requestLease()).thenReturn(Duration.ofSeconds(60));
+        org.mockito.Mockito.when(limiter.reserve("/sapi/v1/account/apiRestrictions"))
+            .thenThrow(new wcwdfu.weasel.binance.ratelimit.BinanceRateLimitException(
+                "BINANCE_RATE_LIMIT_WAIT", Instant.now().plusSeconds(60)));
+        var client = new BinanceWalletUserDataClient(baseUrl, Duration.ofSeconds(2), Clock.systemUTC(), limiter);
+        assertThatThrownBy(() -> client.validateReadOnlyPermission(new Credentials("key", "secret")))
+            .isInstanceOf(wcwdfu.weasel.binance.ratelimit.BinanceRateLimitException.class);
+    }
+
     private HttpServer server;
     private String baseUrl;
 

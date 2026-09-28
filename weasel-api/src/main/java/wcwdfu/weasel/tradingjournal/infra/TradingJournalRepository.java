@@ -191,6 +191,10 @@ public class TradingJournalRepository {
 
     public void disableConnection(long userAccountId) {
         jdbc.update("""
+            delete from trading_sync_http_checkpoint h using trading_sync_job j, trading_exchange_connection c
+            where h.sync_job_id = j.id and j.connection_id = c.id and c.user_account_id = ?
+            """, userAccountId);
+        jdbc.update("""
             update trading_exchange_connection set encrypted_api_key = null, api_key_iv = null,
                 encrypted_api_secret = null, api_secret_iv = null, encryption_key_version = null,
                 binance_account_alias = null,
@@ -242,7 +246,7 @@ public class TradingJournalRepository {
     public Optional<UUID> findActiveJobId(long connectionId) {
         List<UUID> ids = jdbc.query("""
             select id from trading_sync_job
-            where connection_id = ? and status in ('QUEUED', 'RUNNING')
+            where connection_id = ? and status in ('QUEUED', 'RUNNING', 'WAITING_RATE_LIMIT')
             order by created_at desc limit 1
             """, (rs, row) -> rs.getObject(1, UUID.class), connectionId);
         return ids.stream().findFirst();
@@ -294,6 +298,42 @@ public class TradingJournalRepository {
             """, jobId);
     }
 
+    public void waitForRateLimit(UUID jobId, String code, Instant retryAt, Instant asOf) {
+        jdbc.update("""
+            update trading_sync_job set status = 'WAITING_RATE_LIMIT', error_code = ?,
+                rate_limit_retry_at = ?, rate_limit_as_of = coalesce(?, rate_limit_as_of, requested_to),
+                completed_at = null where id = ? and status in ('QUEUED', 'RUNNING')
+            """, code, Timestamp.from(retryAt), Timestamp.from(asOf), jobId);
+    }
+
+    public Optional<Instant> findRateLimitRetryAt(UUID jobId) {
+        return jdbc.query("select rate_limit_retry_at from trading_sync_job where id = ?",
+            (rs, row) -> nullableInstant(rs, "rate_limit_retry_at"), jobId).stream()
+            .filter(java.util.Objects::nonNull).findFirst();
+    }
+
+    public List<RateLimitResumeJob> findDueRateLimitWaits(int limit) {
+        return jdbc.query("""
+            select j.id, j.connection_id, j.sync_type, c.user_account_id,
+                coalesce(j.rate_limit_as_of, j.requested_to) as as_of from trading_sync_job j
+            join trading_exchange_connection c on c.id = j.connection_id
+            where j.status = 'WAITING_RATE_LIMIT' and j.rate_limit_retry_at <= current_timestamp
+            order by j.rate_limit_retry_at, j.created_at limit ?
+            """, (rs, row) -> new RateLimitResumeJob(rs.getObject("id", UUID.class),
+                rs.getLong("connection_id"), rs.getLong("user_account_id"), rs.getString("sync_type"),
+                instant(rs, "as_of")), limit);
+    }
+
+    // Claim only when the worker starts, not when queued in a JVM that may shut down.
+    public boolean claimRateLimitWait(UUID jobId) {
+        return jdbc.update("""
+            update trading_sync_job set status = 'RUNNING', rate_limit_retry_at = null
+            where id = ? and status = 'WAITING_RATE_LIMIT' and rate_limit_retry_at <= current_timestamp
+            """, jobId) == 1;
+    }
+
+    public record RateLimitResumeJob(UUID id, long connectionId, long userAccountId, String type, Instant asOf) { }
+
     public void updateDownload(UUID jobId, String kind, Instant from, String downloadId, String status) {
         jdbc.update("""
             update trading_async_download_window set download_id = coalesce(?, download_id), status = ?,
@@ -323,6 +363,13 @@ public class TradingJournalRepository {
             ) < 5
             """, connectionId, kind, Timestamp.from(now), connectionId, kind,
             Timestamp.from(monthStart), Timestamp.from(nextMonth)) == 1;
+    }
+
+    public void releaseRejectedArchiveRequest(long connectionId, String kind, Instant requestedAt) {
+        jdbc.update("""
+            delete from trading_archive_request_usage where connection_id = ? and request_kind = ?
+                and requested_at = ?
+            """, connectionId, kind, Timestamp.from(requestedAt));
     }
 
     public void completeJob(

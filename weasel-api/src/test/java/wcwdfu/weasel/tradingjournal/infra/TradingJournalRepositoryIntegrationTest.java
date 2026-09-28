@@ -126,6 +126,44 @@ class TradingJournalRepositoryIntegrationTest {
                 new DownloadWindow("INCOME", from, to)
             ));
             assertThat(repository.findActiveJobId(connectionId)).contains(jobId);
+            Instant retryAt = Instant.now().minusSeconds(1);
+            repository.waitForRateLimit(jobId, "BINANCE_RATE_LIMIT_WAIT", retryAt, to);
+            assertThat(repository.findJob(connectionId, jobId).orElseThrow().status()).isEqualTo("WAITING_RATE_LIMIT");
+            assertThat(repository.findActiveJobId(connectionId)).contains(jobId);
+            assertThat(repository.findDueRateLimitWaits(20)).singleElement().satisfies(waiting -> {
+                assertThat(waiting.id()).isEqualTo(jobId);
+                assertThat(waiting.asOf()).isEqualTo(to);
+            });
+            assertThatThrownBy(() -> repository.createJob(UUID.randomUUID(), connectionId, "INCREMENTAL", from, to))
+                .isInstanceOf(DuplicateKeyException.class);
+            assertThat(repository.claimRateLimitWait(jobId)).isTrue();
+            assertThat(new TradingJournalRepository(new JdbcTemplate(dataSource)).claimRateLimitWait(jobId)).isFalse();
+            assertThat(repository.findDueRateLimitWaits(20)).isEmpty();
+            var checkpoints = new wcwdfu.weasel.tradingjournal.infra.binance.BinanceSyncRequestCheckpoint(
+                new JdbcTemplate(dataSource), new ObjectMapper());
+            var fetches = new java.util.concurrent.atomic.AtomicInteger();
+            checkpoints.inJob(jobId, () -> {
+                for (int attempt = 0; attempt < 2; attempt++) {
+                    var page = checkpoints.read("/sapi/v1/capital/deposit/hisrec", Map.of("offset", "0"), () -> {
+                        fetches.incrementAndGet();
+                        return new ObjectMapper().readTree("[{\"id\":\"fixture\",\"coin\":\"USDT\","
+                            + "\"amount\":\"1\",\"status\":1,\"insertTime\":123,\"address\":\"sensitive\",\"addressTag\":\"secret-tag\"}]");
+                    });
+                    assertThat(page.get(0).path("id").asText()).isEqualTo("fixture");
+                }
+            });
+            assertThat(fetches.get()).isEqualTo(1);
+            assertThat(new JdbcTemplate(dataSource).queryForObject(
+                "select response_json from trading_sync_http_checkpoint where sync_job_id = ?", String.class, jobId))
+                .doesNotContain("address", "sensitive", "secret-tag");
+            checkpoints.clear(jobId);
+            assertThat(new JdbcTemplate(dataSource).queryForObject(
+                "select count(*) from trading_sync_http_checkpoint", Integer.class)).isZero();
+            Instant quotaAt = Instant.now();
+            assertThat(repository.reserveArchiveRequest(connectionId, "TRADE", quotaAt)).isTrue();
+            repository.releaseRejectedArchiveRequest(connectionId, "TRADE", quotaAt);
+            assertThat(new JdbcTemplate(dataSource).queryForObject(
+                "select count(*) from trading_archive_request_usage", Integer.class)).isZero();
             assertThat(repository.findDownloadWindows(jobId)).extracting(
                 TradingJournalRepository.DownloadWindowRecord::kind
             ).containsExactlyInAnyOrder("TRADE", "INCOME");

@@ -24,6 +24,9 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
+import wcwdfu.weasel.binance.ratelimit.BinanceRequestWeightLimiter;
+import wcwdfu.weasel.binance.ratelimit.BinanceRequestWeightLimiter.Permit;
 import tools.jackson.databind.JsonNode;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ImportedWalletTransaction;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient.Credentials;
@@ -41,17 +44,35 @@ public class BinanceWalletUserDataClient {
 
     private final RestClient restClient;
     private final Clock clock;
+    private final BinanceRequestWeightLimiter limiter;
+    private final BinanceSyncRequestCheckpoint checkpoints;
 
     @Autowired
     public BinanceWalletUserDataClient(
         @Value("${app.trading-journal.wallet-base-url:https://api.binance.com}") String baseUrl,
-        @Value("${app.trading-journal.request-timeout:20s}") Duration requestTimeout
+        @Value("${app.trading-journal.request-timeout:20s}") Duration requestTimeout,
+        BinanceRequestWeightLimiter limiter,
+        BinanceSyncRequestCheckpoint checkpoints
     ) {
-        this(baseUrl, requestTimeout, Clock.systemUTC());
+        this(baseUrl, requestTimeout, Clock.systemUTC(), limiter, checkpoints);
     }
 
     BinanceWalletUserDataClient(String baseUrl, Duration requestTimeout, Clock clock) {
+        this(baseUrl, requestTimeout, clock, null, null);
+    }
+
+    BinanceWalletUserDataClient(String baseUrl, Duration requestTimeout, Clock clock, BinanceRequestWeightLimiter limiter) {
+        this(baseUrl, requestTimeout, clock, limiter, null);
+    }
+
+    BinanceWalletUserDataClient(String baseUrl, Duration requestTimeout, Clock clock, BinanceRequestWeightLimiter limiter,
+                                BinanceSyncRequestCheckpoint checkpoints) {
+        if (limiter != null && requestTimeout.compareTo(limiter.requestLease()) >= 0) {
+            throw new IllegalArgumentException("Binance HTTP timeout must be shorter than the request lease.");
+        }
         this.clock = clock;
+        this.limiter = limiter;
+        this.checkpoints = checkpoints;
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory();
         factory.setReadTimeout(requestTimeout);
         this.restClient = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
@@ -170,6 +191,12 @@ public class BinanceWalletUserDataClient {
     }
 
     private JsonNode signedGet(String path, Map<String, String> parameters, Credentials credentials) {
+        return checkpoints == null ? sendSignedGet(path, parameters, credentials)
+            : checkpoints.read(path, parameters, () -> sendSignedGet(path, parameters, credentials));
+    }
+
+    private JsonNode sendSignedGet(String path, Map<String, String> parameters, Credentials credentials) {
+        Permit permit = limiter == null ? null : limiter.reserve(path);
         Map<String, String> signed = new TreeMap<>(parameters);
         signed.put("timestamp", Long.toString(clock.millis()));
         String query = signed.entrySet().stream()
@@ -181,6 +208,16 @@ public class BinanceWalletUserDataClient {
             .header("X-MBX-APIKEY", credentials.apiKey())
             .header(HttpHeaders.ACCEPT, "application/json")
             .retrieve()
+            .onStatus(status -> true, (request, response) -> {
+                if (permit != null) limiter.observe(permit, response.getStatusCode().value(),
+                    response.getHeaders().getFirst(permit.rule().header()),
+                    response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER));
+                if (response.getStatusCode().isError()) {
+                    throw new RestClientResponseException("Binance request failed", response.getStatusCode().value(),
+                        response.getStatusText(), response.getHeaders(), response.getBody().readAllBytes(),
+                        StandardCharsets.UTF_8);
+                }
+            })
             .body(JsonNode.class);
     }
 

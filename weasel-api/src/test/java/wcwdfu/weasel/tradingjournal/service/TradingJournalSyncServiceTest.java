@@ -36,6 +36,8 @@ import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUnsafeApiKeyPermissionsException;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient.InstantRange;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceWalletUserDataClient;
+import wcwdfu.weasel.tradingjournal.infra.binance.BinanceSyncRequestCheckpoint;
+import wcwdfu.weasel.binance.ratelimit.BinanceRateLimitException;
 import wcwdfu.weasel.tradingjournal.security.TradingCredentialCipher;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalPolicy;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalTier;
@@ -185,7 +187,7 @@ class TradingJournalSyncServiceTest {
             mock(TradingJournalRetentionService.class),
             new SyncTaskExecutor(),
             1,
-            Duration.ZERO
+            Duration.ZERO, checkpoints()
         );
         Instant from = Instant.parse("2023-09-20T02:00:00Z");
         Instant to = Instant.parse("2026-09-20T02:00:00Z");
@@ -253,7 +255,7 @@ class TradingJournalSyncServiceTest {
             mock(TradingJournalRetentionService.class),
             submitted::set,
             1,
-            Duration.ZERO
+            Duration.ZERO, checkpoints()
         );
         long userId = 7L;
         long connectionId = 9L;
@@ -560,10 +562,108 @@ class TradingJournalSyncServiceTest {
         TradingJournalRetentionService retentionService,
         AtomicReference<Runnable> submitted
     ) {
+        org.mockito.Mockito.doAnswer(invocation -> {
+            invocation.getArgument(4, Runnable.class).run();
+            return client.requestArchive(invocation.getArgument(0), invocation.getArgument(1),
+                invocation.getArgument(2), invocation.getArgument(3));
+        }).when(client).requestArchive(anyString(), anyLong(), anyLong(), any(), any(Runnable.class));
         return new TradingJournalSyncService(
             repository, cipher, client, walletClient, policyService, retentionService,
-            submitted::set, 1, Duration.ZERO
+            submitted::set, 1, Duration.ZERO, checkpoints()
         );
+    }
+
+    @Test
+    void admissionWaitKeepsJobActiveWithoutMonthlyUsageOrUncertainArchive() {
+        var fixture = rateLimitFixture();
+        Instant retryAt = fixture.now().plusSeconds(60);
+        doThrow(new BinanceRateLimitException("BINANCE_RATE_LIMIT_WAIT", retryAt))
+            .when(fixture.client()).requestArchive(anyString(), anyLong(), anyLong(), any(), any(Runnable.class));
+        UUID jobId = fixture.service().start(7L, fixture.now());
+        fixture.submitted().get().run();
+        verify(fixture.repository()).waitForRateLimit(jobId, "BINANCE_RATE_LIMIT_WAIT", retryAt, fixture.now());
+        verify(fixture.repository(), never()).reserveArchiveRequest(anyLong(), anyString(), any());
+        verify(fixture.repository(), never()).failJob(any(), anyString(), any());
+        verify(fixture.repository(), never()).updateDownload(any(), anyString(), any(), any(),
+            org.mockito.ArgumentMatchers.eq("REQUEST_UNCERTAIN"));
+    }
+
+    @Test
+    void explicitThrottleReleasesOnlyTheRejectedMonthlyReservation() {
+        var fixture = rateLimitFixture();
+        Instant retryAt = fixture.now().plusSeconds(60);
+        when(fixture.repository().reserveArchiveRequest(anyLong(), anyString(), any())).thenReturn(true);
+        when(fixture.client().requestArchive(anyString(), anyLong(), anyLong(), any()))
+            .thenThrow(new BinanceRateLimitException("BINANCE_RATE_LIMIT_WAIT", retryAt));
+        UUID jobId = fixture.service().start(7L, fixture.now());
+        fixture.submitted().get().run();
+        verify(fixture.repository()).releaseRejectedArchiveRequest(org.mockito.ArgumentMatchers.eq(9L), anyString(), any());
+        verify(fixture.repository()).waitForRateLimit(jobId, "BINANCE_RATE_LIMIT_WAIT", retryAt, fixture.now());
+        verify(fixture.repository(), never()).failJob(any(), anyString(), any());
+    }
+
+    @Test
+    void lostCoordinationAfterArchiveSendIsNotAutomaticallyResubmitted() {
+        var fixture = rateLimitFixture();
+        when(fixture.repository().reserveArchiveRequest(anyLong(), anyString(), any())).thenReturn(true);
+        when(fixture.client().requestArchive(anyString(), anyLong(), anyLong(), any()))
+            .thenThrow(new BinanceRateLimitException("BINANCE_RATE_LIMIT_COORDINATOR_UNAVAILABLE",
+                fixture.now().plusSeconds(10), false));
+        UUID jobId = fixture.service().start(7L, fixture.now());
+        fixture.submitted().get().run();
+        verify(fixture.repository()).failJob(jobId, "BINANCE_ARCHIVE_REQUEST_UNCERTAIN", List.of());
+        verify(fixture.repository(), never()).releaseRejectedArchiveRequest(anyLong(), anyString(), any());
+        verify(fixture.repository(), never()).waitForRateLimit(any(), anyString(), any(), any());
+    }
+
+    @Test
+    void dueJobIsClaimedAtExecutionAndContinuesTheSameSyncAndTimeRange() {
+        var fixture = rateLimitFixture();
+        UUID jobId = UUID.randomUUID();
+        when(fixture.repository().findDueRateLimitWaits(20)).thenReturn(List.of(
+            new TradingJournalRepository.RateLimitResumeJob(jobId, 9L, 7L, "INITIAL", fixture.now())));
+        when(fixture.repository().claimRateLimitWait(jobId)).thenReturn(true);
+        when(fixture.repository().findDownloadWindows(jobId)).thenReturn(List.of(
+            new DownloadWindowRecord("TRADE", fixture.now().minus(Duration.ofDays(365)), fixture.now(),
+                "download", "IMPORTED", 1, null)));
+        fixture.service().resumeRateLimitedJobs();
+        verify(fixture.repository(), never()).claimRateLimitWait(jobId);
+        fixture.submitted().get().run();
+        verify(fixture.repository()).claimRateLimitWait(jobId);
+        verify(fixture.repository()).completeJob(jobId, 9L, "FREE", 3,
+            fixture.now().minus(Duration.ofDays(365)), fixture.now());
+        verify(fixture.repository(), never()).createJob(any(), anyLong(), anyString(), any(), any());
+    }
+
+    private RateLimitFixture rateLimitFixture() {
+        var repository = mock(TradingJournalRepository.class);
+        var cipher = mock(TradingCredentialCipher.class);
+        var client = mock(BinanceUsdmUserDataClient.class);
+        var wallet = mock(BinanceWalletUserDataClient.class);
+        var policies = mock(TradingJournalPolicyService.class);
+        var submitted = new AtomicReference<Runnable>();
+        Instant now = Instant.parse("2026-09-21T00:00:00Z");
+        var connected = connection(repository, null);
+        when(repository.findConnectionById(9L)).thenReturn(Optional.of(connected));
+        when(repository.findConnectionCoverage(9L)).thenReturn(new ConnectionCoverageRecord(null, null, null));
+        when(policies.resolve(7L)).thenReturn(new JournalPolicy(JournalTier.FREE, 3, 50_000, 100_000));
+        when(policies.cutoff(any(), any())).thenReturn(now.minus(Duration.ofDays(365)));
+        when(cipher.decrypt(any(byte[].class), any(byte[].class))).thenReturn("key");
+        var service = service(repository, cipher, client, wallet, policies,
+            mock(TradingJournalRetentionService.class), submitted);
+        return new RateLimitFixture(repository, client, service, submitted, now);
+    }
+
+    private record RateLimitFixture(TradingJournalRepository repository, BinanceUsdmUserDataClient client,
+                                   TradingJournalSyncService service, AtomicReference<Runnable> submitted, Instant now) { }
+
+    private BinanceSyncRequestCheckpoint checkpoints() {
+        BinanceSyncRequestCheckpoint checkpoints = mock(BinanceSyncRequestCheckpoint.class);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            invocation.getArgument(1, Runnable.class).run();
+            return null;
+        }).when(checkpoints).inJob(any(), any());
+        return checkpoints;
     }
 
     private TradingCredentialCipher testCipher() {
