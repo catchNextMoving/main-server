@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.net.httpserver.HttpServer;
+import java.io.ByteArrayOutputStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -13,9 +14,13 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import wcwdfu.weasel.binance.ratelimit.BinanceRequestWeightLimiter;
 import wcwdfu.weasel.binance.ratelimit.BinanceRateLimitException;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient.Credentials;
@@ -182,6 +187,48 @@ class BinanceUsdmUserDataClientTest {
     }
 
     @Test
+    void acceptsValidHeaderOnlyArchivesAsEmptyPeriods() throws Exception {
+        BinanceUsdmUserDataClient client = client();
+        byte[] trades = ("Uid,Time(UTC),Symbol,Side,Position Side,Price,Quantity,Amount,Fee,"
+            + "Realized Profit,Buyer,Maker,Trade Id,Order Id\n").getBytes(StandardCharsets.UTF_8);
+        byte[] income = "Date(UTC),type,Amount,Asset,Symbol,Transaction ID\n"
+            .getBytes(StandardCharsets.UTF_8);
+
+        assertThat(client.parseTradeArchive(trades)).isEmpty();
+        assertThat(client.parseIncomeArchive(income)).isEmpty();
+        assertThat(client.parseTradeArchive(zip(trades))).isEmpty();
+        assertThat(client.parseIncomeArchive(zip(income))).isEmpty();
+        byte[] apiTrades = ("id,orderId,symbol,side,price,qty,quoteQty,commission,commissionAsset,realizedPnl,time")
+            .getBytes(StandardCharsets.UTF_8);
+        byte[] apiIncome = "\uFEFFtranId,incomeType,asset,income,time\r\n\r\n"
+            .getBytes(StandardCharsets.UTF_8);
+        assertThat(client.parseTradeArchive(apiTrades)).isEmpty();
+        assertThat(client.parseIncomeArchive(apiIncome)).isEmpty();
+        assertThat(client.parseTradeArchive(zip(apiTrades))).isEmpty();
+        assertThat(client.parseIncomeArchive(zip(apiIncome))).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "\n", "\r\n", "  ", "No data", "<html>Error</html>",
+        "time,symbol\n", "Date(UTC),type\n", "PK"})
+    void rejectsMissingOrMalformedArchiveHeadersInsteadOfTreatingThemAsEmpty(String content) throws Exception {
+        BinanceUsdmUserDataClient client = client();
+        byte[] archive = content.getBytes(StandardCharsets.UTF_8);
+        assertThatThrownBy(() -> client.parseTradeArchive(archive))
+            .isInstanceOf(BinanceJournalClientException.class)
+            .hasMessage("BINANCE_ARCHIVE_INVALID");
+        assertThatThrownBy(() -> client.parseIncomeArchive(archive))
+            .isInstanceOf(BinanceJournalClientException.class)
+            .hasMessage("BINANCE_ARCHIVE_INVALID");
+        assertThatThrownBy(() -> client.parseTradeArchive(zip(archive)))
+            .isInstanceOf(BinanceJournalClientException.class)
+            .hasMessage("BINANCE_ARCHIVE_INVALID");
+        assertThatThrownBy(() -> client.parseIncomeArchive(zip(archive)))
+            .isInstanceOf(BinanceJournalClientException.class)
+            .hasMessage("BINANCE_ARCHIVE_INVALID");
+    }
+
+    @Test
     void acceptsOnlyKnownHttpsArchiveHostsOrTheConfiguredBaseHost() {
         BinanceUsdmUserDataClient client = client();
 
@@ -289,6 +336,16 @@ class BinanceUsdmUserDataClientTest {
         exchange.sendResponseHeaders(200, body.length);
         exchange.getResponseBody().write(body);
         exchange.close();
+    }
+
+    private byte[] zip(byte[] csv) throws java.io.IOException {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        try (ZipOutputStream archive = new ZipOutputStream(output)) {
+            archive.putNextEntry(new ZipEntry("archive.csv"));
+            archive.write(csv);
+            archive.closeEntry();
+        }
+        return output.toByteArray();
     }
 
     private BinanceUsdmUserDataClient client() {

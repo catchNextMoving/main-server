@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.doNothing;
@@ -22,6 +23,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.core.task.SyncTaskExecutor;
 import org.springframework.dao.DuplicateKeyException;
@@ -33,6 +36,7 @@ import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.DownloadWindo
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.UnidentifiedConnectionRecord;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ImportedFill;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient;
+import wcwdfu.weasel.tradingjournal.infra.binance.BinanceJournalClientException;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUnsafeApiKeyPermissionsException;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient.InstantRange;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceWalletUserDataClient;
@@ -586,6 +590,37 @@ class TradingJournalSyncServiceTest {
         verify(fixture.repository(), never()).failJob(any(), anyString(), any());
         verify(fixture.repository(), never()).updateDownload(any(), anyString(), any(), any(),
             org.mockito.ArgumentMatchers.eq("REQUEST_UNCERTAIN"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"TRADE", "INCOME"})
+    void invalidArchivesCannotMarkTheWindowImportedOrCompleteTheSync(String kind) {
+        var fixture = rateLimitFixture();
+        Instant from = fixture.now().minus(Duration.ofDays(365));
+        UUID jobId = UUID.randomUUID();
+        when(fixture.repository().findLatestFailedFullJobId(9L, "INITIAL")).thenReturn(Optional.of(jobId));
+        when(fixture.repository().resumeJob(jobId)).thenReturn(true);
+        when(fixture.repository().findDownloadWindows(jobId)).thenReturn(List.of(
+            new DownloadWindowRecord(kind, from, fixture.now(), "download", "POLLING", 1, null)));
+        when(fixture.client().archiveStatus(anyString(), anyString(), any())).thenReturn(
+            new BinanceUsdmUserDataClient.ArchiveStatus("completed", "https://download.binance.com/archive.csv"));
+        when(fixture.client().downloadArchive(anyString())).thenReturn(new byte[0]);
+        if ("TRADE".equals(kind)) {
+            when(fixture.client().parseTradeArchive(any())).thenThrow(
+                new BinanceJournalClientException("BINANCE_ARCHIVE_INVALID"));
+        } else {
+            when(fixture.client().parseIncomeArchive(any())).thenThrow(
+                new BinanceJournalClientException("BINANCE_ARCHIVE_INVALID"));
+        }
+
+        assertThat(fixture.service().start(7L, fixture.now())).isEqualTo(jobId);
+        fixture.submitted().get().run();
+
+        verify(fixture.repository()).failJob(jobId, "BINANCE_ARCHIVE_INVALID", List.of());
+        verify(fixture.repository(), never()).updateDownload(jobId, kind, from, "download", "IMPORTED");
+        verify(fixture.repository(), never()).saveFills(anyLong(), any());
+        verify(fixture.repository(), never()).saveLedgerEvents(anyLong(), any());
+        verify(fixture.repository(), never()).completeJob(any(), anyLong(), anyString(), anyInt(), any(), any());
     }
 
     @Test
