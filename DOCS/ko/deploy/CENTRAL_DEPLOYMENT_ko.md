@@ -65,8 +65,9 @@ ref: main
 
 ### 매매일지 Binance 제한기 배포
 
+- 중앙 API·Batch Compose는 서버의 `/etc/catchnexttrading/weasel.env`를 함께 읽는다. 매매일지 연결/동기화를 사용하려면 이 비추적 환경파일 또는 이를 관리하는 Secret 저장소에 `TRADING_JOURNAL_ENCRYPTION_KEY`를 설정한다. 값은 임의의 32-byte 키를 Base64로 인코딩한 문자열이며, 이미지·Git에 원문을 포함하지 않는다. Blue/Green은 동일한 값을 사용하고, 이미 암호화한 자격 증명을 계속 읽을 수 있도록 배포마다 재생성하거나 삭제하지 않는다.
 - 교체 전 기존 API의 실행 중 동기화가 끝났는지 확인하고 Batch의 REST 호출과 겹치지 않게 전환한다. 이번 변경은 일반 `QUEUED/RUNNING` 작업의 강제 종료 복구를 추가하지 않으며, 제한기가 없는 구버전 프로세스의 요청을 제어할 수도 없다.
-- 새 코드 실행 전에 중앙 migration 단계에서 Flyway V49를 적용한다. 동기화 대기 상태·재개 시각·조회 페이지 체크포인트를 저장한다. 기존 체결/원장 데이터를 초기화하거나 아카이브를 다시 생성할 필요는 없다.
+- 현재 중앙 Blue/Green 배포에는 별도의 일반 migration 실행 단계가 없다. 새 API가 시작되면 활성화된 Spring Flyway가 미적용 migration을 V49까지 적용하고, 중앙 배포는 readiness 성공 후 트래픽을 전환한다. 적용 성공과 readiness를 확인하며, 기존 체결/원장 데이터를 초기화하거나 아카이브를 다시 생성할 필요는 없다. 기존 V34→V38 bigint 유지보수 절차는 이번 매매일지 migration을 위한 절차가 아니다.
 - 같은 공인 outbound IP의 API Blue/Green과 Batch는 동일한 Redis 논리 DB와 `BINANCE_RATE_LIMIT_EGRESS_GROUP`을 사용한다. 이 값은 비밀키나 실제 IP 주소가 아니라 운영자가 정하는 그룹 이름이다. 한 IP이고 모두 기본값 `default`를 사용하면 별도 환경변수 추가는 필수가 아니다.
 - 가중치 예산과 lease도 모든 인스턴스에 동일하게 적용한다. 기본값은 `BINANCE_FUTURES_WEIGHT_BUDGET=2160`, `BINANCE_SPOT_WEIGHT_BUDGET=5400`, `BINANCE_REQUEST_WEIGHT_LEASE=60s`이며, 변경하지 않으면 생략할 수 있다. API 재개 검사는 `TRADING_JOURNAL_RATE_LIMIT_RESUME_INTERVAL=5000`이 기본이다.
 - 기존 session-event Redis의 AOF·영속 볼륨·`noeviction` 정책을 유지한다. 배포 중 `weasel:binance:{그룹}:...` 키나 Redis 볼륨을 초기화하지 않는다. Batch에서도 실제 Redis 접속이 되는지 확인한다. Redis 장애 시 요청은 우회 실행하지 않고 대기한다.
