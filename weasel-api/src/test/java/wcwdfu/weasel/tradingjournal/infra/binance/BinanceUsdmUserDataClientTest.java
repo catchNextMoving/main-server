@@ -19,6 +19,8 @@ import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import wcwdfu.weasel.binance.ratelimit.BinanceRequestWeightLimiter;
 import wcwdfu.weasel.binance.ratelimit.BinanceRateLimitException;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient.Credentials;
@@ -196,19 +198,32 @@ class BinanceUsdmUserDataClientTest {
         assertThat(client.parseIncomeArchive(income)).isEmpty();
         assertThat(client.parseTradeArchive(zip(trades))).isEmpty();
         assertThat(client.parseIncomeArchive(zip(income))).isEmpty();
+        byte[] apiTrades = ("id,orderId,symbol,side,price,qty,quoteQty,commission,commissionAsset,realizedPnl,time")
+            .getBytes(StandardCharsets.UTF_8);
+        byte[] apiIncome = "\uFEFFtranId,incomeType,asset,income,time\r\n\r\n"
+            .getBytes(StandardCharsets.UTF_8);
+        assertThat(client.parseTradeArchive(apiTrades)).isEmpty();
+        assertThat(client.parseIncomeArchive(apiIncome)).isEmpty();
+        assertThat(client.parseTradeArchive(zip(apiTrades))).isEmpty();
+        assertThat(client.parseIncomeArchive(zip(apiIncome))).isEmpty();
     }
 
-    @Test
-    void rejectsMissingOrMalformedArchiveHeadersInsteadOfTreatingThemAsEmpty() {
+    @ParameterizedTest
+    @ValueSource(strings = {"", "\n", "\r\n", "  ", "No data", "<html>Error</html>",
+        "time,symbol\n", "Date(UTC),type\n", "PK"})
+    void rejectsMissingOrMalformedArchiveHeadersInsteadOfTreatingThemAsEmpty(String content) throws Exception {
         BinanceUsdmUserDataClient client = client();
-
-        assertThatThrownBy(() -> client.parseTradeArchive(new byte[0]))
+        byte[] archive = content.getBytes(StandardCharsets.UTF_8);
+        assertThatThrownBy(() -> client.parseTradeArchive(archive))
             .isInstanceOf(BinanceJournalClientException.class)
             .hasMessage("BINANCE_ARCHIVE_INVALID");
-        assertThatThrownBy(() -> client.parseTradeArchive("No data".getBytes(StandardCharsets.UTF_8)))
+        assertThatThrownBy(() -> client.parseIncomeArchive(archive))
             .isInstanceOf(BinanceJournalClientException.class)
             .hasMessage("BINANCE_ARCHIVE_INVALID");
-        assertThatThrownBy(() -> client.parseIncomeArchive("Date(UTC),type\n".getBytes(StandardCharsets.UTF_8)))
+        assertThatThrownBy(() -> client.parseTradeArchive(zip(archive)))
+            .isInstanceOf(BinanceJournalClientException.class)
+            .hasMessage("BINANCE_ARCHIVE_INVALID");
+        assertThatThrownBy(() -> client.parseIncomeArchive(zip(archive)))
             .isInstanceOf(BinanceJournalClientException.class)
             .hasMessage("BINANCE_ARCHIVE_INVALID");
     }

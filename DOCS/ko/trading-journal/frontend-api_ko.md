@@ -40,7 +40,7 @@
 }
 ```
 
-최초 동기화는 현재 거래일지 등급의 보존 시작 시각을 고정한다. 체결·income은 1년 이하 archive window로, 실제 입금·출금은 Binance Wallet API 제한보다 짧은 89일 window로 나눈다. Wallet window 안에서는 `limit=1000`과 `offset`을 사용해 빈 페이지가 나올 때까지 조회한다. 요청 결과가 불명확한 archive는 월간 quota 중복 소비를 막기 위해 자동 재요청하지 않고 `REQUEST_UNCERTAIN`으로 남긴다. 유효한 헤더만 있고 데이터 행이 없는 archive도 정상 수집으로 `IMPORTED` 처리한다. `IMPORTED`는 해당 기간에 거래가 있었다는 뜻이 아니라 원본을 읽었다는 뜻이다. 빈 파일이나 필수 CSV 헤더가 없는 archive는 오류로 처리한다. 모든 저장은 거래소 식별자 unique key로 멱등이다.
+최초 동기화는 현재 거래일지 등급의 보존 시작 시각을 고정한다. 체결·income은 1년 이하 archive window로, 실제 입금·출금은 Binance Wallet API 제한보다 짧은 89일 window로 나눈다. Wallet window 안에서는 `limit=1000`과 `offset`을 사용해 빈 페이지가 나올 때까지 조회한다. 요청 결과가 불명확한 archive는 월간 quota 중복 소비를 막기 위해 자동 재요청하지 않고 `REQUEST_UNCERTAIN`으로 남긴다. 유효한 헤더만 있고 데이터 행이 없는 CSV/ZIP archive도 정상 수집으로 `IMPORTED` 처리한다. `IMPORTED`는 해당 기간에 거래가 있었다는 뜻이 아니라 원본을 읽었다는 뜻이다. 빈 파일이나 필수 CSV 헤더가 없는 archive는 `BINANCE_ARCHIVE_INVALID`로 실패하며 해당 window를 `IMPORTED` 또는 전체 동기화를 `COMPLETED`로 기록하지 않는다. 모든 저장은 거래소 식별자 unique key로 멱등이다.
 
 최근 89일 안에서 시작하는 증분 동기화는 월간 archive 요청 한도를 소모하지 않도록 income을 페이지별 REST API로 가져온다. 체결은 모든 동기화에서 에피소드 재구성 직전에 최근 구간을 별도 대조한다. 기본적으로 종료 시각 이전 7일을 다시 보고, 증분 동기화에 더 오래된 미동기화 구간이 있으면 그 시작보다 7일 앞부터(최대 최근 89일) 확인한다. 심볼 없는 `allOrders`에서 실제 체결된 주문의 심볼을 찾고 기존 저장 체결의 심볼도 합친 뒤, 각 심볼의 `userTrades`를 조회한다. 응답이 1,000건 상한에 닿으면 시간 구간을 분할하고, 더 나눌 수 없으면 누락된 페이지를 완료로 취급하지 않고 실패시킨다. 가져온 체결은 `(연결, 심볼, 거래소 체결 ID)`로 중복을 제거해 빠진 건만 보충한다. 89일보다 오래된 증분 구간은 기존 archive 경로를 사용하며, Binance REST의 과거 3개월 제한 밖 누락 체결을 이 대조로 복구할 수는 없다. `completedWindows=totalWindows`가 되어도 최근 체결 대조와 에피소드 재구성이 끝나기 전까지 동기화 `status`는 `RUNNING`이다.
 
