@@ -65,6 +65,7 @@ ref: main
 
 ### 매매일지 Binance 제한기 배포
 
+- 교체 전 기존 API의 실행 중 동기화가 끝났는지 확인하고 Batch의 REST 호출과 겹치지 않게 전환한다. 이번 변경은 일반 `QUEUED/RUNNING` 작업의 강제 종료 복구를 추가하지 않으며, 제한기가 없는 구버전 프로세스의 요청을 제어할 수도 없다.
 - 새 코드 실행 전에 중앙 migration 단계에서 Flyway V49를 적용한다. 동기화 대기 상태·재개 시각·조회 페이지 체크포인트를 저장한다. 기존 체결/원장 데이터를 초기화하거나 아카이브를 다시 생성할 필요는 없다.
 - 같은 공인 outbound IP의 API Blue/Green과 Batch는 동일한 Redis 논리 DB와 `BINANCE_RATE_LIMIT_EGRESS_GROUP`을 사용한다. 이 값은 비밀키나 실제 IP 주소가 아니라 운영자가 정하는 그룹 이름이다. 한 IP이고 모두 기본값 `default`를 사용하면 별도 환경변수 추가는 필수가 아니다.
 - 가중치 예산과 lease도 모든 인스턴스에 동일하게 적용한다. 기본값은 `BINANCE_FUTURES_WEIGHT_BUDGET=2160`, `BINANCE_SPOT_WEIGHT_BUDGET=5400`, `BINANCE_REQUEST_WEIGHT_LEASE=60s`이며, 변경하지 않으면 생략할 수 있다. API 재개 검사는 `TRADING_JOURNAL_RATE_LIMIT_RESUME_INTERVAL=5000`이 기본이다.
