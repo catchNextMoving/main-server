@@ -154,7 +154,7 @@ public class BinanceUsdmUserDataClient {
     }
 
     public List<ImportedFill> parseTradeArchive(byte[] archive) {
-        return csvRows(archive).stream().map(row -> new ImportedFill(
+        return csvRows(archive, ArchiveKind.TRADE).stream().map(row -> new ImportedFill(
             number(row, "id", "tradeId", "Trade Id").longValueExact(),
             number(row, "orderId", "Order Id").longValueExact(),
             required(row, "symbol", "Symbol"),
@@ -173,7 +173,7 @@ public class BinanceUsdmUserDataClient {
     }
 
     public List<ImportedLedgerEvent> parseIncomeArchive(byte[] archive) {
-        return csvRows(archive).stream().map(row -> new ImportedLedgerEvent(
+        return csvRows(archive, ArchiveKind.INCOME).stream().map(row -> new ImportedLedgerEvent(
             number(row, "tranId", "transactionId", "Transaction ID").longValueExact(),
             required(row, "incomeType", "type"),
             required(row, "asset", "Asset"),
@@ -375,13 +375,14 @@ public class BinanceUsdmUserDataClient {
         }
     }
 
-    private List<Map<String, String>> csvRows(byte[] archive) {
+    private List<Map<String, String>> csvRows(byte[] archive, ArchiveKind kind) {
         try {
             byte[] csv = unzipIfNeeded(archive);
             String content = new String(csv, StandardCharsets.UTF_8).replace("\r\n", "\n");
             String[] lines = content.split("\n");
-            if (lines.length < 2) return List.of();
+            if (lines.length == 0) throw new BinanceJournalClientException("BINANCE_ARCHIVE_INVALID");
             List<String> headers = splitCsv(lines[0]).stream().map(this::normalizeHeader).toList();
+            if (!validArchiveHeaders(headers, kind)) throw new BinanceJournalClientException("BINANCE_ARCHIVE_INVALID");
             List<Map<String, String>> rows = new ArrayList<>();
             for (int index = 1; index < lines.length; index++) {
                 if (lines[index].isBlank()) continue;
@@ -396,6 +397,38 @@ public class BinanceUsdmUserDataClient {
         } catch (IOException exception) {
             throw new BinanceJournalClientException("BINANCE_ARCHIVE_INVALID", exception);
         }
+    }
+
+    private boolean validArchiveHeaders(List<String> headers, ArchiveKind kind) {
+        if (kind == ArchiveKind.TRADE) {
+            return hasHeader(headers, "id", "tradeId", "Trade Id")
+                && hasHeader(headers, "orderId", "Order Id")
+                && hasHeader(headers, "symbol", "Symbol")
+                && hasHeader(headers, "side", "Side")
+                && hasHeader(headers, "price", "Price")
+                && hasHeader(headers, "qty", "quantity", "Quantity")
+                && hasHeader(headers, "quoteQty", "quoteQuantity", "Amount")
+                && hasHeader(headers, "commission", "Fee")
+                && hasHeader(headers, "commissionAsset", "Fee")
+                && hasHeader(headers, "realizedPnl", "Realized Profit")
+                && hasHeader(headers, "time", "executedAtEpochMs", "Time(UTC)");
+        }
+        return hasHeader(headers, "tranId", "transactionId", "Transaction ID")
+            && hasHeader(headers, "incomeType", "type")
+            && hasHeader(headers, "asset", "Asset")
+            && hasHeader(headers, "income", "amount", "Amount")
+            && hasHeader(headers, "time", "occurredAtEpochMs", "Date(UTC)");
+    }
+
+    private boolean hasHeader(List<String> headers, String... names) {
+        for (String name : names) {
+            if (headers.contains(name)) return true;
+        }
+        return false;
+    }
+
+    private enum ArchiveKind {
+        TRADE, INCOME
     }
 
     private byte[] unzipIfNeeded(byte[] bytes) throws IOException {
