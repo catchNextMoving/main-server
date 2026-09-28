@@ -11,6 +11,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -19,6 +22,8 @@ import org.springframework.core.task.TaskExecutor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.scheduling.annotation.Scheduled;
+import wcwdfu.weasel.binance.ratelimit.BinanceRateLimitException;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ConnectionRecord;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ConnectionCoverageRecord;
@@ -32,6 +37,7 @@ import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient.Arch
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient.Credentials;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceUsdmUserDataClient.InstantRange;
 import wcwdfu.weasel.tradingjournal.infra.binance.BinanceWalletUserDataClient;
+import wcwdfu.weasel.tradingjournal.infra.binance.BinanceSyncRequestCheckpoint;
 import wcwdfu.weasel.tradingjournal.security.TradingCredentialCipher;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalPolicy;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalTier;
@@ -50,6 +56,8 @@ public class TradingJournalSyncService {
     private final TaskExecutor executor;
     private final int pollAttempts;
     private final Duration pollInterval;
+    private final BinanceSyncRequestCheckpoint checkpoints;
+    private final Set<UUID> pendingResumes = ConcurrentHashMap.newKeySet();
 
     public TradingJournalSyncService(
         TradingJournalRepository repository,
@@ -60,7 +68,8 @@ public class TradingJournalSyncService {
         TradingJournalRetentionService retentionService,
         @Qualifier("tradingJournalTaskExecutor") TaskExecutor executor,
         @Value("${app.trading-journal.archive-poll-attempts:60}") int pollAttempts,
-        @Value("${app.trading-journal.archive-poll-interval:10s}") Duration pollInterval
+        @Value("${app.trading-journal.archive-poll-interval:10s}") Duration pollInterval,
+        BinanceSyncRequestCheckpoint checkpoints
     ) {
         this.repository = repository;
         this.cipher = cipher;
@@ -71,6 +80,7 @@ public class TradingJournalSyncService {
         this.executor = executor;
         this.pollAttempts = pollAttempts;
         this.pollInterval = pollInterval;
+        this.checkpoints = checkpoints;
     }
 
     public long connect(long userAccountId, String apiKey, String apiSecret) {
@@ -86,6 +96,8 @@ public class TradingJournalSyncService {
         try {
             client.validateCredentials(credentials);
             accountAlias = client.accountAlias(credentials);
+        } catch (BinanceRateLimitException exception) {
+            throw exception;
         } catch (RuntimeException exception) {
             throw new TradingJournalApiException(HttpStatus.BAD_GATEWAY, "BINANCE_CREDENTIAL_VALIDATION_FAILED",
                 "Binance rejected the read-only account connection.", Map.of(), exception);
@@ -110,6 +122,8 @@ public class TradingJournalSyncService {
                 String apiSecret = cipher.decrypt(connection.encryptedSecret(), connection.secretIv());
                 String alias = client.accountAlias(new Credentials(apiKey, apiSecret));
                 repository.identifyActiveConnection(connection.id(), connection.fingerprint(), alias);
+            } catch (BinanceRateLimitException exception) {
+                throw exception;
             } catch (RuntimeException exception) {
                 throw new TradingJournalApiException(HttpStatus.SERVICE_UNAVAILABLE,
                     "TRADING_BINANCE_ACCOUNT_VERIFICATION_UNAVAILABLE",
@@ -140,7 +154,7 @@ public class TradingJournalSyncService {
                 throw new TradingJournalApiException(HttpStatus.CONFLICT, "TRADING_SYNC_ALREADY_RUNNING",
                     "A trading journal sync is already running.", Map.of("syncId", jobId.toString()), null);
             }
-            executor.execute(() -> run(jobId, connection.id(), existingWindows, policy, true, now));
+            submit(jobId, now, () -> run(jobId, connection.id(), existingWindows, policy, true, now));
             return jobId;
         }
         boolean initial = connection.lastSyncedAt() == null;
@@ -174,7 +188,7 @@ public class TradingJournalSyncService {
                             null
                         );
                     }
-                    executor.execute(() -> run(jobId, connection.id(), existingWindows, policy, true, now));
+                    submit(jobId, now, () -> run(jobId, connection.id(), existingWindows, policy, true, now));
                     return jobId;
                 }
             }
@@ -199,8 +213,42 @@ public class TradingJournalSyncService {
                 window.kind(), window.from(), window.to(), null, "REQUESTED", 0, null
             ))
             .toList();
-        executor.execute(() -> run(jobId, connection.id(), executionWindows, policy, fullSync, now));
+        submit(jobId, now, () -> run(jobId, connection.id(), executionWindows, policy, fullSync, now));
         return jobId;
+    }
+
+    private void submit(UUID jobId, Instant asOf, Runnable task) {
+        try {
+            executor.execute(task);
+        } catch (RejectedExecutionException exception) {
+            repository.waitForRateLimit(jobId, "TRADING_SYNC_WORKER_BUSY", Instant.now().plusSeconds(5), asOf);
+        }
+    }
+
+    @Scheduled(fixedDelayString = "${app.trading-journal.rate-limit-resume-interval:5000}")
+    public void resumeRateLimitedJobs() {
+        for (var job : repository.findDueRateLimitWaits(20)) {
+            if (!pendingResumes.add(job.id())) continue;
+            try {
+                executor.execute(() -> {
+                    try {
+                        if (!repository.claimRateLimitWait(job.id())) return;
+                        JournalPolicy policy = policyService.resolve(job.userAccountId());
+                        run(job.id(), job.connectionId(), repository.findDownloadWindows(job.id()),
+                            policy, !"INCREMENTAL".equals(job.type()), job.asOf());
+                    } catch (RuntimeException exception) {
+                        log.error("Trading journal deferred resume failed. syncId={} exceptionType={}",
+                            job.id(), exception.getClass().getName());
+                        repository.failJob(job.id(), "TRADING_SYNC_RESUME_FAILED", List.of());
+                    } finally {
+                        pendingResumes.remove(job.id());
+                    }
+                });
+            } catch (RejectedExecutionException exception) {
+                pendingResumes.remove(job.id());
+                break; // Still WAITING in the DB; no task was lost or claimed.
+            }
+        }
     }
 
     public ConnectionRecord requireConnection(long userAccountId) {
@@ -247,10 +295,18 @@ public class TradingJournalSyncService {
         boolean fullSync,
         Instant syncAt
     ) {
+        checkpoints.inJob(jobId, () -> runWithCheckpoints(jobId, connectionId, windows, policy, fullSync, syncAt));
+    }
+
+    private void runWithCheckpoints(UUID jobId, long connectionId, List<DownloadWindowRecord> windows,
+                                    JournalPolicy policy, boolean fullSync, Instant syncAt) {
         repository.markJobRunning(jobId);
         String stage = "IMPORT";
         try {
             ConnectionRecord connection = repository.findConnectionById(connectionId).orElseThrow();
+            if (!"ACTIVE".equals(connection.status())) {
+                throw new BinanceJournalClientException("TRADING_CONNECTION_NOT_ACTIVE");
+            }
             Credentials credentials = decrypt(connection);
             walletClient.validateReadOnlyPermission(credentials);
             boolean quotaReached = false;
@@ -268,7 +324,7 @@ public class TradingJournalSyncService {
                 walletClient.validateReadOnlyPermission(credentials);
                 // The archive API has a small monthly request quota. Recent incremental data
                 // is available from paginated REST endpoints instead.
-                if (!fullSync && !window.from().isBefore(Instant.now().minus(Duration.ofDays(89)))) {
+                if (!fullSync && !window.from().isBefore(syncAt.minus(Duration.ofDays(89)))) {
                     repository.updateDownload(jobId, window.kind(), window.from(), null, "REQUESTING");
                     int ledger = 0;
                     if ("INCOME".equals(window.kind())) {
@@ -285,16 +341,33 @@ public class TradingJournalSyncService {
                     if ("REQUESTING".equals(window.status()) || "REQUEST_UNCERTAIN".equals(window.status())) {
                         throw new BinanceJournalClientException("BINANCE_ARCHIVE_REQUEST_UNCERTAIN");
                     }
-                    if (!repository.reserveArchiveRequest(connectionId, window.kind(), Instant.now())) {
+                    Instant requestedAt = Instant.now();
+                    AtomicBoolean submissionRecorded = new AtomicBoolean();
+                    try {
+                        id = client.requestArchive(
+                            window.kind(), window.from().toEpochMilli(), window.to().toEpochMilli(), credentials,
+                            () -> {
+                                if (!repository.reserveArchiveRequest(connectionId, window.kind(), requestedAt)) {
+                                    throw new ArchiveQuotaReachedException();
+                                }
+                                repository.updateDownload(jobId, window.kind(), window.from(), null, "REQUESTING");
+                                submissionRecorded.set(true);
+                            }
+                        );
+                    } catch (ArchiveQuotaReachedException exception) {
                         quotaReached = true;
                         partialCoverageFrom = contiguousImportedArchiveFrom(repository.findDownloadWindows(jobId));
                         continue;
-                    }
-                    repository.updateDownload(jobId, window.kind(), window.from(), null, "REQUESTING");
-                    try {
-                        id = client.requestArchive(
-                            window.kind(), window.from().toEpochMilli(), window.to().toEpochMilli(), credentials
-                        );
+                    } catch (BinanceRateLimitException exception) {
+                        if (submissionRecorded.get()) {
+                            if (!exception.isDefinitelyNotExecuted()) {
+                                repository.updateDownload(jobId, window.kind(), window.from(), null, "REQUEST_UNCERTAIN");
+                                throw new BinanceJournalClientException("BINANCE_ARCHIVE_REQUEST_UNCERTAIN", exception);
+                            }
+                            repository.releaseRejectedArchiveRequest(connectionId, window.kind(), requestedAt);
+                            repository.updateDownload(jobId, window.kind(), window.from(), null, "REQUESTED");
+                        }
+                        throw exception;
                     } catch (RuntimeException exception) {
                         repository.updateDownload(jobId, window.kind(), window.from(), null, "REQUEST_UNCERTAIN");
                         throw exception;
@@ -322,6 +395,7 @@ public class TradingJournalSyncService {
             Instant retentionAt = syncAt;
             if (quotaReached && partialCoverageFrom == null) {
                 repository.waitForArchiveQuota(jobId, connectionId, null, coverageTo);
+                clearCheckpoints(jobId);
                 return;
             }
             stage = "RECONCILE";
@@ -370,6 +444,11 @@ public class TradingJournalSyncService {
                 repository.completeJob(jobId, connectionId, policy.tier().name(), policy.historyYears(),
                     coverageFrom, coverageTo);
             }
+            clearCheckpoints(jobId);
+        } catch (BinanceRateLimitException exception) {
+            repository.waitForRateLimit(jobId, exception.getCode(), exception.getRetryAt(), syncAt);
+            log.info("Trading journal sync waiting for Binance budget. syncId={} code={} retryAt={}",
+                jobId, exception.getCode(), exception.getRetryAt());
         } catch (RuntimeException exception) {
             String code = exception instanceof BinanceJournalClientException clientException
                 ? clientException.getCode() : "TRADING_SYNC_FAILED";
@@ -384,6 +463,16 @@ public class TradingJournalSyncService {
             List<String> enabledPermissions = exception instanceof BinanceUnsafeApiKeyPermissionsException unsafe
                 ? unsafe.getEnabledPermissions() : List.of();
             repository.failJob(jobId, code, enabledPermissions);
+        }
+    }
+
+    private static class ArchiveQuotaReachedException extends RuntimeException { }
+
+    private void clearCheckpoints(UUID jobId) {
+        try {
+            checkpoints.clear(jobId);
+        } catch (org.springframework.dao.DataAccessException exception) {
+            log.warn("Trading journal completed-page cleanup deferred. syncId={}", jobId);
         }
     }
 

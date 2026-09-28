@@ -57,11 +57,19 @@ ref: main
 값을 읽어 컨테이너에 주입한다.
 
 - API와 Batch는 동일한 PostgreSQL에 `DB_PROD_URL`, `DB_PROD_USERNAME`, `DB_PROD_PASSWORD`로 연결한다.
-- API는 session-event Redis에 `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_DATABASE`로 연결한다.
+- API와 Batch는 session-event Redis에 `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_DATABASE`로 연결한다. Batch의 공개 ZIP 다운로드는 Binance REST 가중치 대상이 아니지만, 종목 정보 `exchangeInfo` 호출은 공용 제한기를 사용하므로 Batch 컨테이너에도 Redis 접속 설정이 필요하다.
 - 검색 idempotency Redis는 Python 검색엔진 소유이며 해당 서비스에 별도 접속정보를 주입한다.
 - Blue와 Green API는 동일한 PostgreSQL, session-event Redis와 첨부파일 영속 볼륨을 공유한다.
 - 계정당 SSE 연결 한도는 `CHART_SEARCH_STREAM_MAX_CONNECTIONS_PER_USER`(기본 4), 점유 lease는 `CHART_SEARCH_STREAM_CONNECTION_LEASE_MILLIS`(기본 60000ms)로 지정한다. 기존 session-event Redis의 `CHART_SEARCH_STREAM_CONNECTION_NAMESPACE`(기본 `weasel:chart-search:connections`)를 Blue/Green이 동일하게 사용한다. heartbeat 주기보다 긴 lease를 설정하고 Nginx는 `Last-Event-ID`를 보존한다. 상세 동작은 [API 다중 인스턴스 런타임](API_MULTI_INSTANCE_RUNTIME_ko.md#sse-연결-수와-재연결-소유권)을 따른다.
 - USER 검색 한도는 `CHART_SEARCH_USER_MAX_REQUESTS`(기본 20), `CHART_SEARCH_RATE_LIMIT_WINDOW_SECONDS`(기본 3600)로 주입한다. 두 값은 양수이며 Blue/Green에 동일하게 적용한다. 생략하면 기본값으로 제한하고 공용 DB의 검색 이력으로 사용량을 판정한다. Nginx의 IP별 요청 속도 제한과는 별개다.
+
+### 매매일지 Binance 제한기 배포
+
+- 새 코드 실행 전에 중앙 migration 단계에서 Flyway V49를 적용한다. 동기화 대기 상태·재개 시각·조회 페이지 체크포인트를 저장한다. 기존 체결/원장 데이터를 초기화하거나 아카이브를 다시 생성할 필요는 없다.
+- 같은 공인 outbound IP의 API Blue/Green과 Batch는 동일한 Redis 논리 DB와 `BINANCE_RATE_LIMIT_EGRESS_GROUP`을 사용한다. 이 값은 비밀키나 실제 IP 주소가 아니라 운영자가 정하는 그룹 이름이다. 한 IP이고 모두 기본값 `default`를 사용하면 별도 환경변수 추가는 필수가 아니다.
+- 가중치 예산과 lease도 모든 인스턴스에 동일하게 적용한다. 기본값은 `BINANCE_FUTURES_WEIGHT_BUDGET=2160`, `BINANCE_SPOT_WEIGHT_BUDGET=5400`, `BINANCE_REQUEST_WEIGHT_LEASE=60s`이며, 변경하지 않으면 생략할 수 있다. API 재개 검사는 `TRADING_JOURNAL_RATE_LIMIT_RESUME_INTERVAL=5000`이 기본이다.
+- 기존 session-event Redis의 AOF·영속 볼륨·`noeviction` 정책을 유지한다. 배포 중 `weasel:binance:{그룹}:...` 키나 Redis 볼륨을 초기화하지 않는다. Batch에서도 실제 Redis 접속이 되는지 확인한다. Redis 장애 시 요청은 우회 실행하지 않고 대기한다.
+- 프론트는 `WAITING_RATE_LIMIT`를 실패로 처리하지 않고 같은 `syncId`의 폴링을 유지한다. `retryAt`은 다음 시도 시각이며, 서버가 자동 재개한다. 배포 후 경로·상태·관측 가중치 로그와 대기/재개를 확인한다. 명세 비용과 예산 및 복구 한계는 [공용 요청 가중치 제한](../trading-journal/request-weight_ko.md)을 따른다.
 
 ## Batch 실행 계약
 

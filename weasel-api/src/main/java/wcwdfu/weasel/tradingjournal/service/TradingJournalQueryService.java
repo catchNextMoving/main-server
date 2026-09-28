@@ -95,7 +95,8 @@ public class TradingJournalQueryService {
             job.id(), job.type(), job.status(), job.from(), job.to(), job.importedFills(),
             job.importedLedgerEvents(), job.importedDeposits(), job.importedWithdrawals(),
             job.errorCode(), job.enabledPermissions(), completedWindows, windows.size(), windows,
-            job.createdAt(), job.startedAt(), job.completedAt()
+            job.createdAt(), job.startedAt(), job.completedAt(),
+            "WAITING_RATE_LIMIT".equals(job.status()) ? repository.findRateLimitRetryAt(jobId).orElse(null) : null
         );
     }
 

@@ -41,6 +41,54 @@ import wcwdfu.weasel.user.account.service.UserAccountService;
 class TradingJournalControllerContractTest {
 
     @Test
+    void rateLimitedAdmissionReturnsRetryTimeInsteadOfPermissionError() throws Exception {
+        var users = mock(UserAccountService.class);
+        var user = mock(UserAccount.class);
+        when(user.getId()).thenReturn(7L);
+        when(users.getByGoogleSubOrThrow(any())).thenReturn(user);
+        var sync = mock(TradingJournalSyncService.class);
+        Instant retryAt = Instant.parse("2026-09-28T00:01:00Z");
+        when(sync.connect(7L, "api-key", "api-secret")).thenThrow(
+            new wcwdfu.weasel.binance.ratelimit.BinanceRateLimitException("BINANCE_RATE_LIMIT_WAIT", retryAt));
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new TradingJournalController(
+            users, mock(TradingJournalRepository.class), sync, mock(TradingJournalQueryService.class)
+        )).setControllerAdvice(new TradingJournalApiExceptionHandler())
+            .setCustomArgumentResolvers(new OAuth2PrincipalResolver()).build();
+        mvc.perform(post("/api/v1/trading-journal/connection")
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content("{\"apiKey\":\"api-key\",\"apiSecret\":\"api-secret\"}"))
+            .andExpect(status().isServiceUnavailable())
+            .andExpect(jsonPath("$.code").value("BINANCE_RATE_LIMIT_WAIT"))
+            .andExpect(jsonPath("$.details.retryAt").value(retryAt.toString()))
+            .andExpect(result -> assertThat(result.getResponse().getContentAsString())
+                .doesNotContain("api-key", "api-secret", "enabledPermissions"));
+    }
+
+    @Test
+    void waitingSyncResponseContainsRetryAtAndPreservesSyncId() throws Exception {
+        var users = mock(UserAccountService.class);
+        var user = mock(UserAccount.class);
+        when(user.getId()).thenReturn(7L);
+        when(users.getByGoogleSubOrThrow(any())).thenReturn(user);
+        var query = mock(TradingJournalQueryService.class);
+        var syncId = java.util.UUID.randomUUID();
+        Instant now = Instant.parse("2026-09-28T00:00:00Z");
+        Instant retryAt = now.plusSeconds(60);
+        when(query.job(7L, syncId)).thenReturn(new TradingJournalResponses.Sync(syncId,
+            "INITIAL", "WAITING_RATE_LIMIT", now.minusSeconds(1000), now,
+            5, 10, 0, 0, "BINANCE_RATE_LIMIT_WAIT", List.of(), 1, 2, List.of(), now, now, null, retryAt));
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new TradingJournalController(
+            users, mock(TradingJournalRepository.class), mock(TradingJournalSyncService.class), query
+        )).setControllerAdvice(new TradingJournalApiExceptionHandler())
+            .setCustomArgumentResolvers(new OAuth2PrincipalResolver()).build();
+        mvc.perform(get("/api/v1/trading-journal/sync/" + syncId))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.syncId").value(syncId.toString()))
+            .andExpect(jsonPath("$.status").value("WAITING_RATE_LIMIT"))
+            .andExpect(jsonPath("$.retryAt").value(retryAt.toString()));
+    }
+
+    @Test
     void unsafeApiKeyReturnsEnabledPermissionsWithoutCredentials() throws Exception {
         UserAccountService users = mock(UserAccountService.class);
         UserAccount user = mock(UserAccount.class);

@@ -34,7 +34,7 @@ public final class TradingJournalResponses {
         int importedFills, int importedLedgerEvents, int importedDeposits, int importedWithdrawals,
         String errorCode, List<String> enabledPermissions,
         int completedWindows, int totalWindows, List<SyncWindow> windows,
-        Instant createdAt, Instant startedAt, Instant completedAt
+        Instant createdAt, Instant startedAt, Instant completedAt, Instant retryAt
     ) {
     }
 

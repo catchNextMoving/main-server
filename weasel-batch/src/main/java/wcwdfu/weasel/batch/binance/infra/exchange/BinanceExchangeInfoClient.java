@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import org.springframework.stereotype.Component;
+import wcwdfu.weasel.binance.ratelimit.BinanceRequestWeightLimiter;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import wcwdfu.weasel.batch.binance.catalog.BinanceSymbolInfo;
@@ -28,13 +29,15 @@ public class BinanceExchangeInfoClient {
 
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper;
+    private final BinanceRequestWeightLimiter limiter;
 
-    public BinanceExchangeInfoClient(ObjectMapper objectMapper) {
+    public BinanceExchangeInfoClient(ObjectMapper objectMapper, BinanceRequestWeightLimiter limiter) {
         this.httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
             .followRedirects(HttpClient.Redirect.NORMAL)
             .build();
         this.objectMapper = objectMapper;
+        this.limiter = limiter;
     }
 
     public List<BinanceSymbolInfo> listTradingSymbols(MarketType marketType, Collection<String> quoteAssets) {
@@ -122,11 +125,15 @@ public class BinanceExchangeInfoClient {
         };
 
         try {
+            var permit = limiter.reserve(URI.create(url).getPath());
             HttpRequest request = HttpRequest.newBuilder(URI.create(url))
                 .timeout(Duration.ofSeconds(30))
                 .GET()
                 .build();
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            limiter.observe(permit, response.statusCode(),
+                response.headers().firstValue(permit.rule().header()).orElse(null),
+                response.headers().firstValue("Retry-After").orElse(null));
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 throw new IllegalStateException("Failed to fetch Binance exchangeInfo. status="
                     + response.statusCode() + ", url=" + url);

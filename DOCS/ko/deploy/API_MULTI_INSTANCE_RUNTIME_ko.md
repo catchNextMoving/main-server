@@ -13,6 +13,7 @@ Redis는 서로 다른 장애·메모리 정책을 갖는 두 인스턴스로 �
   - Spring Session 기반 HTTP 세션 공유
   - 차트 검색 SSE 이벤트의 인스턴스 간 Pub/Sub 전달
   - 계정당 전체 API 합산 SSE 연결 4개를 관리하는 만료 가능한 연결 점유 정보
+  - 같은 outbound IP를 사용하는 API·batch의 Binance 요청 가중치 예약·사용량 관측·cooldown 공유
 - search-idempotency Redis
   - 검색 서버 단계별 중복 실행 잠금과 진행 상태
   - timeout·재호출 시 재사용할 완료 응답 TTL cache
@@ -147,6 +148,12 @@ Nginx는 `Last-Event-ID`를 API까지 전달하고 SSE 버퍼링·타임아웃·
 기존 실행 lease 복구 정책에 따라 실패 처리될 수 있다.
 
 ## Health 계약
+
+매매일지의 IP 한도 대기는 `WAITING_RATE_LIMIT`와 재개 시각을 PostgreSQL에 기록한다.
+각 API가 due 작업을 executor에 제출하고 실제 worker 실행 시 조건부 DB UPDATE로 한 인스턴스만
+claim한다. executor 제출 전에는 DB 대기 상태를 없애지 않는다. 일반 QUEUED/RUNNING 작업의
+프로세스 강제 종료 복구까지 추가한 것은 아니다. batch도 API와 동일한 Redis/group 설정을
+사용해야 한다. 설정·장애 경계는 [Binance 요청 가중치 제한](../trading-journal/request-weight_ko.md)을 따른다.
 
 - `/actuator/health/liveness`: JVM 생존 상태
 - `/actuator/health/readiness`: 트래픽 수신 가능 상태와 PostgreSQL, Redis, 디스크 상태
