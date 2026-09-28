@@ -151,6 +151,16 @@ weasel-core/src/main/java/wcwdfu/weasel/search/domain/ChartSearchResultSet.java
 
 검색엔진 수신 DTO의 필드 지원과 위 처리를 먼저 배포한 뒤 메인서버 전송 변경을 배포한다. 검색엔진 구현과 실제 연동 검증은 검색엔진 프로젝트에서 수행한다.
 
+### 검색엔진 ID 전달
+
+메인서버는 검색 접수 시 registry에서 확정하여 저장한 엔진 ID를 `/input-pattern` multipart JSON과 `/results` JSON의 최상위 `search_pipeline_version`으로 전달한다. wire 필드명은 기존 계약 호환을 위해 유지한다.
+
+`v1`은 기본 엔진 ID다. 다른 ID의 구체적인 후보 조회, 점수 정책, artifact 계약은 해당 엔진의 배포 또는 로컬 실험 문서가 소유한다. 공통 계약은 특정 실험 ID를 열거하거나 물리 테이블을 가정하지 않는다.
+
+필드가 없는 기존 요청은 `v1`로 처리한다. 요청별 값이므로 프로세스 전역 환경 변수로 한 엔진만 선택하면 안 된다. `/input-pattern`이 만든 `search_context`와 저장된 effective options를 `/results`에서 복원할 때도 최초 엔진 ID를 보존하고, 다른 엔진의 체크포인트나 멱등 결과를 재사용하지 않는다.
+
+공통 registry, 선택 권한, artifact 준비 상태는 [검색엔진 플랫폼](../search-engine-platform_ko.md)을 따른다.
+
 ### Endpoint
 #### Progressive input pattern
 ```http
@@ -535,8 +545,8 @@ search_profile  fixed_window
 query_source    db_ohlcv | image_extracted
 query          검색에 사용한 query chart 정보
 search_options  applied SearchOption
-warnings        {code,message} warning object list
-missing_fields  missing field list for needs_clarification
+warnings        {code,message?} warning object list; message는 optional 진단 정보
+missing_fields  needs_clarification용 표준 code list
 results        candidateListing과 chartTarget을 포함하는 유사 구간 결과 목록
 ```
 
@@ -605,7 +615,21 @@ UNKNOWN_SEARCH_ERROR
 
 현재 메인서버는 실패 시 공개 코드를 `chart_search_request.error_code`와 ASSISTANT `contentJson.errorCode`에 저장한다. 원본 machine code와 진단 메시지는 내부 장애 분석에만 사용하며 사용자 응답에는 노출하지 않는다. 위 6개 검색엔진 오류와 별도로 메인서버 실행기 대기열 포화는 `SEARCH_CAPACITY_EXCEEDED`를 저장·전달한다. 검색엔진 서버가 `needs_clarification`을 반환하면 `chart_search_request.status = NEEDS_INPUT`과 ASSISTANT `contentJson.status = NEEDS_INPUT`으로 매핑한다.
 
-캔들 구조를 인식하지 못한 이미지의 재첨부 계약은 통합 검색과 `/searches/input-pattern` 모두 HTTP 200 `status=needs_clarification`, `warnings[].code=image_replacement_required`, `missing_fields=["image"]`이다. 경고 문구는 `차트정보를 인식할 수 없습니다. 다른 이미지를 첨부해 주세요.`이며 결과·체크포인트가 없어도 유효한 응답이다. 메인서버는 `/results`를 호출하거나 같은 검색을 재시도하지 않고 `NEEDS_INPUT` / `IMAGE_REPLACEMENT_REQUIRED`로 종료한다. ASSISTANT `contentJson`에 경고 객체와 `missingFields=["image"]`를 전달하고 `inputPattern`, `resultSet`은 null로 둔다. 일반 실패 코드 변환은 적용하지 않는다. 거절된 검색 이미지의 저장 파일은 삭제하고, 삭제 실패는 검색 재시도와 별도로 주기적 정리에서 재처리한다. 상세 보관 정책은 [이미지 입력 정책](../../image/image-input-policy_ko.md)을 따른다.
+`status=failed` 또는 `status=invalid_request` 응답의 warning code 매핑은 다음과 같다.
+
+| 내부 warning code | 공개 오류 코드 |
+| --- | --- |
+| `candidate_search_failed`, `market_data_lookup_failed`, `market_symbol_lookup_failed`, terminal `search_intent_interpretation_failed` | `SEARCH_ENGINE_UNAVAILABLE` |
+| `image_validation_failed`, terminal `low_image_quality`, `metadata_extraction_failed` | `IMAGE_ANALYSIS_FAILED` |
+| `image_candle_extraction_failed`, terminal `image_tail_patch_failed` | `PATTERN_EXTRACTION_FAILED` |
+| `invalid_search_option`, terminal `unsupported_symbol`, `status=invalid_request` | `INVALID_REQUEST` |
+| `ranking_failed`, 미확인 warning code | `UNKNOWN_SEARCH_ERROR` |
+
+warning이 전체 응답을 실패로 만들지 않는 경우에는 공개 오류로 승격하지 않는다. 현재 비종결 warning은 `image_replacement_required`, `low_image_quality`, `missing_chart_metadata`, `low_metadata_confidence`, `db_ohlcv_not_found`, `db_ohlcv_partial_coverage`, `db_ohlcv_recent_lag`, `image_tail_patched`, `image_tail_patch_failed`, `image_extracted_fallback`, `image_candle_extraction_failed`, `partial_date_range`, `low_candidate_count`, `feature_table_not_found`, `development_adapter`, `search_intent_interpretation_failed`, `low_search_intent_confidence`, `unsupported_search_intent`, `account_tier_restricted`이며 기존 `NEEDS_INPUT`, fallback, 정상 warning 또는 0건 결과 계약을 유지한다.
+
+Progressive HTTP 오류는 `IDEMPOTENCY_STORE_UNAVAILABLE -> SEARCH_ENGINE_UNAVAILABLE`, 재시도 소진 후 `REQUEST_IN_PROGRESS -> SEARCH_ENGINE_TIMEOUT`으로 변환한다. 멱등성 key, account tier context, checkpoint version/options 불일치 같은 알려진 서버 간 계약 위반과 새로운 미확인 machine code는 사용자 입력 오류로 오인하지 않고 `UNKNOWN_SEARCH_ERROR`로 유지한다.
+
+캔들 구조를 인식하지 못한 이미지의 재첨부 계약은 통합 검색과 `/searches/input-pattern` 모두 HTTP 200 `status=needs_clarification`, `warnings[].code=image_replacement_required`, `missing_fields=["image"]`이다. warning message가 있어도 optional 진단 정보일 뿐 사용자 표시 계약이 아니다. 메인서버는 `/results`를 호출하거나 같은 검색을 재시도하지 않고 `NEEDS_INPUT` / `IMAGE_REPLACEMENT_REQUIRED`로 종료한다. ASSISTANT `contentJson`에는 `{code}` warning 객체와 `missingFields=["image"]`만 전달하고 사용자용 `message`/`errorMessage`는 전달하지 않으며 `inputPattern`, `resultSet`은 null로 둔다. 일반 실패 코드 변환은 적용하지 않는다. 거절된 검색 이미지의 저장 파일은 삭제하고, 삭제 실패는 검색 재시도와 별도로 주기적 정리에서 재처리한다. 상세 보관 정책은 [이미지 입력 정책](../../image/image-input-policy_ko.md)을 따른다.
 
 메인서버에서 검색엔진 HTTP 호출 자체가 실패하면 다음처럼 공개 코드를 구분한다.
 
@@ -627,7 +651,7 @@ chart region not detected           -> CHART_REGION_NOT_DETECTED
 metadata conflict                   -> METADATA_CONFLICT
 ```
 
-검색엔진 서버가 구조화된 `needs_clarification` 응답을 반환하면 메인서버가 `NEEDS_INPUT`으로 저장한다. Progressive HTTP 오류는 `{"status":"error","error":{"code":"...","message":"..."}}`를 파싱하고, 내부 machine code를 공개 도메인 코드로 변환한다. `REQUEST_IN_PROGRESS`와 `IDEMPOTENCY_STORE_UNAVAILABLE`만 `Retry-After`를 따라 동일 key로 최초 호출 포함 최대 3회 시도한다. 통신 결과를 알 수 없는 연결 오류도 동일 key로 제한적으로 재호출한다. key 재사용, feature/context/options 불일치, 일반 검색 서버 5xx는 자동 재실행하지 않는다.
+검색엔진 서버가 구조화된 `needs_clarification` 응답을 반환하면 메인서버가 `NEEDS_INPUT`으로 저장한다. 일반 메타데이터 부족은 `errorCode=SEARCH_NEEDS_INPUT`, `warnings[].code=missing_chart_metadata`로 공개한다. 혼합 배포 중 구형 검색엔진이 보내는 필드별 `missing_*` warning code도 `missing_chart_metadata`로 흡수한다. `missing_fields`는 `symbol`, `timeframe`, `asset_class`, `instrument_type`, `product_form`, `image`만 허용하며 기존 `interval`, camelCase 분류 필드, `date_range`는 표준 code로 정규화한다. 알 수 없는 값은 사용자에게 그대로 노출하지 않고 계약 위반으로 처리한다. Progressive HTTP 오류는 `{"status":"error","error":{"code":"...","message":"..."}}`를 파싱하고, 내부 machine code를 공개 도메인 코드로 변환한다. `REQUEST_IN_PROGRESS`와 `IDEMPOTENCY_STORE_UNAVAILABLE`만 `Retry-After`를 따라 동일 key로 최초 호출 포함 최대 3회 시도한다. 통신 결과를 알 수 없는 연결 오류도 동일 key로 제한적으로 재호출한다. key 재사용, feature/context/options 불일치, 일반 검색 서버 5xx는 자동 재실행하지 않는다.
 
 ## 비기능 요구사항
 ```text

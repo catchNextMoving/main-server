@@ -244,11 +244,27 @@ class ChartSearchJobServiceTest {
     @Test
     void ordinaryClarificationKeepsTheDisplayImage() {
         ChartSearchRequest request = executeInputPatternFailure(
-            "needs_clarification", new SearchEngineSearchResponse.Warning("missing_symbol", "Symbol is missing.")
+            "needs_clarification",
+            new SearchEngineSearchResponse.Warning("missing_chart_metadata", "Symbol is missing."),
+            List.of("symbol", "interval", "assetClass", "asset_class")
         );
 
         assertThat(request.getStatus()).isEqualTo(ChartSearchRequestStatus.NEEDS_INPUT);
         assertThat(request.getErrorCode()).isEqualTo("SEARCH_NEEDS_INPUT");
+        assertThat(request.getErrorMessage()).isEqualTo(
+            "Missing chart metadata: symbol, timeframe, asset_class"
+        );
+        assertThat(request.getAssistantMessage().getContent()).isEmpty();
+        assertThat(request.getAssistantMessage().getContentJson())
+            .containsEntry("message", null)
+            .containsEntry("errorCode", "SEARCH_NEEDS_INPUT")
+            .containsEntry("missingFields", List.of("symbol", "timeframe", "asset_class"))
+            .containsEntry("warnings", List.of(Map.of("code", "missing_chart_metadata")))
+            .doesNotContainKey("errorMessage");
+        ArgumentCaptor<ChartSearchStreamEvent> event = ArgumentCaptor.forClass(ChartSearchStreamEvent.class);
+        verify(streamService).publish(eq(1L), eq(10L), event.capture());
+        assertThat(event.getValue().assistantContentJson())
+            .isEqualTo(request.getAssistantMessage().getContentJson());
         assertThat(request.getImageAttachment().isImageReplacementRequired()).isFalse();
         verify(attachmentStorage, never()).delete("LOCAL", "chat-attachments/test/display.jpg");
         verify(searchEngineClient, never()).results(any());
@@ -316,13 +332,13 @@ class ChartSearchJobServiceTest {
         assertThat(request.getAssistantMessage().getContentJson())
             .containsEntry("status", "NEEDS_INPUT")
             .containsEntry("errorCode", "IMAGE_REPLACEMENT_REQUIRED")
-            .containsEntry("message", IMAGE_REPLACEMENT_MESSAGE)
+            .containsEntry("message", null)
             .containsEntry("missingFields", List.of("image"))
-            .containsEntry("warnings", List.of(Map.of(
-                "code", "image_replacement_required", "message", IMAGE_REPLACEMENT_MESSAGE
-            )))
+            .containsEntry("warnings", List.of(Map.of("code", "image_replacement_required")))
             .containsEntry("inputPattern", null)
-            .containsEntry("resultSet", null);
+            .containsEntry("resultSet", null)
+            .doesNotContainKey("errorMessage");
+        assertThat(request.getAssistantMessage().getContent()).isEmpty();
     }
 
     @Test
@@ -420,7 +436,7 @@ class ChartSearchJobServiceTest {
     }
 
     @Test
-    void structuredSearchEngineFailurePreservesInternalCauseWithoutShowingItsMessageToTheUser() {
+    void marketSymbolLookupFailurePersistsAndPublishesSearchEngineUnavailableWithoutExposingDiagnostics() {
         ChartSearchRequest request = runningRequestWithAnalysisImage();
         StoredChatAttachmentContent analysisContent = new StoredChatAttachmentContent(
             new ByteArrayResource(new byte[] {1, 2, 3}),
@@ -436,23 +452,29 @@ class ChartSearchJobServiceTest {
             .thenReturn(failedInputPatternResponse(List.of(
                 new SearchEngineSearchResponse.Warning("low_image_quality", "Image quality is low."),
                 new SearchEngineSearchResponse.Warning(
-                    "market_data_lookup_failed",
-                    "Required market candle data could not be loaded."
+                    "market_symbol_lookup_failed",
+                    "Market symbol repository connection was closed."
                 )
             )));
 
         service.completeWithSearchEngine(100L);
 
         assertThat(request.getStatus()).isEqualTo(ChartSearchRequestStatus.FAILED);
-        assertThat(request.getErrorCode()).isEqualTo("UNKNOWN_SEARCH_ERROR");
+        assertThat(request.getErrorCode()).isEqualTo("SEARCH_ENGINE_UNAVAILABLE");
         assertThat(request.getErrorMessage()).isEqualTo(
-            "Search engine reported market_data_lookup_failed: Required market candle data could not be loaded."
+            "Search engine reported market_symbol_lookup_failed: Market symbol repository connection was closed."
         );
         assertThat(request.getAssistantMessage().getContentJson())
-            .containsEntry("errorCode", "UNKNOWN_SEARCH_ERROR")
+            .containsEntry("errorCode", "SEARCH_ENGINE_UNAVAILABLE")
             .containsEntry("message", null)
             .doesNotContainKey("errorMessage");
         assertThat(request.getAssistantMessage().getContent()).isEmpty();
+        ArgumentCaptor<ChartSearchStreamEvent> eventCaptor = ArgumentCaptor.forClass(ChartSearchStreamEvent.class);
+        verify(streamService).publish(any(), any(), eventCaptor.capture());
+        assertThat(eventCaptor.getValue().status()).isEqualTo("FAILED");
+        assertThat(eventCaptor.getValue().assistantContentJson())
+            .containsEntry("errorCode", "SEARCH_ENGINE_UNAVAILABLE")
+            .doesNotContainKey("errorMessage");
         verify(searchEngineClient, never()).results(any());
     }
 
@@ -522,6 +544,25 @@ class ChartSearchJobServiceTest {
         );
 
         assertThat(request.getErrorCode()).isEqualTo("INVALID_REQUEST");
+    }
+
+    @Test
+    void unknownSearchEngineFailureKeepsTheUnknownPublicCode() {
+        ChartSearchRequest request = executeInputPatternFailure(
+            "failed",
+            new SearchEngineSearchResponse.Warning(
+                "completely_unknown_failure",
+                "A new internal failure occurred."
+            )
+        );
+
+        assertThat(request.getErrorCode()).isEqualTo("UNKNOWN_SEARCH_ERROR");
+        assertThat(request.getErrorMessage())
+            .contains("completely_unknown_failure")
+            .contains("A new internal failure occurred.");
+        assertThat(request.getAssistantMessage().getContentJson())
+            .containsEntry("errorCode", "UNKNOWN_SEARCH_ERROR")
+            .doesNotContainKey("errorMessage");
     }
 
     @Test
@@ -671,7 +712,10 @@ class ChartSearchJobServiceTest {
 
         assertThat(request.getStatus()).isEqualTo(ChartSearchRequestStatus.NEEDS_INPUT);
         assertThat(request.getErrorCode()).isEqualTo("SEARCH_NEEDS_INPUT");
-        assertThat(request.getErrorMessage()).contains("assetClass", "instrumentType", "productForm");
+        assertThat(request.getErrorMessage()).contains("asset_class", "instrument_type", "product_form");
+        assertThat(request.getAssistantMessage().getContentJson())
+            .containsEntry("missingFields", List.of("asset_class", "instrument_type", "product_form"))
+            .containsEntry("warnings", List.of(Map.of("code", "missing_chart_metadata")));
         verify(searchEngineClient, never()).results(any());
     }
 
@@ -785,6 +829,14 @@ class ChartSearchJobServiceTest {
         String status,
         SearchEngineSearchResponse.Warning warning
     ) {
+        return executeInputPatternFailure(status, warning, List.of());
+    }
+
+    private ChartSearchRequest executeInputPatternFailure(
+        String status,
+        SearchEngineSearchResponse.Warning warning,
+        List<String> missingFields
+    ) {
         ChartSearchRequest request = runningRequestWithAnalysisImage();
         StoredChatAttachmentContent analysisContent = new StoredChatAttachmentContent(
             new ByteArrayResource(new byte[] {1, 2, 3}),
@@ -796,7 +848,7 @@ class ChartSearchJobServiceTest {
         when(attachmentStorage.load("LOCAL", "analysis-images/test/analysis.jpg", "image/jpeg", 3L))
             .thenReturn(analysisContent);
         when(searchEngineClient.inputPattern(any(), eq("analysis.jpg"), same(analysisContent)))
-            .thenReturn(inputPatternFailureResponse(status, List.of(warning)));
+            .thenReturn(inputPatternFailureResponse(status, List.of(warning), missingFields));
 
         service.completeWithSearchEngine(100L);
         return request;
@@ -805,6 +857,14 @@ class ChartSearchJobServiceTest {
     private SearchEngineSearchResponse inputPatternFailureResponse(
         String status,
         List<SearchEngineSearchResponse.Warning> warnings
+    ) {
+        return inputPatternFailureResponse(status, warnings, List.of());
+    }
+
+    private SearchEngineSearchResponse inputPatternFailureResponse(
+        String status,
+        List<SearchEngineSearchResponse.Warning> warnings,
+        List<String> missingFields
     ) {
         return new SearchEngineSearchResponse(
             status,
@@ -817,7 +877,7 @@ class ChartSearchJobServiceTest {
             null,
             null,
             warnings,
-            List.of(),
+            missingFields,
             List.of()
         );
     }

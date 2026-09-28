@@ -20,6 +20,7 @@ record ChartSearchSettings(
     ChartSearchAssetScope assetScope,
     ChartSearchInstrumentTypeScope instrumentTypeScope,
     ChartSearchProductFormScope productFormScope,
+    String searchEngineVersion,
     Map<String, Object> sourceChart
 ) {
 
@@ -43,6 +44,22 @@ record ChartSearchSettings(
             assetScope(stringValue(preferences.get("assetScope"), "ANY_ASSET_CLASS")),
             instrumentTypeScope(stringValue(preferences.get("instrumentTypeScope"), "ANY")),
             productFormScope(stringValue(preferences.get("productFormScope"), "ANY")),
+            searchEngineVersion(preferences.get("searchEngineVersion")),
+            sourceChart
+        );
+    }
+
+    ChartSearchSettings withSearchEngineVersion(String resolvedVersion) {
+        return new ChartSearchSettings(
+            resultLimit,
+            resultOffset,
+            searchProfile,
+            timeframeMode,
+            symbolMode,
+            assetScope,
+            instrumentTypeScope,
+            productFormScope,
+            resolvedVersion,
             sourceChart
         );
     }
@@ -57,6 +74,9 @@ record ChartSearchSettings(
         json.put("assetScope", assetScope.name());
         json.put("instrumentTypeScope", instrumentTypeScope.name());
         json.put("productFormScope", productFormScope.name());
+        if (searchEngineVersion != null) {
+            json.put("searchEngineVersion", searchEngineVersion);
+        }
         if (!sourceChart.isEmpty()) {
             json.put("sourceChart", sourceChart);
         }
@@ -154,6 +174,28 @@ record ChartSearchSettings(
                 value
             );
         };
+    }
+
+    private static String searchEngineVersion(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (!(value instanceof String stringValue) || stringValue.isBlank()) {
+            throw invalidSearchPreference(
+                "searchEngineVersion must be a non-blank engine identifier.",
+                "searchEngineVersion",
+                value
+            );
+        }
+        String normalized = stringValue.trim().toLowerCase(Locale.ROOT);
+        if (!normalized.matches("[a-z0-9][a-z0-9._-]{0,79}")) {
+            throw invalidSearchPreference(
+                "searchEngineVersion contains unsupported characters.",
+                "searchEngineVersion",
+                value
+            );
+        }
+        return normalized;
     }
 
     private static String stringValue(Object value, String defaultValue) {

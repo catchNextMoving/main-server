@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
 import jakarta.servlet.http.Cookie;
 import java.util.Objects;
@@ -39,6 +40,7 @@ import wcwdfu.weasel.community.api.CommunityAuthenticationEntryPoint;
 import wcwdfu.weasel.payment.api.PortOneWebhookController;
 import wcwdfu.weasel.payment.api.response.PortOneWebhookResponse;
 import wcwdfu.weasel.payment.service.PortOneWebhookService;
+import wcwdfu.weasel.tradingjournal.api.TradingJournalAuthenticationEntryPoint;
 
 @Tag("medium")
 @ActiveProfiles("local")
@@ -52,7 +54,8 @@ import wcwdfu.weasel.payment.service.PortOneWebhookService;
     FrontendProperties.class,
     AuthController.class,
     PublicController.class,
-    PortOneWebhookController.class
+    PortOneWebhookController.class,
+    TradingJournalAuthenticationEntryPoint.class
 })
 class SecurityConfigTest {
 
@@ -175,5 +178,13 @@ class SecurityConfigTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{}"))
             .andExpect(status().isOk());
+    }
+
+    @Test
+    void tradingJournalReturnsJsonWhenAuthenticationIsMissing() throws Exception {
+        mockMvc.perform(get("/api/v1/trading-journal/episodes"))
+            .andExpect(status().isUnauthorized())
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+            .andExpect(jsonPath("$.code").value("TRADING_AUTHENTICATION_REQUIRED"));
     }
 }

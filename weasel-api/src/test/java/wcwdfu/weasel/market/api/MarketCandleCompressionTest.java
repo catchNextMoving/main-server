@@ -53,6 +53,8 @@ import wcwdfu.weasel.market.service.MarketDataQueryService;
 import wcwdfu.weasel.search.api.ChartSearchController;
 import wcwdfu.weasel.search.service.ChartSearchQueryService;
 import wcwdfu.weasel.search.service.ChartSearchStreamService;
+import wcwdfu.weasel.search.service.SearchEngineAvailabilityService;
+import wcwdfu.weasel.user.account.service.UserAccountService;
 
 // A real HTTP connector is required: MockMvc cannot exercise Tomcat compression.
 // Load the shipped settings explicitly because test application.properties shadows the main file.
@@ -247,6 +249,16 @@ class MarketCandleCompressionTest {
         @Bean
         ChartSearchStreamService chartSearchStreamService() {
             return mock(ChartSearchStreamService.class);
+        }
+
+        @Bean
+        UserAccountService userAccountService() {
+            return mock(UserAccountService.class);
+        }
+
+        @Bean
+        SearchEngineAvailabilityService searchEngineAvailabilityService() {
+            return mock(SearchEngineAvailabilityService.class);
         }
 
         // Exercise the real SSE controller without OAuth, Redis sessions, or external infrastructure.

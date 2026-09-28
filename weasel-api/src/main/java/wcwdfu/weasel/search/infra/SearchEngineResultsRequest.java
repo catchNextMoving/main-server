@@ -12,6 +12,8 @@ public record SearchEngineResultsRequest(
     String requestId,
     @JsonProperty("account_tier")
     AccountTier accountTier,
+    @JsonProperty("search_pipeline_version")
+    String searchPipelineVersion,
     @JsonProperty("input_pattern")
     ChartSearchInputPattern inputPattern,
     @JsonProperty("search_context")
@@ -20,10 +22,28 @@ public record SearchEngineResultsRequest(
     ChartSearchEffectiveOptions searchOptions
 ) {
 
+    public SearchEngineResultsRequest(
+        String requestId,
+        AccountTier accountTier,
+        ChartSearchInputPattern inputPattern,
+        Map<String, Object> searchContext,
+        ChartSearchEffectiveOptions searchOptions
+    ) {
+        this(
+            requestId,
+            accountTier,
+            "v1",
+            inputPattern,
+            searchContext,
+            searchOptions
+        );
+    }
+
     public static SearchEngineResultsRequest from(ChartSearchRequest request) {
         return new SearchEngineResultsRequest(
             request.getId() == null ? null : String.valueOf(request.getId()),
             request.getAccountTier(),
+            request.getSearchEngineId(),
             request.getInputPatternJson(),
             request.getSearchContextJson(),
             request.getEffectiveSearchOptionsJson() == null
