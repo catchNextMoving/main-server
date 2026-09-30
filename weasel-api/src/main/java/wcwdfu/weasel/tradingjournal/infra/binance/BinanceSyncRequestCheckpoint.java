@@ -84,7 +84,7 @@ public class BinanceSyncRequestCheckpoint {
         jdbc.update("""
             delete from trading_sync_http_checkpoint h using trading_sync_job j
             where h.sync_job_id = j.id and h.created_at < current_timestamp - interval '7 days'
-                and j.status in ('FAILED', 'COMPLETED', 'WAITING_QUOTA')
+                and j.status in ('FAILED', 'COMPLETED', 'PARTIALLY_COMPLETED', 'WAITING_QUOTA')
             """);
     }
 

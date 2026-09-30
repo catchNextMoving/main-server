@@ -16,6 +16,8 @@ During sync, budget/cooldown/coordinator waits persist `WAITING_RATE_LIMIT`, `re
 
 Successful history pages use temporary DB checkpoints to avoid repeating the first page whenever a large query is paused. Store only parser fields; no credentials/signed URLs/Wallet addresses or tags. Permissions and archive creation/status are never cached. Completion, monthly-quota pause, or disconnect clears checkpoints. Failed-job checkpoints remain for retry; terminal/quota records older than seven days are cleaned hourly. General QUEUED/RUNNING crash recovery is not added: a process crash after execution claim can still leave an orphan RUNNING job. Frontend state/status changes are documented in [frontend API](frontend-api.md).
 
+Monthly archive quota is separate from IP weight. The current run terminates as `PARTIALLY_COMPLETED`; unfinished windows move to a separate `BACKFILL/WAITING_QUOTA` job. Due `archive_retry_at` tasks are submitted every minute to the existing executor. `POST /sync` updates recent history without resuming monthly waits. Background history requests use the same shared IP limiter and `WAITING_RATE_LIMIT` handling. Deployment requires migration `V50` and the matching frontend contract, but no new environment variables. Apply the migration when no sync is running, without mixed old/new API instances.
+
 Configuration:
 
 - `BINANCE_RATE_LIMIT_EGRESS_GROUP=default`

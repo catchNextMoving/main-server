@@ -42,6 +42,8 @@ SAPI는 IP endpoint당 12,000/분, UID endpoint당 180,000/분으로 별도 제�
 
 `WAITING_RATE_LIMIT`는 페이지 이동/새로고침과 독립적이고 API 재시작 뒤에도 자동 재개 대상이다. 다만 일반 `QUEUED/RUNNING` 작업의 JVM 강제 종료 복구 전체를 구현한 것은 아니다. 실행 claim 직후 프로세스가 죽으면 기존 RUNNING 고아 작업 문제는 남는다. 권한 변경·연결 해제는 재개 시 다시 검사한다. 프론트 계약은 [frontend API](frontend-api_ko.md)를 따른다.
 
+월간 archive 한도는 IP 한도와 별개다. 현재 실행은 `PARTIALLY_COMPLETED`로 종료하고 미완료 구간만 별도 `BACKFILL/WAITING_QUOTA` job에 남긴다. `archive_retry_at` 이후 1분 간격으로 기존 executor에 제출하며, 사용자 `POST /sync`는 이 월 대기를 재개하지 않고 최근 내역을 갱신한다. IP 예산 부족은 과거 job에도 동일하게 `WAITING_RATE_LIMIT`로 적용된다. `V50` 마이그레이션이 필요하며 새 환경변수는 없다. 동기화가 실행 중이지 않은 시점에 기존 API를 종료하고 마이그레이션한 뒤 새 API/프론트 계약을 함께 적용하며, 이전 API와 새 API를 혼합 실행하지 않는다.
+
 ## 배포 설정과 운영
 
 | 환경변수 | 기본값 | 용도 |

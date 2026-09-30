@@ -680,10 +680,33 @@ class TradingJournalQueryServiceTest {
     }
 
     @Test
+    void partiallyCompletedJobUsesArchiveRetryTimeAndKeepsItsTerminalTimestamp() {
+        connection();
+        var syncId = java.util.UUID.randomUUID();
+        Instant completedAt = Instant.parse("2026-01-01T00:00:00Z");
+        Instant retryAt = Instant.parse("2026-02-01T00:00:00Z");
+        when(repository.findJob(11L, syncId)).thenReturn(Optional.of(new TradingJournalRepository.SyncJobRecord(
+            syncId, "INITIAL", "PARTIALLY_COMPLETED", completedAt.minusSeconds(1000), completedAt,
+            100, 200, 23, 16, null, List.of(), completedAt, completedAt, completedAt)));
+        when(repository.findArchiveRetryAt(syncId)).thenReturn(Optional.of(retryAt));
+
+        var result = service.job(7L, syncId);
+
+        assertThat(result.status()).isEqualTo("PARTIALLY_COMPLETED");
+        assertThat(result.completedAt()).isEqualTo(completedAt);
+        assertThat(result.retryAt()).isEqualTo(retryAt);
+    }
+
+    @Test
     void connectionAndWalletPageExposeJournalPolicyAndSafeWalletFields() {
         connection();
         java.util.UUID resumableSyncId = java.util.UUID.randomUUID();
         when(repository.findWaitingFullJobId(11L)).thenReturn(Optional.of(resumableSyncId));
+        java.util.UUID lastSyncId = java.util.UUID.randomUUID();
+        Instant retryAt = Instant.parse("2026-02-01T00:00:00Z");
+        when(repository.findLastForegroundJobId(11L)).thenReturn(Optional.of(lastSyncId));
+        when(repository.findHistoryBackfill(11L)).thenReturn(Optional.of(
+            new TradingJournalRepository.HistoryBackfillRecord(resumableSyncId, "WAITING_QUOTA", 10, retryAt)));
         Instant occurredAt = Instant.parse("2025-12-01T00:00:00Z");
         when(repository.countWalletTransactions(
             11L, Instant.parse("2023-01-01T00:00:00Z"), Instant.parse("2026-01-01T00:00:00.001Z"), "DEPOSIT"
@@ -701,6 +724,9 @@ class TradingJournalQueryServiceTest {
 
         assertThat(connection.journalTier()).isEqualTo("PAID");
         assertThat(connection.resumableSyncId()).isEqualTo(resumableSyncId);
+        assertThat(connection.lastSyncId()).isEqualTo(lastSyncId);
+        assertThat(connection.historyBackfill().remainingWindows()).isEqualTo(10);
+        assertThat(connection.historyBackfill().retryAt()).isEqualTo(retryAt);
         assertThat(connection.limits().historyYears()).isEqualTo(3);
         assertThat(connection.limits().maxFills()).isEqualTo(50_000);
         assertThat(connection.limits().maxLedgerEvents()).isEqualTo(100_000);

@@ -394,13 +394,15 @@ class TradingJournalSyncServiceTest {
         UUID jobId = service.start(7L, now);
         submitted.get().run();
 
-        verify(repository).waitForArchiveQuota(jobId, 9L, null, now);
+        verify(repository).completePartiallyAndDeferHistory(org.mockito.ArgumentMatchers.eq(jobId),
+            org.mockito.ArgumentMatchers.eq(9L), org.mockito.ArgumentMatchers.isNull(),
+            org.mockito.ArgumentMatchers.eq(now), any());
         verify(repository, never()).failJob(any(), anyString(), any());
         verify(client, never()).requestArchive(anyString(), anyLong(), anyLong(), any());
     }
 
     @Test
-    void waitingInitialSyncRebuildsRecentFiveYearsAndKeepsOldestYearPending() {
+    void partialInitialSyncFinishesAndHistoryResumesSeparatelyWithoutRefreshingRecentData() {
         TradingJournalRepository repository = mock(TradingJournalRepository.class);
         TradingCredentialCipher cipher = mock(TradingCredentialCipher.class);
         BinanceUsdmUserDataClient client = mock(BinanceUsdmUserDataClient.class);
@@ -414,7 +416,8 @@ class TradingJournalSyncServiceTest {
         Instant recentFrom = Instant.parse("2021-09-21T00:00:00Z");
         UUID jobId = UUID.randomUUID();
         ConnectionRecord connected = connection(repository, null);
-        when(repository.findWaitingFullJobId(9L)).thenReturn(Optional.of(jobId));
+        when(repository.findConnectionCoverage(9L)).thenReturn(new ConnectionCoverageRecord(null, null, null));
+        when(repository.findLatestFailedFullJobId(9L, "INITIAL")).thenReturn(Optional.of(jobId));
         when(repository.resumeJob(jobId)).thenReturn(true);
         when(repository.findConnectionById(9L)).thenReturn(Optional.of(connected));
         when(policyService.resolve(7L)).thenReturn(new JournalPolicy(JournalTier.PAID, 6, 150_000, 300_000));
@@ -432,12 +435,18 @@ class TradingJournalSyncServiceTest {
         windows.add(new DownloadWindowRecord("INCOME", oldest, olderTo, null, "REQUESTED", 0, null));
         windows.add(new DownloadWindowRecord("TRADE", oldest, olderTo, null, "REQUESTED", 0, null));
         when(repository.findDownloadWindows(jobId)).thenReturn(windows);
+        when(repository.findCoverageDownloadWindows(jobId)).thenReturn(windows);
 
         assertThat(service.start(7L, now)).isEqualTo(jobId);
         submitted.get().run();
 
         verify(retentionService).applyAndRebuild(9L, new JournalPolicy(JournalTier.PAID, 6, 150_000, 300_000), now);
-        verify(repository).waitForArchiveQuota(jobId, 9L, recentFrom, now);
+        ArgumentCaptor<Instant> retryAt = ArgumentCaptor.forClass(Instant.class);
+        verify(repository).completePartiallyAndDeferHistory(org.mockito.ArgumentMatchers.eq(jobId),
+            org.mockito.ArgumentMatchers.eq(9L), org.mockito.ArgumentMatchers.eq(recentFrom),
+            org.mockito.ArgumentMatchers.eq(now), retryAt.capture());
+        assertThat(retryAt.getValue().atZone(java.time.ZoneOffset.UTC).getDayOfMonth()).isEqualTo(1);
+        assertThat(retryAt.getValue().atZone(java.time.ZoneOffset.UTC).toLocalTime()).isEqualTo(java.time.LocalTime.MIDNIGHT);
         verify(repository, never()).failJob(any(), anyString(), any());
         verify(repository, never()).createJob(any(), anyLong(), anyString(), any(), any());
 
@@ -448,8 +457,14 @@ class TradingJournalSyncServiceTest {
         );
         when(client.downloadArchive(anyString())).thenReturn(new byte[0]);
 
-        Instant resumedAt = now.plus(Duration.ofDays(31));
-        assertThat(service.start(7L, resumedAt)).isEqualTo(jobId);
+        UUID historyId = UUID.randomUUID();
+        when(repository.findDueHistoryJobs(20)).thenReturn(List.of(
+            new TradingJournalRepository.HistoryResumeJob(historyId, 9L, 7L)));
+        when(repository.claimHistoryJob(org.mockito.ArgumentMatchers.eq(historyId),
+            org.mockito.ArgumentMatchers.eq(9L), any(), org.mockito.ArgumentMatchers.eq(false))).thenReturn(true);
+        when(repository.isHistoryBackfill(historyId)).thenReturn(true);
+        when(repository.findDownloadWindows(historyId)).thenReturn(windows.subList(10, 12));
+        service.resumeArchiveQuotaJobs();
         submitted.get().run();
 
         verify(client).requestArchive(org.mockito.ArgumentMatchers.eq("INCOME"),
@@ -458,9 +473,105 @@ class TradingJournalSyncServiceTest {
         verify(client).requestArchive(org.mockito.ArgumentMatchers.eq("TRADE"),
             org.mockito.ArgumentMatchers.eq(oldest.toEpochMilli()),
             org.mockito.ArgumentMatchers.eq(olderTo.toEpochMilli()), any());
-        verify(client).income(org.mockito.ArgumentMatchers.eq(
-            new InstantRange(now.minus(Duration.ofMinutes(5)), resumedAt)), any());
-        verify(repository).completeJob(jobId, 9L, "PAID", 6, oldest, resumedAt);
+        verify(client, never()).income(any(), any());
+        verify(repository).completeJob(historyId, 9L, "PAID", 6, oldest, olderTo);
+    }
+
+    @Test
+    void pendingHistoryDoesNotHijackLatestSyncEvenBeforeTheMonthlyReset() {
+        var fixture = rateLimitFixture();
+        Instant lastSync = fixture.now().minusSeconds(3600);
+        ConnectionRecord connected = connection(fixture.repository(), lastSync);
+        when(fixture.repository().findConnectionById(9L)).thenReturn(Optional.of(connected));
+        UUID historyId = UUID.randomUUID();
+        when(fixture.repository().findHistoryBackfill(9L)).thenReturn(Optional.of(
+            new TradingJournalRepository.HistoryBackfillRecord(historyId, "WAITING_QUOTA", 10,
+                Instant.parse("2026-10-01T00:00:00Z"))));
+
+        UUID recentId = fixture.service().start(7L, fixture.now());
+        fixture.submitted().get().run();
+
+        assertThat(recentId).isNotEqualTo(historyId);
+        verify(fixture.repository()).createJob(recentId, 9L, "INCREMENTAL", lastSync.minusSeconds(300), fixture.now());
+        verify(fixture.repository(), never()).resumeJob(historyId);
+        verify(fixture.client(), never()).requestArchive(anyString(), anyLong(), anyLong(), any());
+        verify(fixture.client()).income(any(), any());
+        verify(fixture.repository()).completeJob(org.mockito.ArgumentMatchers.eq(recentId),
+            org.mockito.ArgumentMatchers.eq(9L), anyString(), anyInt(), any(), org.mockito.ArgumentMatchers.eq(fixture.now()));
+    }
+
+    @Test
+    void monthlyHistoryRetryUsesTheQuotaAttemptMonthAtUtcBoundaries() {
+        assertThat(TradingJournalSyncService.nextArchiveMonth(Instant.parse("2026-09-30T23:59:59.999Z")))
+            .isEqualTo(Instant.parse("2026-10-01T00:00:00Z"));
+        assertThat(TradingJournalSyncService.nextArchiveMonth(Instant.parse("2026-12-31T23:59:59.999Z")))
+            .isEqualTo(Instant.parse("2027-01-01T00:00:00Z"));
+    }
+
+    @Test
+    void historyClaimFailureDoesNotFailAJobAnotherInstanceMayOwn() {
+        var fixture = rateLimitFixture();
+        UUID historyId = UUID.randomUUID();
+        when(fixture.repository().findDueHistoryJobs(20)).thenReturn(List.of(
+            new TradingJournalRepository.HistoryResumeJob(historyId, 9L, 7L)));
+        doThrow(new IllegalStateException("claim unavailable"))
+            .when(fixture.repository()).claimHistoryJob(org.mockito.ArgumentMatchers.eq(historyId),
+                org.mockito.ArgumentMatchers.eq(9L), any(), org.mockito.ArgumentMatchers.eq(false));
+
+        fixture.service().resumeArchiveQuotaJobs();
+        fixture.submitted().get().run();
+
+        verify(fixture.repository(), never()).failJob(any(), anyString(), any());
+        verify(fixture.client(), never()).requestArchive(anyString(), anyLong(), anyLong(), any());
+    }
+
+    @Test
+    void historyClaimLostToAnotherWorkerDoesNotSendAnyBinanceRequest() {
+        var fixture = rateLimitFixture();
+        UUID historyId = UUID.randomUUID();
+        when(fixture.repository().findDueHistoryJobs(20)).thenReturn(List.of(
+            new TradingJournalRepository.HistoryResumeJob(historyId, 9L, 7L)));
+
+        fixture.service().resumeArchiveQuotaJobs();
+        fixture.submitted().get().run();
+
+        verify(fixture.repository(), never()).markJobRunning(any());
+        verify(fixture.client(), never()).requestArchive(anyString(), anyLong(), anyLong(), any());
+        verify(fixture.repository(), never()).failJob(any(), anyString(), any());
+    }
+
+    @Test
+    void pendingHistoryWithNoImportedCoverageStillAllowsRecentRestSync() {
+        var fixture = rateLimitFixture();
+        when(fixture.repository().findHistoryBackfill(9L)).thenReturn(Optional.of(
+            new TradingJournalRepository.HistoryBackfillRecord(UUID.randomUUID(), "WAITING_QUOTA", 62,
+                fixture.now().plusSeconds(3600))));
+
+        UUID recentId = fixture.service().start(7L, fixture.now());
+        fixture.submitted().get().run();
+
+        verify(fixture.repository()).createJob(recentId, 9L, "INCREMENTAL",
+            fixture.now().minus(Duration.ofDays(89)), fixture.now());
+        verify(fixture.client(), never()).requestArchive(anyString(), anyLong(), anyLong(), any());
+        verify(fixture.client()).income(any(), any());
+        verify(fixture.repository()).completeJob(org.mockito.ArgumentMatchers.eq(recentId),
+            org.mockito.ArgumentMatchers.eq(9L), anyString(), anyInt(), any(), org.mockito.ArgumentMatchers.eq(fixture.now()));
+    }
+
+    @Test
+    void manualHistoryResumeBeforeNextMonthReportsRetryAtWithoutSendingRequests() {
+        var fixture = rateLimitFixture();
+        Instant retryAt = fixture.now().plus(Duration.ofDays(10));
+        when(fixture.repository().findHistoryBackfill(9L)).thenReturn(Optional.of(
+            new TradingJournalRepository.HistoryBackfillRecord(UUID.randomUUID(), "WAITING_QUOTA", 10, retryAt)));
+
+        assertThatThrownBy(() -> fixture.service().retryHistory(7L, fixture.now()))
+            .isInstanceOfSatisfying(TradingJournalApiException.class, exception -> {
+                assertThat(exception.getCode()).isEqualTo("TRADING_HISTORY_NOT_DUE");
+                assertThat(exception.getDetails()).containsEntry("retryAt", retryAt.toString());
+            });
+        verify(fixture.repository(), never()).claimHistoryJob(any(), anyLong(), any(), org.mockito.ArgumentMatchers.anyBoolean());
+        verify(fixture.client(), never()).requestArchive(anyString(), anyLong(), anyLong(), any());
     }
 
     @Test
