@@ -89,6 +89,64 @@ class TradingJournalControllerContractTest {
     }
 
     @Test
+    void partialCompletionHasTerminalTimestampAndSeparateHistoryInConnectionResponse() throws Exception {
+        var users = mock(UserAccountService.class);
+        var user = mock(UserAccount.class);
+        when(user.getId()).thenReturn(7L);
+        when(users.getByGoogleSubOrThrow(any())).thenReturn(user);
+        var query = mock(TradingJournalQueryService.class);
+        var syncId = java.util.UUID.randomUUID();
+        var historyId = java.util.UUID.randomUUID();
+        Instant now = Instant.parse("2026-09-28T00:00:00Z");
+        Instant retryAt = Instant.parse("2026-10-01T00:00:00Z");
+        when(query.job(7L, syncId)).thenReturn(new TradingJournalResponses.Sync(syncId,
+            "INITIAL", "PARTIALLY_COMPLETED", now.minusSeconds(1000), now,
+            100, 200, 23, 16, null, List.of(), 52, 62, List.of(), now, now, now, retryAt));
+        when(query.connection(7L)).thenReturn(new TradingJournalResponses.Connection(
+            "BINANCE", "USD_M_FUTURES", "fingerprint", "ACTIVE", now, now, null, historyId,
+            "PAID", new TradingJournalResponses.JournalLimits(6, 150_000, 300_000), syncId,
+            new TradingJournalResponses.HistoryBackfill(historyId, "WAITING_QUOTA", 10, retryAt)));
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new TradingJournalController(
+            users, mock(TradingJournalRepository.class), mock(TradingJournalSyncService.class), query
+        )).setControllerAdvice(new TradingJournalApiExceptionHandler())
+            .setCustomArgumentResolvers(new OAuth2PrincipalResolver()).build();
+        mvc.perform(get("/api/v1/trading-journal/sync/" + syncId))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("PARTIALLY_COMPLETED"))
+            .andExpect(jsonPath("$.completedAt").value(now.toString()))
+            .andExpect(jsonPath("$.retryAt").value(retryAt.toString()));
+        mvc.perform(get("/api/v1/trading-journal/connection"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.activeSyncId").isEmpty())
+            .andExpect(jsonPath("$.lastSyncId").value(syncId.toString()))
+            .andExpect(jsonPath("$.historyBackfill.syncId").value(historyId.toString()))
+            .andExpect(jsonPath("$.historyBackfill.remainingWindows").value(10))
+            .andExpect(jsonPath("$.historyBackfill.retryAt").value(retryAt.toString()));
+    }
+
+    @Test
+    void historyRetryBeforeMonthlyDeadlineReturnsConflictAndRetryAt() throws Exception {
+        var users = mock(UserAccountService.class);
+        var user = mock(UserAccount.class);
+        when(user.getId()).thenReturn(7L);
+        when(users.getByGoogleSubOrThrow(any())).thenReturn(user);
+        var sync = mock(TradingJournalSyncService.class);
+        Instant retryAt = Instant.parse("2026-10-01T00:00:00Z");
+        when(sync.retryHistory(org.mockito.ArgumentMatchers.eq(7L), any())).thenThrow(new TradingJournalApiException(
+            org.springframework.http.HttpStatus.CONFLICT, "TRADING_HISTORY_NOT_DUE", "History is not due.",
+            Map.of("retryAt", retryAt.toString()), null));
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new TradingJournalController(
+            users, mock(TradingJournalRepository.class), sync, mock(TradingJournalQueryService.class)
+        )).setControllerAdvice(new TradingJournalApiExceptionHandler())
+            .setCustomArgumentResolvers(new OAuth2PrincipalResolver()).build();
+
+        mvc.perform(post("/api/v1/trading-journal/sync/history"))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("TRADING_HISTORY_NOT_DUE"))
+            .andExpect(jsonPath("$.details.retryAt").value(retryAt.toString()));
+    }
+
+    @Test
     void unsafeApiKeyReturnsEnabledPermissionsWithoutCredentials() throws Exception {
         UserAccountService users = mock(UserAccountService.class);
         UserAccount user = mock(UserAccount.class);

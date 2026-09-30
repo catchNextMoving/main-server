@@ -81,6 +81,14 @@ public class TradingJournalController {
         return queryService.job(userId(principal), syncId);
     }
 
+    @PostMapping("/sync/history")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public TradingJournalResponses.Sync retryHistory(@AuthenticationPrincipal OAuth2User principal) {
+        long userId = userId(principal);
+        UUID syncId = syncService.retryHistory(userId, Instant.now());
+        return queryService.job(userId, syncId);
+    }
+
     @GetMapping("/episodes")
     public TradingJournalResponses.EpisodeCollection episodes(
         @AuthenticationPrincipal OAuth2User principal,
