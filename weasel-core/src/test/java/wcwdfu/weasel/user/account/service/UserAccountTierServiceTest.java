@@ -1,11 +1,13 @@
 package wcwdfu.weasel.user.account.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -18,6 +20,7 @@ import wcwdfu.weasel.payment.domain.SubscriptionStatus;
 import wcwdfu.weasel.payment.domain.UserSubscription;
 import wcwdfu.weasel.payment.infra.UserSubscriptionRepository;
 import wcwdfu.weasel.user.account.domain.AccountTier;
+import wcwdfu.weasel.user.account.domain.UserAccount;
 
 @ExtendWith(MockitoExtension.class)
 class UserAccountTierServiceTest {
@@ -63,6 +66,32 @@ class UserAccountTierServiceTest {
         when(subscriptionRepository.findCurrentByUserId(1L)).thenReturn(Optional.of(subscription));
 
         assertThat(service().resolve(1L)).isEqualTo(AccountTier.FREE);
+    }
+
+    @Test
+    void batchUsesTheSameAccessPolicyAndDefaultsMissingSubscriptionsToFree() {
+        UserAccount paidUser = new UserAccount("sub", "paid@example.com", true, "paid", "Paid", null, NOW);
+        ReflectionTestUtils.setField(paidUser, "id", 1L);
+        UserSubscription paid = new UserSubscription(paidUser, null, null);
+        ReflectionTestUtils.setField(paid, "status", SubscriptionStatus.CANCELED);
+        ReflectionTestUtils.setField(paid, "currentPeriodEnd", NOW.plusSeconds(1));
+        UserAccount expiredUser = new UserAccount("sub2", "expired@example.com", true, "expired", "Expired", null, NOW);
+        ReflectionTestUtils.setField(expiredUser, "id", 2L);
+        UserSubscription expired = new UserSubscription(expiredUser, null, null);
+        ReflectionTestUtils.setField(expired, "status", SubscriptionStatus.ACTIVE);
+        ReflectionTestUtils.setField(expired, "currentPeriodEnd", NOW);
+        when(subscriptionRepository.findCurrentByUserIds(List.of(1L, 2L, 3L))).thenReturn(List.of(paid, expired));
+
+        assertThat(service().resolveAll(List.of(1L, 2L, 3L), NOW))
+            .containsEntry(1L, AccountTier.PAID)
+            .containsEntry(2L, AccountTier.FREE)
+            .containsEntry(3L, AccountTier.FREE);
+    }
+
+    @Test
+    void emptyBatchDoesNotQuerySubscriptions() {
+        assertThat(service().resolveAll(List.of(), NOW)).isEmpty();
+        verifyNoInteractions(subscriptionRepository);
     }
 
     private UserAccountTierService service() {

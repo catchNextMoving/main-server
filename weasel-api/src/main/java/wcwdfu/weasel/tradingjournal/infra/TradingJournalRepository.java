@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -20,6 +21,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeReconstructor.EpisodeDraft;
@@ -156,12 +158,25 @@ public class TradingJournalRepository {
             select user_account_id, tier, valid_from, valid_until, source,
                    updated_by_user_account_id, created_at, updated_at
             from trading_journal_entitlement where user_account_id = ?
-            """, (rs, row) -> new JournalEntitlementRecord(
-                rs.getLong("user_account_id"), rs.getString("tier"), instant(rs, "valid_from"),
-                nullableInstant(rs, "valid_until"), rs.getString("source"),
-                rs.getLong("updated_by_user_account_id"), instant(rs, "created_at"),
-                instant(rs, "updated_at")
-            ), userAccountId).stream().findFirst();
+            """, this::journalEntitlement, userAccountId).stream().findFirst();
+    }
+
+    public List<JournalEntitlementRecord> findJournalEntitlements(Collection<Long> userAccountIds) {
+        if (userAccountIds.isEmpty()) return List.of();
+        return new NamedParameterJdbcTemplate(jdbc).query("""
+            select user_account_id, tier, valid_from, valid_until, source,
+                   updated_by_user_account_id, created_at, updated_at
+            from trading_journal_entitlement where user_account_id in (:userIds)
+            """, Map.of("userIds", userAccountIds), this::journalEntitlement);
+    }
+
+    private JournalEntitlementRecord journalEntitlement(ResultSet rs, int row) throws SQLException {
+        return new JournalEntitlementRecord(
+            rs.getLong("user_account_id"), rs.getString("tier"), instant(rs, "valid_from"),
+            nullableInstant(rs, "valid_until"), rs.getString("source"),
+            rs.getLong("updated_by_user_account_id"), instant(rs, "created_at"),
+            instant(rs, "updated_at")
+        );
     }
 
     public JournalEntitlementRecord upsertJournalEntitlement(
