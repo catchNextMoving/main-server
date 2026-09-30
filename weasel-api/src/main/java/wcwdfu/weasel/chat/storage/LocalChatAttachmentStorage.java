@@ -13,6 +13,7 @@ import java.security.MessageDigest;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -21,8 +22,10 @@ import java.util.Locale;
 import java.util.Map;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
+import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.ImageOutputStream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -124,18 +127,15 @@ public class LocalChatAttachmentStorage implements ChatAttachmentStorage {
         List<String> writtenStorageKeys = new ArrayList<>();
         try {
             boolean createHighQualityVariant = options != null && options.createHighQualityVariant();
-            BufferedImage originalImage = decode(file.getBytes(), originalMimeType);
+            byte[] originalBytes = file.getBytes();
+            if (originalBytes.length > maxImageBytes) {
+                throw invalidRequest("Image file is too large.", Map.of("maxImageBytes", maxImageBytes));
+            }
+            int orientation = exifOrientation(originalBytes, originalMimeType);
+            BufferedImage originalImage = normalizeOrientation(decode(originalBytes, originalMimeType), orientation);
 
             int originalWidth = originalImage.getWidth();
             int originalHeight = originalImage.getHeight();
-            long pixelCount = Math.multiplyExact((long) originalWidth, (long) originalHeight);
-            if (pixelCount > maxPixelCount) {
-                throw invalidRequest(
-                    "Image dimensions are too large.",
-                    Map.of("maxPixelCount", maxPixelCount, "pixelCount", pixelCount)
-                );
-            }
-
             String attachmentUuid = UUIDHolder.random();
             LocalDate now = LocalDate.now();
             String baseStorageKey = "chat-attachments/%s/%s/%d/%s".formatted(
@@ -162,23 +162,20 @@ public class LocalChatAttachmentStorage implements ChatAttachmentStorage {
                 "preview"
             );
             EncodedImage highQualityVariant = createHighQualityVariant
-                ? encodeJpegWithinMaxBytes(
-                    originalImage,
-                    longEdgeCandidates(analysisLongEdge, 3072, 2560, 2048),
-                    qualityCandidates(analysisJpegQuality, 0.92f, 0.90f),
-                    analysisMaxBytes,
-                    "analysis"
-                )
+                ? analysisImage(originalBytes, originalMimeType, originalImage, orientation)
                 : null;
+            String analysisFilename = highQualityVariant == null ? null
+                : "image/png".equals(highQualityVariant.mimeType()) ? "analysis.png" : "analysis.jpg";
 
             String displayStorageKey = baseStorageKey + "/display.jpg";
             String previewStorageKey = baseStorageKey + "/preview.jpg";
             String highQualityVariantStorageKey = createHighQualityVariant
-                ? "analysis-images/%s/%s/%d/%s/analysis.jpg".formatted(
+                ? "analysis-images/%s/%s/%d/%s/%s".formatted(
                     now.format(DateTimeFormatter.ofPattern("yyyy")),
                     now.format(DateTimeFormatter.ofPattern("MM")),
                     userId,
-                    attachmentUuid
+                    attachmentUuid,
+                    analysisFilename
                 )
                 : null;
             write(displayStorageKey, display.bytes());
@@ -218,7 +215,7 @@ public class LocalChatAttachmentStorage implements ChatAttachmentStorage {
                     : new StoredImageVariant(
                         PROVIDER,
                         highQualityVariantStorageKey,
-                        "analysis.jpg",
+                        analysisFilename,
                         highQualityVariant.mimeType(),
                         highQualityVariant.fileSizeBytes(),
                         highQualityVariant.width(),
@@ -241,17 +238,69 @@ public class LocalChatAttachmentStorage implements ChatAttachmentStorage {
     }
 
     private BufferedImage decode(byte[] bytes, String mimeType) {
-        try {
-            BufferedImage image = ImageIO.read(new ByteArrayInputStream(bytes));
-            if (image == null) {
+        try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
+            if (!readers.hasNext()) {
                 throw invalidRequest("Image file could not be decoded.", Map.of("mimeType", mimeType));
             }
-            return normalizeOrientation(image, exifOrientation(bytes, mimeType));
+            ImageReader reader = readers.next();
+            try {
+                String format = reader.getFormatName().toLowerCase(Locale.ROOT);
+                String decodedMimeType = switch (format) {
+                    case "jpeg", "jpg" -> "image/jpeg";
+                    case "png" -> "image/png";
+                    default -> null;
+                };
+                if (!mimeType.equals(decodedMimeType)) {
+                    throw invalidRequest("Image format does not match its MIME type.", Map.of("mimeType", mimeType));
+                }
+                if ("image/png".equals(mimeType) && pngChunkOffset(bytes, "acTL") >= 0) {
+                    throw invalidRequest("Animated image attachments are not supported.", Map.of("mimeType", mimeType));
+                }
+                reader.setInput(input);
+                long pixelCount = Math.multiplyExact((long) reader.getWidth(0), (long) reader.getHeight(0));
+                if (pixelCount > maxPixelCount) {
+                    throw invalidRequest("Image dimensions are too large.",
+                        Map.of("maxPixelCount", maxPixelCount, "pixelCount", pixelCount));
+                }
+                return reader.read(0);
+            } finally {
+                reader.dispose();
+            }
         } catch (ChatApiException exception) {
             throw exception;
         } catch (Exception exception) {
             throw invalidRequest("Image file could not be decoded.", Map.of("mimeType", mimeType));
         }
+    }
+
+    private int pngChunkOffset(byte[] bytes, String type) {
+        int offset = 8;
+        while (offset + 12L <= bytes.length) {
+            long length = readUnsignedInt(bytes, offset, false);
+            if (offset + 12L + length > bytes.length) return -1;
+            if (bytes[offset + 4] == type.charAt(0) && bytes[offset + 5] == type.charAt(1)
+                && bytes[offset + 6] == type.charAt(2) && bytes[offset + 7] == type.charAt(3)) return offset;
+            offset += (int) (12L + length);
+        }
+        return -1;
+    }
+
+    private EncodedImage analysisImage(
+        byte[] originalBytes,
+        String mimeType,
+        BufferedImage image,
+        int orientation
+    ) throws Exception {
+        if (orientation == 1 && Math.max(image.getWidth(), image.getHeight()) <= analysisLongEdge
+            && originalBytes.length <= analysisMaxBytes) {
+            return new EncodedImage(originalBytes, mimeType, image.getWidth(), image.getHeight(),
+                originalBytes.length, sha256(originalBytes));
+        }
+        int[] longEdges = Arrays.stream(longEdgeCandidates(analysisLongEdge, 3072, 2560, 2048))
+            .filter(longEdge -> longEdge <= analysisLongEdge).toArray();
+        return encodeJpegWithinMaxBytes(image, longEdges,
+            qualityCandidates(analysisJpegQuality, 0.92f, 0.90f), analysisMaxBytes, "analysis");
     }
 
     private BufferedImage normalizeOrientation(BufferedImage source, int orientation) {
@@ -307,6 +356,10 @@ public class LocalChatAttachmentStorage implements ChatAttachmentStorage {
     }
 
     private int exifOrientation(byte[] bytes, String mimeType) {
+        if ("image/png".equals(mimeType)) {
+            int offset = pngChunkOffset(bytes, "eXIf");
+            return offset < 0 ? 1 : tiffOrientation(bytes, offset + 8, (int) readUnsignedInt(bytes, offset, false));
+        }
         if (!"image/jpeg".equals(mimeType) || bytes.length < 4) {
             return 1;
         }

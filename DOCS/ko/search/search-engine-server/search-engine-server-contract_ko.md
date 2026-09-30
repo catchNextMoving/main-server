@@ -288,7 +288,7 @@ request part:
   filename 없음
 
 image part:
-  Content-Disposition: form-data; name="image"; filename="{originalFilename}"
+  Content-Disposition: form-data; name="image"; filename="{analysis reference filename}"
   Content-Type: image/jpeg | image/png
 ```
 
@@ -297,6 +297,8 @@ image part:
 메인서버의 `SearchEngineClient`는 검색엔진 서버 multipart 호환성을 위해 `SimpleClientHttpRequestFactory`를 사용한다. `JdkClientHttpRequestFactory`는 로컬 FastAPI/uvicorn 검색엔진 서버와의 multipart 요청에서 400 응답을 유발하는 호환 문제가 확인됐으므로, 재변경 시 실제 검색엔진 서버를 띄운 통합 smoke test를 먼저 통과해야 한다.
 
 현재 메인서버는 업로드 이미지를 저장할 때 `display.jpg`와 `preview.jpg` 변형을 만들고, 첫 번째 검색 이미지에 대해 검색엔진 입력용 고품질 `analysis` 임시 이미지를 별도로 만든다. `/input-pattern` multipart `image` part에는 `chart_search_request.analysis_image_json`이 가리키는 `analysis` 이미지를 우선 전송한다. `analysis` 참조가 없거나 이미 삭제된 경우에만 기존 `display` 변형을 fallback으로 사용한다. `analysis` 임시 이미지는 검색 job이 더 이상 이미지를 필요로 하지 않으면 best-effort로 삭제한다.
+
+방향 정규화가 필요 없고 분석 제한 내인 정상 JPEG/PNG는 원본 바이트를 그대로 저장·전송한다. PNG는 `analysis.png` / `image/png`, JPEG와 변환 이미지는 `analysis.jpg` / `image/jpeg`를 사용한다. 검색엔진은 파일명을 JPEG로 가정하지 않고 두 MIME을 처리해야 한다. 저장 이후 HTTP 재시도에서도 재인코딩하지 않는다. 방향 변환·제한 초과·기존 참조·임시 파일 정리의 세부 기준은 [분석 이미지 바이트 정책](../../image/image-input-policy_ko.md#분석-이미지-바이트-정책)을 따른다.
 
 ### Request JSON
 ```json
