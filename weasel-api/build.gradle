@@ -25,6 +25,9 @@ dependencies {
 }
 
 tasks.withType(Test).configureEach {
+	if (providers.gradleProperty('analysisImageFixtureDir').isPresent()) {
+		systemProperty 'analysisImageFixtureDir', providers.gradleProperty('analysisImageFixtureDir').get()
+	}
 	// Keep test failures out of the local API log stream collected by Alloy.
 	systemProperty 'logging.file.name', layout.buildDirectory.file('test-logs/weasel-api.json').get().asFile.absolutePath
 	[

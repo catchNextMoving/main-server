@@ -3,6 +3,26 @@
 ## Purpose
 Define the required validation and fallback flow for chart-image search requests.
 
+## Analysis Image Bytes
+
+The first search attachment has a temporary analysis artifact separate from the display and preview JPEGs. For a decoded JPEG/PNG with no EXIF orientation transform, preserve the uploaded bytes exactly when its long edge is at most `analysis-long-edge` (default 4096px) and its size is at most `analysis-max-bytes` (default 8MiB). Equality at either limit is allowed. This preserves PNG transparency, metadata, and the original JPEG compression.
+
+Validate the declared MIME against the decoded format. Reject unsupported formats, MIME mismatches, animated PNGs, decode failures, uploads above `max-image-bytes` (default 8MiB), and dimensions above `max-pixel-count` (default 16,000,000 pixels). Read dimensions before allocating decoded pixels. Upload limits are rejection limits, not conversion thresholds.
+
+JPEG APP1 EXIF and PNG `eXIf` orientation values 2–8 require pixel normalization, including mirrored orientations. These images, or images exceeding an analysis limit but still inside upload limits, use JPEG conversion: normalize orientation, resize without upscaling, composite transparency onto white, and encode at the configured quality (default 95, fallback 92/90). Long-edge fallback candidates 3072/2560/2048 may not exceed the configured analysis limit. Reject the upload if no candidate fits the analysis byte budget. Only converted analysis images lose metadata. Display/preview retain their own resizing, compression, orientation normalization, and metadata removal policies.
+
+The temporary artifact is `analysis-images/{yyyy}/{MM}/{userId}/{attachmentUuid}/analysis.png` for preserved PNGs and `analysis.jpg` for JPEGs or converted images. `analysis_image_json` records the actual filename, MIME, byte count, dimensions, and SHA-256. The job sends the referenced bytes in the multipart `image` part without re-encoding, including every HTTP retry with the same stage idempotency key. This does not enable permanent raw/debug storage.
+
+Existing `analysis.jpg` references require no migration. An absent or logically deleted analysis reference uses the display fallback. A referenced file unexpectedly missing from disk fails loading instead of silently switching to the compressed display image. Completion, needs-input, failure, cancellation, and recovery retain the existing best-effort analysis cleanup paths. Display/preview remain for ordinary history unless an image is rejected or its chat is deleted. Storage failure rolls back files already written.
+
+Regression tests use a local HTTP receiver to compare the original, stored artifact, and multipart image bytes across three attempts. Optional local fixture verification does not run the real search engine or assert candle extraction quality:
+
+```powershell
+.\gradlew.bat :weasel-api:largeTest --tests '*ChartSearchAnalysisImageDeliveryTest' '-PanalysisImageFixtureDir=C:\path\to\charts' --console=plain
+```
+
+The directory must contain `test1.jpg` and `test2.jpg`. Fixtures are read locally and are not added to the repository. Without the property these optional cases are skipped.
+
 ## Metadata Policy
 Image search can start with an image and optional text. Metadata is required only when the selected search scope needs it.
 

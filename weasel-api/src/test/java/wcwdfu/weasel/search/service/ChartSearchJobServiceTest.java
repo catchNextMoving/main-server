@@ -16,6 +16,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -341,34 +343,42 @@ class ChartSearchJobServiceTest {
         assertThat(request.getAssistantMessage().getContent()).isEmpty();
     }
 
-    @Test
-    void completeWithSearchEngineShouldUseAnalysisImageAndMarkItDeleted() {
+    @ParameterizedTest
+    @CsvSource({"jpg,image/jpeg", "png,image/png"})
+    void completeWithSearchEngineShouldUseAnalysisImageAndMarkItDeleted(String extension, String mimeType) {
         ChartSearchRequest request = runningRequestWithAnalysisImage();
+        String filename = "analysis." + extension;
+        String storageKey = "analysis-images/test/" + filename;
+        Map<String, Object> reference = new LinkedHashMap<>(request.getAnalysisImageJson());
+        reference.put("filename", filename);
+        reference.put("storageKey", storageKey);
+        reference.put("mimeType", mimeType);
+        request.attachAnalysisImage(reference);
         StoredChatAttachmentContent analysisContent = new StoredChatAttachmentContent(
             new ByteArrayResource(new byte[] {1, 2, 3}),
-            "image/jpeg",
+            mimeType,
             3L
         );
 
         when(searchRequestRepository.findById(100L)).thenReturn(Optional.of(request));
         when(searchRequestRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(request));
-        when(attachmentStorage.load("LOCAL", "analysis-images/test/analysis.jpg", "image/jpeg", 3L))
+        when(attachmentStorage.load("LOCAL", storageKey, mimeType, 3L))
             .thenReturn(analysisContent);
-        when(searchEngineClient.inputPattern(any(), eq("analysis.jpg"), same(analysisContent)))
+        when(searchEngineClient.inputPattern(any(), eq(filename), same(analysisContent)))
             .thenReturn(inputPatternResponse());
         when(searchEngineClient.results(any())).thenReturn(resultsResponse());
         when(resultSetRepository.findBySearchRequestId(100L)).thenReturn(Optional.empty());
 
         service.completeWithSearchEngine(100L);
 
-        verify(attachmentStorage).load("LOCAL", "analysis-images/test/analysis.jpg", "image/jpeg", 3L);
+        verify(attachmentStorage).load("LOCAL", storageKey, mimeType, 3L);
         verify(attachmentStorage, never()).load(
             eq("LOCAL"),
             eq("chat-attachments/test/display.jpg"),
             eq("image/jpeg"),
             eq(111L)
         );
-        verify(attachmentStorage).delete("LOCAL", "analysis-images/test/analysis.jpg");
+        verify(attachmentStorage).delete("LOCAL", storageKey);
         assertThat(request.getStatus()).isEqualTo(ChartSearchRequestStatus.SUCCEEDED);
         assertThat(request.getAnalysisImageJson()).containsKey("deletedAt");
         assertThat(request.getInputPatternJson().extractionMethod())

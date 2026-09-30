@@ -4,14 +4,13 @@
 
 ## 목표
 ```text
-사용자가 업로드한 차트 이미지를
-검색 품질을 해치지 않는 선에서 압축하고
-UI 표시와 장기 보관 비용을 분리한다.
+조건을 만족하는 차트 분석 이미지의 원본 바이트를 보존한다.
+표시용·미리보기용 이미지는 UI와 장기 보관 비용을 위해 압축한다.
 ```
 
 ## 확정 정책
 ```text
-raw original: 기본 저장 안 함
+raw original: 기본 영구 저장 안 함; 조건을 만족하면 임시 analysis에 원본 바이트 보존
 display: 저장
 preview: 저장
 analysis: 비동기 검색 job용 임시 저장, 사용 후 best-effort 삭제
@@ -46,13 +45,16 @@ preview
 
 analysis
 - long edge max: 4096px
-- JPEG quality: 95, max-bytes 초과 시 fallback 후보 사용
+- 조건을 만족하는 JPEG/PNG 바이트 보존; 방향 변환이나 분석 제한 때문에 필요한 경우에만 변환
+- 변환 JPEG quality: 95, fallback 92/90
 - hard max size: 기본 8MB
 - 업스케일 금지
 - analysis-images 임시 고품질 analysis artifact로 저장
 - 검색엔진 서버에 multipart/bytes로 전달
 - 검색 job이 더 이상 이미지를 필요로 하지 않으면 삭제
 ```
+
+[분석 이미지 바이트 정책](image-input-policy_ko.md#분석-이미지-바이트-정책)에 검증·방향 정규화·변환·전송·재시도·호환 기준을 정의한다.
 
 ## 업로드 검증
 ```text
@@ -68,8 +70,8 @@ decode 실패: 400
 1. multipart 이미지 수신
 2. MIME / 용량 / pixel count 검증
 3. 이미지 decode
-4. EXIF orientation 정규화
-5. metadata 제거
+4. display/preview와 변환 analysis의 EXIF orientation 정규화
+5. 생성한 JPEG 변형에서만 metadata 제거
 6. display 생성
 7. preview 생성
 8. 첫 번째 검색 이미지용 analysis 임시 이미지 생성
@@ -104,9 +106,9 @@ chart_search_request.analysis_image_json -> 검색엔진 입력용 임시 이미
     "display": {
       "storageKey": "chat-attachments/2026/05/1/uuid/display.jpg",
       "mimeType": "image/jpeg",
-      "width": 2400,
-      "height": 1371,
-      "fileSizeBytes": 820000,
+      "width": 1920,
+      "height": 1097,
+      "fileSizeBytes": 400000,
       "sha256": "..."
     },
     "preview": {
@@ -125,21 +127,14 @@ chart_search_request.analysis_image_json -> 검색엔진 입력용 임시 이미
 ```text
 chat-attachments/{yyyy}/{MM}/{userId}/{attachmentUuid}/display.jpg
 chat-attachments/{yyyy}/{MM}/{userId}/{attachmentUuid}/preview.jpg
-analysis-images/{yyyy}/{MM}/{userId}/{attachmentUuid}/analysis.jpg
+analysis-images/{yyyy}/{MM}/{userId}/{attachmentUuid}/analysis.{jpg|png}
 ```
 
-raw/debug 저장이 필요한 경우만:
-
-```text
-chat-attachments/{yyyy}/{MM}/{userId}/{attachmentUuid}/raw.{ext}
-```
-
-raw/debug는 기본 비활성화하고 lifecycle 7~30일 삭제 대상으로 둔다.
+영구 raw/debug 저장은 구현되어 있지 않다. 원본 바이트는 조건을 만족하는 임시 analysis artifact에만 보존한다.
 
 ## 설정값
 ```properties
 app.chat.attachment-storage.type=local
-app.chat.attachment-storage.keep-raw=false
 app.chat.attachment-storage.display-long-edge=1920
 app.chat.attachment-storage.display-jpeg-quality=86
 app.chat.attachment-storage.display-target-bytes=512000
@@ -156,11 +151,9 @@ app.chat.attachment-storage.max-pixel-count=16000000
 ```
 
 ## 다음 구현 작업
-1. local storage 기준 display/preview 저장과 analysis 임시 이미지 생성/삭제는 구현되어 있다.
-2. 온프레미스 배포에서는 블루/그린 컨테이너가 같은 호스트 SSD 경로를 마운트한다.
-3. 실제 검색엔진 서버를 띄운 E2E smoke test로 analysis 이미지 전송을 검증한다.
-4. 운영 저장 경로의 백업·복구와 누락 임시 파일 정리를 검증한다.
+1. 온프레미스 배포에서는 블루/그린 컨테이너가 같은 호스트 SSD 경로를 마운트한다.
+2. 실제 검색엔진 서버를 띄운 E2E smoke test로 analysis 이미지 전송과 추출 품질을 검증한다. 로컬 HTTP 바이트 일치는 회귀 테스트로 검증한다.
+3. 운영 저장 경로의 백업·복구와 누락 임시 파일 정리를 검증한다.
 
 ## 주의
-`DOCS/*/image/image-input-policy*`는 예전 검색 메타데이터 정책을 포함한다.
-검색 메타데이터 필수 여부는 `DOCS/*/search/SESSION_HANDOFF*`와 `chart-search-pipeline*` 기준으로 본다.
+전체 검색 흐름과 메타데이터 규칙은 `DOCS/*/search/SESSION_HANDOFF*`와 `chart-search-pipeline*` 기준으로 본다.
