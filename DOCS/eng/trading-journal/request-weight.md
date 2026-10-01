@@ -12,11 +12,21 @@ Futures costs: archive generation 1,000, archive polling 10, account/balance/use
 
 Monthly archive quota remains separate. Pre-dispatch IP refusal creates no monthly reservation. An explicit HTTP 429/418 refunds only that rejected local archive reservation. A sent archive with unknown outcome stays `REQUEST_UNCERTAIN`, retaining monthly usage and preventing blind resubmission.
 
-During sync, budget/cooldown/coordinator waits persist `WAITING_RATE_LIMIT`, `retryAt`, and the stable collection reference time in PostgreSQL, releasing the worker. A five-second scheduler resubmits due jobs into the existing executor. Conditional DB claim happens only at worker execution, preventing duplicate claims across instances and preserving waiting jobs if a JVM dies while queued. Executor rejection preserves a waiting job. The active-connection unique index includes waiting jobs. Already-imported windows and existing download IDs are reused.
+Requests register the job, collection reference time, and all windows in one DB transaction. Each API instance has one worker and no in-memory backlog. The default one-second dispatcher claims one eligible `QUEUED`, due `WAITING_RATE_LIMIT/WAITING_QUOTA`, or expired `RUNNING` job. Connection/job `FOR UPDATE SKIP LOCKED` and the active-connection unique index prevent duplicate execution. Budget/cooldown/coordinator waits preserve `WAITING_RATE_LIMIT` and release the worker; ordinary worker capacity waits remain `QUEUED`.
 
-Successful history pages use temporary DB checkpoints to avoid repeating the first page whenever a large query is paused. Store only parser fields; no credentials/signed URLs/Wallet addresses or tags. Permissions and archive creation/status are never cached. Completion, monthly-quota pause, or disconnect clears checkpoints. Failed-job checkpoints remain for retry; terminal/quota records older than seven days are cleaned hourly. General QUEUED/RUNNING crash recovery is not added: a process crash after execution claim can still leave an orphan RUNNING job. Frontend state/status changes are documented in [frontend API](frontend-api.md).
+Successful history pages use temporary DB checkpoints with parser fields only, without credentials, signed URLs, Wallet addresses or tags. Imported windows and existing download IDs are reused. Permissions and archive creation/status are never cached. Completion, monthly-quota pause, or disconnect clears checkpoints; failed jobs retain them for retry. Terminal/quota checkpoints older than seven days are cleaned hourly.
 
-Monthly archive quota is separate from IP weight. The current run terminates as `PARTIALLY_COMPLETED`; unfinished windows move to a separate `BACKFILL/WAITING_QUOTA` job. Due `archive_retry_at` tasks are submitted every minute to the existing executor. `POST /sync` updates recent history without resuming monthly waits. Background history requests use the same shared IP limiter and `WAITING_RATE_LIMIT` handling. Deployment requires migration `V50` and the matching frontend contract, but no new environment variables. Apply the migration when no sync is running, without mixed old/new API instances.
+Ownership, an execution token, lease expiry, and a fixed collection reference time are persisted. The default lease is 120 seconds. Every external request checks/renews ownership. Data/checkpoint writes and episode rebuilds validate the live token while holding the job row lock in the same transaction. Long DB mutations renew again before unlocking. A stale worker cannot overwrite a recovered execution.
+
+Spring context close marks the instance draining and stops new claims. An in-flight HTTP response and its checkpoint can still be saved; the next request stops execution. Normal return makes the same job immediately available, while a forced exit recovers after lease expiry. New connection/sync admission during drain returns `503 TRADING_SYNC_WORKER_DRAINING`. Proxy traffic switching alone is not a drain signal; before termination, both colors can execute safely using shared DB ownership and Redis budgets. Infrastructure failures return work with a ten-second delay so other queued jobs can proceed.
+
+An unfinished archive keeps its download ID and persistent poll count, then returns to `QUEUED` with a future `available_at`. Default polling is ten seconds, with at most 60 checks across automatic resumes; an explicit failed-job retry resets the check count. External reads can repeat after a crash before persistence; deduplication/checkpoints make ingestion safe, not exactly-once. Archive requests with an unknown outcome (`REQUESTING/REQUEST_UNCERTAIN`) are never blindly recreated.
+
+Monthly archive quota is separate from IP weight. The foreground run ends as `PARTIALLY_COMPLETED`; unfinished windows become a separate `BACKFILL/WAITING_QUOTA` job. The shared worker claims it after `archive_retry_at` only when that connection has no active recent job. `POST /sync` continues to refresh recent history. See [frontend API](frontend-api.md).
+
+The first V51 deployment requires stopping legacy workers when legacy journal jobs remain. They do not check execution ownership, so block sync admission and stop all legacy workers before migration. With no users or existing jobs and no sync activity while both versions are live, the normal Blue/Green procedure is safe; stopping old instances first is unnecessary. Check test jobs as well as user activity.
+
+V51 requeues legacy RUNNING jobs, preserving windows/download IDs/quota usage/checkpoints. Missing legacy reference times fall back to the request end time. Missing legacy windows are rebuilt from the persisted request range. When legacy jobs remain, stop legacy workers before automatic Flyway at Green startup to avoid duplicate execution. Later versions with the same job contract can hand off through Blue/Green; future state/schema changes still need compatibility review.
 
 Configuration:
 
@@ -24,9 +34,12 @@ Configuration:
 - `BINANCE_FUTURES_WEIGHT_BUDGET=2160` (1,000–2,400)
 - `BINANCE_SPOT_WEIGHT_BUDGET=5400` (20–6,000)
 - `BINANCE_REQUEST_WEIGHT_LEASE=60s` (30 seconds–5 minutes, greater than HTTP timeout)
-- `TRADING_JOURNAL_RATE_LIMIT_RESUME_INTERVAL=5000` (API, milliseconds)
+- `TRADING_JOURNAL_WORKER_POLL_INTERVAL=1000` (DB dispatch interval, milliseconds)
+- `TRADING_JOURNAL_EXECUTION_LEASE=120s` (greater than HTTP timeout plus five seconds)
+- `TRADING_JOURNAL_SHUTDOWN_AWAIT_SECONDS=25` (executor shutdown wait; provide matching process grace)
+- `TRADING_JOURNAL_ARCHIVE_POLL_INTERVAL=10s`, `TRADING_JOURNAL_ARCHIVE_POLL_ATTEMPTS=60` (persistent archive checks)
 - Existing `REDIS_HOST/PORT/PASSWORD/DATABASE`, SSL, and timeout settings, now also required by batch.
 
-Apply Flyway V49 before starting the new code. Keep Redis AOF/noeviction and preserve group namespace/state/cooldown. Counter loss or group changes require operator verification of recent requests and any outstanding ban before resuming. Logs contain path/scope/status/cost/header observation/conservative bound/retryAt, never signed URLs, credentials, or payloads.
+Apply Flyway through V51, following the first-rollout ordering above. Keep Redis AOF/noeviction and preserve group namespace/state/cooldown. Counter loss or group changes require operator verification of recent requests and any outstanding ban before resuming. Logs contain path/scope/status/cost/header observation/conservative bound/retryAt, never signed URLs, credentials, or payloads.
 
 The limiter cannot guarantee zero 429s: unmanaged same-IP traffic is only visible after a response; additional interval limits, WAF, and Binance policy changes remain external constraints. Operators must verify current exchangeInfo rateLimits; they are not auto-refreshed. Every same-IP caller must participate in this gate for complete coordinated prevention. Rolling windows, pending reservations, and the combined withdrawal bucket intentionally limit throughput more than Binance itself.

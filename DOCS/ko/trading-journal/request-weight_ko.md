@@ -34,15 +34,25 @@ SAPI는 IP endpoint당 12,000/분, UID endpoint당 180,000/분으로 별도 제�
 
 ## 동기화 재개와 프론트
 
-실행 중 IP 예산/cooldown/Redis 장애를 만나면 `WAITING_RATE_LIMIT`와 `retryAt`을 DB에 남기고 worker를 반환한다. 기본 5초 간격으로 기한이 지난 작업을 기존 executor에 다시 제출한다. executor가 찼으면 DB 대기 상태를 유지한다. 최초 제출이 거절된 경우도 `TRADING_SYNC_WORKER_BUSY`로 보존한다. 실제 worker 실행 시 조건부 UPDATE로 claim하므로 여러 API가 같은 작업을 동시에 재개하지 않는다. `WAITING_RATE_LIMIT`도 연결별 활성 작업 unique 제약에 포함되어 새 동기화 중복 생성이 불가능하다.
+동기화 요청은 작업과 수집 구간을 하나의 DB 트랜잭션으로 등록한다. API 인스턴스당 worker는 1개이며 메모리 대기열은 없다. 기본 1초 간격으로 실행 가능한 `QUEUED`, 기한이 지난 `WAITING_RATE_LIMIT/WAITING_QUOTA`, lease가 만료된 `RUNNING`을 DB에서 하나만 선점한다. 연결·작업 행의 `FOR UPDATE SKIP LOCKED`와 연결별 활성 작업 unique 제약으로 중복 실행을 막는다. 작업을 미리 선점해 메모리에 쌓지 않는다.
+
+실행 중 IP 예산/cooldown/Redis 장애를 만나면 `WAITING_RATE_LIMIT`와 `retryAt`을 DB에 남기고 worker를 반환한다. 실행 공간을 기다리는 일반 작업은 `QUEUED`를 유지하며 rate limit 대기로 위장하지 않는다. `WAITING_RATE_LIMIT`도 연결별 활성 작업 unique 제약에 포함된다.
 
 동일 sync ID·고정된 수집 기준 시각·기존 window를 재사용한다. `IMPORTED`는 건너뛰고 `POLLING`은 기존 download ID를 사용한다. 완료된 REST history 페이지는 `trading_sync_http_checkpoint`에 parsing 필드만 임시 저장한다. 요청 hash에는 timestamp/signature/자격 증명을 넣지 않고 Wallet 주소/tag는 저장하지 않는다. 중단된 페이지 루프를 재개할 때 완료 페이지는 DB에서 읽으므로 첫 페이지 재요청으로 예산을 반복 소비하지 않는다. 권한 확인, archive 생성/상태는 캐시하지 않는다.
 
 체크포인트는 완료·월 quota 대기·연결 해제 시 정리하며 실패 작업의 것은 재시도용으로 유지한다. terminal/quota 상태의 7일 지난 항목은 시간별 정리한다. 레코드 접근 권한과 백업 보호는 일반 매매일지 DB 데이터와 동일하게 관리한다. 완전히 종료되지 않은 조회에 대한 임시 데이터가 DB 공간을 추가 사용한다.
 
-`WAITING_RATE_LIMIT`는 페이지 이동/새로고침과 독립적이고 API 재시작 뒤에도 자동 재개 대상이다. 다만 일반 `QUEUED/RUNNING` 작업의 JVM 강제 종료 복구 전체를 구현한 것은 아니다. 실행 claim 직후 프로세스가 죽으면 기존 RUNNING 고아 작업 문제는 남는다. 권한 변경·연결 해제는 재개 시 다시 검사한다. 프론트 계약은 [frontend API](frontend-api_ko.md)를 따른다.
+작업 소유자·실행 token·lease·수집 기준 시각은 DB에 저장한다. 기본 lease는 120초이며 각 외부 요청 전과 데이터 저장 시 갱신한다. 저장·체크포인트·일지 재구성은 실행 token과 미만료 lease를 확인하고 작업 행 잠금을 같은 트랜잭션 안에서 유지한다. 장시간 DB 재구성은 잠금 해제 직전에 lease를 다시 갱신한다. 소유권 확인에 실패한 worker는 추가 호출을 중단하며, 이전 token의 DB 결과 저장은 거절한다. 권한·연결 상태는 재개 시 다시 검사한다. 프론트 계약은 [frontend API](frontend-api_ko.md)를 따른다.
 
-월간 archive 한도는 IP 한도와 별개다. 현재 실행은 `PARTIALLY_COMPLETED`로 종료하고 미완료 구간만 별도 `BACKFILL/WAITING_QUOTA` job에 남긴다. `archive_retry_at` 이후 1분 간격으로 기존 executor에 제출하며, 사용자 `POST /sync`는 이 월 대기를 재개하지 않고 최근 내역을 갱신한다. IP 예산 부족은 과거 job에도 동일하게 `WAITING_RATE_LIMIT`로 적용된다. `V50` 마이그레이션이 필요하며 새 환경변수는 없다. 동기화가 실행 중이지 않은 시점에 기존 API를 종료하고 마이그레이션한 뒤 새 API/프론트 계약을 함께 적용하며, 이전 API와 새 API를 혼합 실행하지 않는다.
+종료 신호로 Spring context가 닫히면 해당 인스턴스는 즉시 draining 상태가 되어 신규 선점을 중단한다. 진행 중 HTTP 응답과 체크포인트 저장은 허용하고 다음 외부 요청 전에 작업을 반환한다. 정상 반환은 같은 작업을 즉시 재개 가능하게 하고, 강제 종료는 lease 만료 후 다른 worker가 재선점한다. 실행 인프라 오류는 10초 후 재시도로 돌려 다른 대기 작업을 막지 않는다. 종료 중 연결/동기화 접수는 `503 TRADING_SYNC_WORKER_DRAINING`이다. 트래픽 전환 자체는 draining 신호가 아니며 종료 신호 전의 Blue/Green은 공용 DB와 Redis 예산으로 함께 실행할 수 있다.
+
+Archive가 아직 준비되지 않았으면 기존 download ID와 누적 확인 횟수를 유지하고 `QUEUED/available_at`에 다음 확인 시각을 남겨 worker를 반환한다. 기본 확인 간격은 10초, 최대 확인 횟수는 자동 재개를 합쳐 60회다. 사용자가 실패 작업을 명시적으로 재시도하면 확인 횟수를 초기화한다. 원본 조회는 재실행될 수 있으며 중복 방지와 체크포인트로 안전하게 반영한다. 외부 archive 생성 결과가 불명확한 `REQUESTING/REQUEST_UNCERTAIN`은 자동 재생성하지 않는다. 정확히 한 번의 외부 요청을 보장하는 구조는 아니다.
+
+월간 archive 한도는 IP 한도와 별개다. 현재 실행은 `PARTIALLY_COMPLETED`로 종료하고 미완료 구간만 별도 `BACKFILL/WAITING_QUOTA` job에 남긴다. `archive_retry_at` 이후 공용 worker가 선점하며, 사용자 `POST /sync`는 이 월 대기를 재개하지 않고 최근 내역을 갱신한다. 최근 작업이 활성 상태이면 같은 연결의 월간 대기 작업은 선점하지 않는다.
+
+첫 V51 적용에서 구 worker 종료가 필요한 조건은 기존 매매일지 작업이 남아 있는 경우다. 구 worker는 실행 소유권을 검사하지 않으므로 동기화 접수를 차단하고 모든 구 worker를 종료한 뒤 V51을 적용한다. 사용자와 기존 작업이 없고 구·신 버전이 함께 살아 있는 동안 동기화 요청도 발생하지 않는 환경에서는 기존 Blue/Green 절차로 배포할 수 있으며, 구 인스턴스를 먼저 종료할 필요가 없다. 사용자 유무와 별개로 테스트용 작업도 확인한다.
+
+V51은 기존 `RUNNING`을 `QUEUED`로 돌리며 window·download ID·quota 이력·HTTP 체크포인트를 보존한다. 구 작업에서 별도 기준 시각이 없으면 요청 종료 시각을 사용한다. 구 등록 과정이 작업 행 저장 직후 중단돼 window가 없으면 저장된 요청 범위에서 복원한다. 기존 작업이 남아 있다면 Green의 자동 Flyway 실행보다 구 worker 종료가 먼저여야 한다. 이후 같은 작업 계약을 사용하는 버전 간에는 Blue/Green 인계가 가능하다. 향후 상태·스키마 변경도 구·신 버전 호환성을 별도로 확인한다.
 
 ## 배포 설정과 운영
 
@@ -52,10 +62,14 @@ SAPI는 IP endpoint당 12,000/분, UID endpoint당 180,000/분으로 별도 제�
 | `BINANCE_FUTURES_WEIGHT_BUDGET` | `2160` | 1,000~2,400; 모든 인스턴스 동일 |
 | `BINANCE_SPOT_WEIGHT_BUDGET` | `5400` | 20~6,000; 모든 인스턴스 동일 |
 | `BINANCE_REQUEST_WEIGHT_LEASE` | `60s` | 30초~5분, HTTP timeout보다 크게 설정 |
-| `TRADING_JOURNAL_RATE_LIMIT_RESUME_INTERVAL` | `5000` | API 재개 검사 간격(ms) |
+| `TRADING_JOURNAL_WORKER_POLL_INTERVAL` | `1000` | DB 선점 검사 간격(ms) |
+| `TRADING_JOURNAL_EXECUTION_LEASE` | `120s` | 작업 소유권; HTTP timeout + 5초보다 길게 설정 |
+| `TRADING_JOURNAL_SHUTDOWN_AWAIT_SECONDS` | `25` | 실행기 종료 대기(초); 실제 종료 유예를 함께 확보 |
+| `TRADING_JOURNAL_ARCHIVE_POLL_INTERVAL` | `10s` | Archive 다음 확인까지 대기 |
+| `TRADING_JOURNAL_ARCHIVE_POLL_ATTEMPTS` | `60` | 재개를 합친 archive 최대 확인 횟수 |
 | `REDIS_HOST/PORT/PASSWORD/DATABASE` | 기존 Redis 설정 | API·batch 모두 동일한 session-event Redis |
 
-API와 batch 모두 `REDIS_SSL_ENABLED`, connection/command timeout 설정을 지원한다. batch에도 Redis 연결 설정을 전달해야 한다. Redis Lua 키는 `weasel:binance:{egressGroup}:...`로 Cluster hash slot을 공유한다. Redis는 기존 AOF·noeviction 정책을 유지하고 제한기 namespace/counter/cooldown을 임의로 지우지 않는다. 데이터 유실/그룹 교체는 최근 사용량과 ban 기록을 잃으므로 운영자가 기존 요청 및 ban 종료를 확인한 뒤 재개해야 한다. 배포 전에 Flyway V49를 적용한다.
+API와 batch 모두 `REDIS_SSL_ENABLED`, connection/command timeout 설정을 지원한다. batch에도 Redis 연결 설정을 전달해야 한다. Redis Lua 키는 `weasel:binance:{egressGroup}:...`로 Cluster hash slot을 공유한다. Redis는 기존 AOF·noeviction 정책을 유지하고 제한기 namespace/counter/cooldown을 임의로 지우지 않는다. 데이터 유실/그룹 교체는 최근 사용량과 ban 기록을 잃으므로 운영자가 기존 요청 및 ban 종료를 확인한 뒤 재개해야 한다. DB에는 Flyway V51까지 적용해야 한다. V51 첫 전환 순서는 위 조건을 따른다.
 
 성공/오류 HTTP 로그는 endpoint 경로, scope, 상태, 명세 비용, 관측 사용량, 예약 사용량 상한을 기록한다. 대기 로그에는 retryAt이 추가된다. API key/secret, 서명 URL, CSV URL/본문은 기록하지 않는다. 과거 헤더를 수집하지 않은 로그에서 실제 사용량을 복원할 수는 없다.
 

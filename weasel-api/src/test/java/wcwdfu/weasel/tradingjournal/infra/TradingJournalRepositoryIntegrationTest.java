@@ -130,19 +130,20 @@ class TradingJournalRepositoryIntegrationTest {
             repository.waitForRateLimit(jobId, "BINANCE_RATE_LIMIT_WAIT", retryAt, to);
             assertThat(repository.findJob(connectionId, jobId).orElseThrow().status()).isEqualTo("WAITING_RATE_LIMIT");
             assertThat(repository.findActiveJobId(connectionId)).contains(jobId);
-            assertThat(repository.findDueRateLimitWaits(20)).singleElement().satisfies(waiting -> {
-                assertThat(waiting.id()).isEqualTo(jobId);
-                assertThat(waiting.asOf()).isEqualTo(to);
-            });
             assertThatThrownBy(() -> repository.createJob(UUID.randomUUID(), connectionId, "INCREMENTAL", from, to))
                 .isInstanceOf(DuplicateKeyException.class);
-            assertThat(repository.claimRateLimitWait(jobId)).isTrue();
-            assertThat(new TradingJournalRepository(new JdbcTemplate(dataSource)).claimRateLimitWait(jobId)).isFalse();
-            assertThat(repository.findDueRateLimitWaits(20)).isEmpty();
+            var jobs = new TradingJournalJobRepository(new JdbcTemplate(dataSource),
+                new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource),
+                java.time.Duration.ofSeconds(120), java.time.Duration.ofSeconds(20));
+            var claimed = jobs.claimNext("blue").orElseThrow();
+            assertThat(claimed.id()).isEqualTo(jobId);
+            assertThat(claimed.asOf()).isEqualTo(to);
+            assertThat(jobs.claimNext("green")).isEmpty();
+            var execution = new wcwdfu.weasel.tradingjournal.service.TradingJournalExecution(jobs);
             var checkpoints = new wcwdfu.weasel.tradingjournal.infra.binance.BinanceSyncRequestCheckpoint(
-                new JdbcTemplate(dataSource), new ObjectMapper());
+                new JdbcTemplate(dataSource), new ObjectMapper(), execution);
             var fetches = new java.util.concurrent.atomic.AtomicInteger();
-            checkpoints.inJob(jobId, () -> {
+            execution.inJob(claimed, () -> checkpoints.inJob(jobId, () -> {
                 for (int attempt = 0; attempt < 2; attempt++) {
                     var page = checkpoints.read("/sapi/v1/capital/deposit/hisrec", Map.of("offset", "0"), () -> {
                         fetches.incrementAndGet();
@@ -151,7 +152,7 @@ class TradingJournalRepositoryIntegrationTest {
                     });
                     assertThat(page.get(0).path("id").asText()).isEqualTo("fixture");
                 }
-            });
+            }));
             assertThat(fetches.get()).isEqualTo(1);
             assertThat(new JdbcTemplate(dataSource).queryForObject(
                 "select response_json from trading_sync_http_checkpoint where sync_job_id = ?", String.class, jobId))
@@ -174,7 +175,7 @@ class TradingJournalRepositoryIntegrationTest {
                 assertThat(job.errorCode()).isEqualTo("BINANCE_API_KEY_UNSAFE_PERMISSIONS");
                 assertThat(job.enabledPermissions()).containsExactly("enableFutures", "enableWithdrawals");
             });
-            assertThat(repository.resumeJob(jobId)).isTrue();
+            assertThat(repository.resumeJob(jobId, Instant.now())).isTrue();
             assertThat(repository.findJob(connectionId, jobId).orElseThrow().enabledPermissions()).isEmpty();
 
             PositionEpisodeReconstructor reconstructor = new PositionEpisodeReconstructor();

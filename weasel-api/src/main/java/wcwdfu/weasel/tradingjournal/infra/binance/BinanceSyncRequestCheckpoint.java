@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.scheduling.annotation.Scheduled;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import wcwdfu.weasel.tradingjournal.service.TradingJournalExecution;
 
 /** Durable pagination progress for a sync suspended between individual HTTP requests. */
 @Component
@@ -21,10 +22,12 @@ public class BinanceSyncRequestCheckpoint {
     private final ThreadLocal<UUID> currentJob = new ThreadLocal<>();
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
+    private final TradingJournalExecution execution;
 
-    public BinanceSyncRequestCheckpoint(JdbcTemplate jdbc, ObjectMapper mapper) {
+    public BinanceSyncRequestCheckpoint(JdbcTemplate jdbc, ObjectMapper mapper, TradingJournalExecution execution) {
         this.jdbc = jdbc;
         this.mapper = mapper;
+        this.execution = execution;
     }
 
     public void inJob(UUID jobId, Runnable action) {
@@ -38,6 +41,7 @@ public class BinanceSyncRequestCheckpoint {
     }
 
     public JsonNode read(String path, Map<String, String> parameters, Supplier<JsonNode> fetch) {
+        beforeRequest();
         UUID jobId = currentJob.get();
         if (jobId == null || !isHistory(path)) return fetch.get();
         String key = digest(path + new java.util.TreeMap<>(parameters));
@@ -57,11 +61,15 @@ public class BinanceSyncRequestCheckpoint {
             }
             safe.add(item);
         }
-        jdbc.update("""
+        execution.write(() -> jdbc.update("""
             insert into trading_sync_http_checkpoint(sync_job_id, request_hash, response_json)
             values (?, ?, ?) on conflict do nothing
-            """, jobId, key, safe.toString());
+            """, jobId, key, safe.toString()));
         return response;
+    }
+
+    public void beforeRequest() {
+        execution.check();
     }
 
     private List<String> fields(String path) {

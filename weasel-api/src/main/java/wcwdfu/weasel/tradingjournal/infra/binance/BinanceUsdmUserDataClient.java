@@ -133,6 +133,7 @@ public class BinanceUsdmUserDataClient {
     }
 
     public byte[] downloadArchive(String url) {
+        if (checkpoints != null) checkpoints.beforeRequest();
         URI uri = URI.create(url);
         if (!isTrustedArchiveUri(uri)) throw new BinanceJournalClientException("BINANCE_ARCHIVE_URL_REJECTED");
         return restClient.get().uri(uri).retrieve().body(byte[].class);
@@ -313,6 +314,7 @@ public class BinanceUsdmUserDataClient {
 
     private JsonNode signedGet(String path, Map<String, String> parameters, Credentials credentials,
                                Runnable beforeSend) {
+        if (checkpoints != null) checkpoints.beforeRequest();
         // Admission precedes monthly quota reservation and signing. Never wait on
         // a permit with an already-expired Binance recvWindow signature.
         Permit permit = limiter == null ? null : limiter.reserve(path);
