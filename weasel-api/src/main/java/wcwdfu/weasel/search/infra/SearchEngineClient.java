@@ -3,6 +3,7 @@ package wcwdfu.weasel.search.infra;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.io.InputStream;
 import java.time.Duration;
 import io.micrometer.observation.ObservationRegistry;
 import java.util.function.Supplier;
@@ -206,8 +207,8 @@ public class SearchEngineClient {
     }
 
     private byte[] bytes(StoredChatAttachmentContent imageContent) {
-        try {
-            return imageContent.resource().getInputStream().readAllBytes();
+        try (InputStream input = imageContent.resource().getInputStream()) {
+            return input.readAllBytes();
         } catch (IOException exception) {
             throw new IllegalStateException("Failed to read chart search image attachment.", exception);
         }

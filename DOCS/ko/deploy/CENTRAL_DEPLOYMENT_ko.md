@@ -66,12 +66,16 @@ ref: main
 ### 매매일지 Binance 제한기 배포
 
 - 중앙 API·Batch Compose는 서버의 `/etc/catchnexttrading/weasel.env`를 함께 읽는다. 매매일지 연결/동기화를 사용하려면 이 비추적 환경파일 또는 이를 관리하는 Secret 저장소에 `TRADING_JOURNAL_ENCRYPTION_KEY`를 설정한다. 값은 임의의 32-byte 키를 Base64로 인코딩한 문자열이며, 이미지·Git에 원문을 포함하지 않는다. Blue/Green은 동일한 값을 사용하고, 이미 암호화한 자격 증명을 계속 읽을 수 있도록 배포마다 재생성하거나 삭제하지 않는다.
-- 교체 전 기존 API의 실행 중 동기화가 끝났는지 확인하고 Batch의 REST 호출과 겹치지 않게 전환한다. 이번 변경은 일반 `QUEUED/RUNNING` 작업의 강제 종료 복구를 추가하지 않으며, 제한기가 없는 구버전 프로세스의 요청을 제어할 수도 없다.
-- 현재 중앙 Blue/Green 배포에는 별도의 일반 migration 실행 단계가 없다. 새 API가 시작되면 활성화된 Spring Flyway가 미적용 migration을 V49까지 적용하고, 중앙 배포는 readiness 성공 후 트래픽을 전환한다. 적용 성공과 readiness를 확인하며, 기존 체결/원장 데이터를 초기화하거나 아카이브를 다시 생성할 필요는 없다. 기존 V34→V38 bigint 유지보수 절차는 이번 매매일지 migration을 위한 절차가 아니다.
+- 제한기가 없는 구버전 프로세스의 요청은 새 코드로 제어할 수 없다. 같은 IP의 API·Batch 호출 모두 공용 제한기를 사용해야 한다.
+- 현재 중앙 Blue/Green 배포에는 별도의 일반 migration 실행 단계가 없다. 새 API가 시작되면 활성화된 Spring Flyway가 미적용 migration을 V51까지 적용하고, 중앙 배포는 readiness 성공 후 트래픽을 전환한다. V51 첫 적용에서 기존 매매일지 작업이 남아 있다면 아래 구 worker 종료 순서를 따른다. 적용 성공과 readiness를 확인하며, 기존 체결/원장 데이터를 초기화하거나 아카이브를 다시 생성할 필요는 없다. 기존 V34→V38 bigint 유지보수 절차는 이번 매매일지 migration을 위한 절차가 아니다.
 - 같은 공인 outbound IP의 API Blue/Green과 Batch는 동일한 Redis 논리 DB와 `BINANCE_RATE_LIMIT_EGRESS_GROUP`을 사용한다. 이 값은 비밀키나 실제 IP 주소가 아니라 운영자가 정하는 그룹 이름이다. 한 IP이고 모두 기본값 `default`를 사용하면 별도 환경변수 추가는 필수가 아니다.
-- 가중치 예산과 lease도 모든 인스턴스에 동일하게 적용한다. 기본값은 `BINANCE_FUTURES_WEIGHT_BUDGET=2160`, `BINANCE_SPOT_WEIGHT_BUDGET=5400`, `BINANCE_REQUEST_WEIGHT_LEASE=60s`이며, 변경하지 않으면 생략할 수 있다. API 재개 검사는 `TRADING_JOURNAL_RATE_LIMIT_RESUME_INTERVAL=5000`이 기본이다.
+- 가중치 예산과 lease도 모든 인스턴스에 동일하게 적용한다. 기본값은 `BINANCE_FUTURES_WEIGHT_BUDGET=2160`, `BINANCE_SPOT_WEIGHT_BUDGET=5400`, `BINANCE_REQUEST_WEIGHT_LEASE=60s`이며, 변경하지 않으면 생략할 수 있다. DB 작업 선점 검사는 `TRADING_JOURNAL_WORKER_POLL_INTERVAL=1000`이 기본이다.
 - 기존 session-event Redis의 AOF·영속 볼륨·`noeviction` 정책을 유지한다. 배포 중 `weasel:binance:{그룹}:...` 키나 Redis 볼륨을 초기화하지 않는다. Batch에서도 실제 Redis 접속이 되는지 확인한다. Redis 장애 시 요청은 우회 실행하지 않고 대기한다.
 - 프론트는 `WAITING_RATE_LIMIT`를 실패로 처리하지 않고 같은 `syncId`의 폴링을 유지한다. `retryAt`은 다음 시도 시각이며, 서버가 자동 재개한다. 배포 후 경로·상태·관측 가중치 로그와 대기/재개를 확인한다. 명세 비용과 예산 및 복구 한계는 [공용 요청 가중치 제한](../trading-journal/request-weight_ko.md)을 따른다.
+
+매매일지 작업 인계는 [요청 가중치·실행 복구 계약](../trading-journal/request-weight_ko.md)을 따른다. V51 첫 적용에서 기존 작업이 남아 있다면 구 API 동기화 접수를 차단하고 모든 구 worker를 종료한 뒤 마이그레이션/새 API 기동을 수행한다. 이 경우 Green 기동의 자동 Flyway가 구 worker 종료보다 먼저 실행되면 안 된다. 사용자·기존 작업이 없고 구·신 버전이 함께 살아 있는 동안 동기화 요청도 발생하지 않는 환경에서는 기존 Blue/Green 절차를 그대로 사용할 수 있다. 테스트용 작업도 확인한다. 첫 전환 이후 같은 작업 계약에서는 Blue/Green이 공용 DB에서 작업을 선점하고 같은 IP의 Redis 예산을 공유한다. 중앙 배포는 구 인스턴스에 정상 종료 신호를 전달해야 하며, 프록시 전환 자체는 선점 중단 신호가 아니다.
+
+`TRADING_JOURNAL_EXECUTION_LEASE=120s`는 HTTP timeout + 5초보다 길게 설정한다. 실행기 종료 대기는 `TRADING_JOURNAL_SHUTDOWN_AWAIT_SECONDS=25`이며 실제 프로세스 종료 유예는 HTTP 응답·DB 저장 시간을 포함해 충분히 확보해야 한다. 강제 종료는 lease 만료 후 복구되므로 전체 큐를 비울 때까지 기다리지 않는다.
 
 ## Batch 실행 계약
 

@@ -3,6 +3,26 @@
 ## 목적
 차트 이미지 검색 요청에서 필요한 검증과 누락 정보 처리 흐름을 정의합니다.
 
+## 분석 이미지 바이트 정책
+
+첫 번째 검색 첨부 이미지에는 표시용·미리보기용 JPEG와 별도로 임시 analysis artifact를 만든다. JPEG/PNG 디코딩 검증을 통과하고 EXIF 방향 변환이 필요하지 않으며, 긴 변이 `analysis-long-edge`(기본 4096px) 이하이고 용량이 `analysis-max-bytes`(기본 8MiB) 이하이면 업로드 바이트를 그대로 보존한다. 제한과 같은 값도 허용한다. PNG 투명도, metadata, 기존 JPEG 압축을 유지한다.
+
+선언한 MIME과 디코딩한 실제 형식이 일치해야 한다. 미지원 형식, MIME 불일치, animated PNG, 디코딩 실패, `max-image-bytes`(기본 8MiB)를 넘는 업로드, `max-pixel-count`(기본 16,000,000픽셀)를 넘는 이미지는 거절한다. 픽셀을 디코딩하기 전에 헤더의 크기를 검증한다. 업로드 제한은 변환 기준이 아니라 거절 기준이다.
+
+JPEG APP1 EXIF와 PNG `eXIf`의 방향 값 2–8은 미러링을 포함하여 픽셀 방향을 정규화한다. 이런 이미지나 업로드 제한 내에서 분석 크기·용량 제한만 초과한 이미지는 JPEG 변환 경로를 사용한다. 방향 정규화 후 업스케일 없이 축소하고, 투명 영역은 흰 배경에 합성하며, 설정 품질(기본 95, fallback 92/90)로 인코딩한다. 긴 변 fallback 후보 3072/2560/2048도 설정한 분석 크기 상한을 넘지 않는다. 분석 용량 제한에 맞는 후보가 없으면 업로드를 거절한다. 변환한 분석 이미지에서만 metadata가 제거된다. 표시용·미리보기용의 크기·압축·방향 정규화·metadata 제거 정책은 각각 적용한다.
+
+보존한 PNG는 `analysis-images/{yyyy}/{MM}/{userId}/{attachmentUuid}/analysis.png`, JPEG와 변환 이미지는 `analysis.jpg`로 저장한다. `analysis_image_json`에는 실제 파일명·MIME·바이트 수·크기·SHA-256을 기록한다. 검색 job은 참조된 바이트를 multipart `image` part로 재인코딩 없이 전달하며, HTTP 재시도에서도 동일한 바이트와 단계별 idempotency key를 사용한다. 영구 raw/debug 저장을 활성화하지 않는다.
+
+기존 `analysis.jpg` 참조는 migration 없이 처리한다. analysis 참조가 없거나 논리적으로 삭제되었으면 display fallback을 사용한다. 참조가 있는 파일이 디스크에서 갑자기 없어지면 압축된 display로 바꾸지 않고 로딩 실패로 처리한다. 완료·추가 입력·실패·취소·복구 시 기존 analysis best-effort 삭제 경로를 유지한다. 일반 검색 기록에서는 display/preview를 유지하고, 이미지 거절이나 채팅 삭제 시 해당 파일도 정리한다. 저장 실패 시 이미 작성한 파일을 정리한다.
+
+회귀 테스트는 로컬 HTTP 수신 서버에서 원본·저장 파일·multipart 이미지 바이트를 최초 요청과 두 번의 재시도까지 비교한다. 선택적인 로컬 원본 파일 검증은 실제 검색엔진을 실행하거나 캔들 추출 품질을 검증하지 않는다.
+
+```powershell
+.\gradlew.bat :weasel-api:largeTest --tests '*ChartSearchAnalysisImageDeliveryTest' '-PanalysisImageFixtureDir=C:\path\to\charts' --console=plain
+```
+
+해당 디렉터리에 `test1.jpg`, `test2.jpg`가 있어야 한다. 테스트 파일은 로컬에서 읽으며 저장소에 추가하지 않는다. 이 속성이 없으면 선택적 테스트를 건너뛴다.
+
 ## 메타데이터 정책
 이미지 검색은 이미지와 선택적 설명만으로 시작할 수 있습니다. 메타데이터는 선택된 검색 범위 옵션이 해당 값을 필요로 할 때만 필수입니다.
 

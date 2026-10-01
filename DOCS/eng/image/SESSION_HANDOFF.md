@@ -4,13 +4,13 @@ This document is the handoff for continuing only image resizing/storage policy w
 
 ## Goal
 ```text
-Compress uploaded chart images without hurting search quality.
-Separate UI display cost from long-term stored image quality.
+Preserve eligible original bytes for chart analysis.
+Compress display/preview images for UI and long-term storage.
 ```
 
 ## Decisions
 ```text
-raw original: not stored by default
+raw original: no permanent storage by default; eligible bytes retained in temporary analysis
 display: stored
 preview: stored
 analysis: temporarily stored for the async search job, then deleted best-effort after use
@@ -45,13 +45,16 @@ preview
 
 analysis
 - long edge max: 4096px
-- JPEG quality: 95, with fallback candidates only when the max-byte budget is exceeded
+- preserve eligible JPEG/PNG bytes; convert only for orientation or analysis limits
+- conversion JPEG quality: 95, with fallback 92/90
 - hard max size: 8MB by default
 - no upscale
 - store as a temporary high-quality analysis artifact
 - send to the search engine server as multipart/bytes
 - delete after the search job no longer needs the image
 ```
+
+The [analysis image bytes policy](image-input-policy.md#analysis-image-bytes) defines validation, orientation, conversion, transmission, retry, and compatibility rules.
 
 ## Upload Validation
 ```text
@@ -67,8 +70,8 @@ decode failure: 400
 1. Receive multipart image
 2. Validate MIME / file size / pixel count
 3. Decode image
-4. Normalize EXIF orientation
-5. Strip metadata
+4. Normalize EXIF orientation for display/preview and transformed analysis
+5. Strip metadata only from generated JPEG variants
 6. Generate display
 7. Generate preview
 8. Generate temporary analysis image for the first search image
@@ -103,9 +106,9 @@ Example:
     "display": {
       "storageKey": "chat-attachments/2026/05/1/uuid/display.jpg",
       "mimeType": "image/jpeg",
-      "width": 2400,
-      "height": 1371,
-      "fileSizeBytes": 820000,
+      "width": 1920,
+      "height": 1097,
+      "fileSizeBytes": 400000,
       "sha256": "..."
     },
     "preview": {
@@ -124,21 +127,14 @@ Example:
 ```text
 chat-attachments/{yyyy}/{MM}/{userId}/{attachmentUuid}/display.jpg
 chat-attachments/{yyyy}/{MM}/{userId}/{attachmentUuid}/preview.jpg
-analysis-images/{yyyy}/{MM}/{userId}/{attachmentUuid}/analysis.jpg
+analysis-images/{yyyy}/{MM}/{userId}/{attachmentUuid}/analysis.{jpg|png}
 ```
 
-Only if raw/debug storage is enabled:
-
-```text
-chat-attachments/{yyyy}/{MM}/{userId}/{attachmentUuid}/raw.{ext}
-```
-
-raw/debug storage is disabled by default and should use a 7-30 day lifecycle deletion rule.
+Permanent raw/debug storage is not implemented. Original bytes are retained only in eligible temporary analysis artifacts.
 
 ## Configuration
 ```properties
 app.chat.attachment-storage.type=local
-app.chat.attachment-storage.keep-raw=false
 app.chat.attachment-storage.display-long-edge=1920
 app.chat.attachment-storage.display-jpeg-quality=86
 app.chat.attachment-storage.display-target-bytes=512000
@@ -155,11 +151,9 @@ app.chat.attachment-storage.max-pixel-count=16000000
 ```
 
 ## Next Work
-1. Local storage supports display/preview storage and temporary analysis image creation/deletion.
-2. In the on-premises deployment, mount the same host SSD path into both blue and green containers.
-3. Verify analysis image delivery with a live search-engine E2E smoke test.
-4. Verify backup, restoration, and leaked temporary-file cleanup for the production storage path.
+1. In the on-premises deployment, mount the same host SSD path into both blue and green containers.
+2. Verify analysis image delivery and extraction quality with a live search-engine E2E smoke test. Local HTTP byte equality is covered by regression tests.
+3. Verify backup, restoration, and leaked temporary-file cleanup for the production storage path.
 
 ## Note
-`DOCS/*/image/image-input-policy*` contains older search metadata assumptions.
-Use `DOCS/*/search/SESSION_HANDOFF*` and `chart-search-pipeline*` for current search metadata rules.
+Use `DOCS/*/search/SESSION_HANDOFF*` and `chart-search-pipeline*` for the complete search flow and metadata rules.

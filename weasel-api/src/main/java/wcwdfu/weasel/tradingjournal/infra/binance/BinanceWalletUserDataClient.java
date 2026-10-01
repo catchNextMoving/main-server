@@ -196,6 +196,7 @@ public class BinanceWalletUserDataClient {
     }
 
     private JsonNode sendSignedGet(String path, Map<String, String> parameters, Credentials credentials) {
+        if (checkpoints != null) checkpoints.beforeRequest();
         Permit permit = limiter == null ? null : limiter.reserve(path);
         Map<String, String> signed = new TreeMap<>(parameters);
         signed.put("timestamp", Long.toString(clock.millis()));

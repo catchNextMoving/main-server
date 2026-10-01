@@ -4,7 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Tag;
@@ -49,6 +52,7 @@ class AccountTierIntegrationTest {
         properties.add("spring.flyway.default-schema", () -> SCHEMA);
         properties.add("spring.jpa.properties.hibernate.default_schema", () -> SCHEMA);
         properties.add("spring.datasource.hikari.connection-init-sql", () -> "set search_path to " + SCHEMA + ", public");
+        properties.add("spring.jpa.properties.hibernate.generate_statistics", () -> "true");
     }
 
     @AfterAll
@@ -84,6 +88,8 @@ class AccountTierIntegrationTest {
         entityManager.flush();
 
         assertThat(accountTierService.resolve(user.getId())).isEqualTo(AccountTier.PAID);
+        assertThat(accountTierService.resolveAll(List.of(user.getId()), now))
+            .containsEntry(user.getId(), AccountTier.PAID);
         assertThat(authMeService.getMe(user.getGoogleSub()).accountTier()).isEqualTo(AccountTier.PAID);
         assertThat(subscriptionQueryService.current(user.getGoogleSub()).accessActive()).isTrue();
         ChartSearchRequest request = search(user, accountTierService.resolve(user.getId()));
@@ -96,6 +102,8 @@ class AccountTierIntegrationTest {
         entityManager.clear();
 
         assertThat(accountTierService.resolve(user.getId())).isEqualTo(AccountTier.FREE);
+        assertThat(accountTierService.resolveAll(List.of(user.getId()), now))
+            .containsEntry(user.getId(), AccountTier.FREE);
         assertThat(authMeService.getMe(user.getGoogleSub()).accountTier()).isEqualTo(AccountTier.FREE);
         assertThat(authMeService.getMe(user.getGoogleSub()).role()).isEqualTo("admin");
         assertThat(subscriptionQueryService.current(user.getGoogleSub()).accessActive()).isFalse();
@@ -105,6 +113,46 @@ class AccountTierIntegrationTest {
         assertThat(SearchEngineResultsRequest.from(restored).accountTier()).isEqualTo(AccountTier.PAID);
         assertThat(search(restored.getUserAccount(), accountTierService.resolve(user.getId())).getAccountTier())
             .isEqualTo(AccountTier.FREE);
+    }
+
+    @Test
+    void batchUsesOneQueryAndMatchesSingleUserSelectionWithMultipleSubscriptions() {
+        UserAccount paidUser = user();
+        UserAccount pastDueUser = user();
+        entityManager.persist(paidUser);
+        entityManager.persist(pastDueUser);
+        PaymentProduct plan = new PaymentProduct(
+            "bulk-tier-" + UUID.randomUUID(), "Bulk tier test", PaymentProductType.SUBSCRIPTION,
+            9900L, "KRW", null, 1650L, 30, 100, true
+        );
+        entityManager.persist(plan);
+        Instant now = Instant.now();
+        UserSubscription paid = new UserSubscription(paidUser, plan, null);
+        paid.activate(now.minusSeconds(60), now.plusSeconds(3600), 7);
+        paid.cancelAtPeriodEnd(now);
+        entityManager.persist(paid);
+        entityManager.persist(new UserSubscription(paidUser, plan, null));
+        UserSubscription oldPaid = new UserSubscription(pastDueUser, plan, null);
+        oldPaid.activate(now.minusSeconds(60), now.plusSeconds(3600), 7);
+        entityManager.persist(oldPaid);
+        UserSubscription pastDue = new UserSubscription(pastDueUser, plan, null);
+        pastDue.activate(now.minusSeconds(60), now.plusSeconds(3600), 7);
+        pastDue.markPastDue();
+        entityManager.persist(pastDue);
+        entityManager.flush();
+        List<Long> ids = List.of(paidUser.getId(), pastDueUser.getId(), Long.MAX_VALUE);
+        entityManager.clear();
+        Statistics statistics = entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        statistics.clear();
+
+        var tiers = accountTierService.resolveAll(ids, now);
+
+        assertThat(statistics.getPrepareStatementCount()).isOne();
+        assertThat(tiers).containsEntry(paidUser.getId(), AccountTier.PAID)
+            .containsEntry(pastDueUser.getId(), AccountTier.FREE)
+            .containsEntry(Long.MAX_VALUE, AccountTier.FREE);
+        assertThat(tiers.get(paidUser.getId())).isEqualTo(accountTierService.resolve(paidUser.getId()));
+        assertThat(tiers.get(pastDueUser.getId())).isEqualTo(accountTierService.resolve(pastDueUser.getId()));
     }
 
     private UserAccount user() {

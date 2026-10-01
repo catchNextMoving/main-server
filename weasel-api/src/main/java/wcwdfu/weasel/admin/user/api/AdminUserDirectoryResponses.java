@@ -1,10 +1,12 @@
 package wcwdfu.weasel.admin.user.api;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalTier;
 import wcwdfu.weasel.user.account.domain.AccountTier;
 import wcwdfu.weasel.user.account.domain.UserRole;
+import wcwdfu.weasel.user.account.domain.UserStatus;
 
 public final class AdminUserDirectoryResponses {
 
@@ -29,7 +31,22 @@ public final class AdminUserDirectoryResponses {
         String name,
         UserRole role,
         AccountTier searchAccountTier,
-        JournalTier effectiveJournalTier
+        JournalTier effectiveJournalTier,
+        UserStatus status,
+        Instant createdAt,
+        Instant lastLoginAt,
+        long searchRequestCount,
+        long communityPostCount,
+        long communityCommentCount
+    ) {
+    }
+
+    public record UserStatistics(
+        Instant asOf,
+        long loginUserCountLast7Days,
+        long loginUserCountLast30Days,
+        long newUserCountLast7Days,
+        long totalUserCount
     ) {
     }
 
