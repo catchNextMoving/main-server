@@ -31,7 +31,8 @@ weasel-core/src/main/java/wcwdfu/weasel/user/account
 `AccountTier`는 계정 역할(`USER` / `ADMIN`)과 독립적인 `FREE` / `PAID` 구분이다.
 `UserAccountTierService.resolve(userId)`가 기존 구독 정보에서 계산하며, `user_account`에 중복 저장하지 않는다.
 
-- 현재 구독 조회와 동일하게 `ACTIVE`, `CANCELED`, `PAST_DUE` 중 이용 종료일이 가장 늦은 구독을 확인한다. 결제 대기 중인 구독은 기존 이용 권한을 가리지 않는다.
+- 현재 구독 조회와 동일하게 `ACTIVE`, `CANCELED`, `PAST_DUE` 중 이용 종료일이 가장 늦은 구독을 확인한다. 종료일이 같으면 ID가 큰 구독을 선택한다. 결제 대기 중인 구독은 기존 이용 권한을 가리지 않는다.
+- 관리자 목록의 `resolveAll(userIds, asOf)`는 같은 선택·권한 정책으로 페이지 내 계정들을 일괄 계산한다.
 - `UserSubscription.hasAccessAt(now)`가 참이면 `PAID`: `ACTIVE` 또는 `CANCELED`이고 이용 종료일이 현재 시각보다 뒤여야 한다.
 - 구독 없음, 이용 기간 만료, `PAST_DUE`, 종료일 없음은 `FREE`다. 단건 토큰 구매, 토큰 잔액, 관리자 역할은 등급을 올리지 않는다.
 - `GET` / `PATCH /api/v1/auth/me` 응답의 `accountTier`는 대문자 `FREE` / `PAID`다. 사용자가 프로필 수정으로 등급을 지정할 수 없다.

@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -20,6 +21,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import wcwdfu.weasel.tradingjournal.domain.PositionEpisodeReconstructor.EpisodeDraft;
@@ -156,12 +158,25 @@ public class TradingJournalRepository {
             select user_account_id, tier, valid_from, valid_until, source,
                    updated_by_user_account_id, created_at, updated_at
             from trading_journal_entitlement where user_account_id = ?
-            """, (rs, row) -> new JournalEntitlementRecord(
-                rs.getLong("user_account_id"), rs.getString("tier"), instant(rs, "valid_from"),
-                nullableInstant(rs, "valid_until"), rs.getString("source"),
-                rs.getLong("updated_by_user_account_id"), instant(rs, "created_at"),
-                instant(rs, "updated_at")
-            ), userAccountId).stream().findFirst();
+            """, this::journalEntitlement, userAccountId).stream().findFirst();
+    }
+
+    public List<JournalEntitlementRecord> findJournalEntitlements(Collection<Long> userAccountIds) {
+        if (userAccountIds.isEmpty()) return List.of();
+        return new NamedParameterJdbcTemplate(jdbc).query("""
+            select user_account_id, tier, valid_from, valid_until, source,
+                   updated_by_user_account_id, created_at, updated_at
+            from trading_journal_entitlement where user_account_id in (:userIds)
+            """, Map.of("userIds", userAccountIds), this::journalEntitlement);
+    }
+
+    private JournalEntitlementRecord journalEntitlement(ResultSet rs, int row) throws SQLException {
+        return new JournalEntitlementRecord(
+            rs.getLong("user_account_id"), rs.getString("tier"), instant(rs, "valid_from"),
+            nullableInstant(rs, "valid_until"), rs.getString("source"),
+            rs.getLong("updated_by_user_account_id"), instant(rs, "created_at"),
+            instant(rs, "updated_at")
+        );
     }
 
     public JournalEntitlementRecord upsertJournalEntitlement(
@@ -203,7 +218,17 @@ public class TradingJournalRepository {
             """, userAccountId);
     }
 
+    @Transactional
+    public void createQueuedJob(UUID id, long connectionId, String type, Instant from, Instant to,
+                                Instant asOf, List<DownloadWindow> windows) {
+        createJob(id, connectionId, type, from, to);
+        jdbc.update("update trading_sync_job set execution_as_of = ? where id = ?", Timestamp.from(asOf), id);
+        createDownloadWindows(id, windows);
+    }
+
+    @Transactional
     public void createJob(UUID id, long connectionId, String type, Instant from, Instant to) {
+        lockConnection(connectionId);
         jdbc.update("""
             insert into trading_sync_job (
                 id, connection_id, sync_type, status, requested_from, requested_to, created_at
@@ -271,6 +296,55 @@ public class TradingJournalRepository {
         return ids.stream().findFirst();
     }
 
+    public Optional<UUID> findLastForegroundJobId(long connectionId) {
+        return jdbc.query("""
+            select id from trading_sync_job where connection_id = ? and history_parent_job_id is null
+            order by created_at desc, id desc limit 1
+            """, (rs, row) -> rs.getObject(1, UUID.class), connectionId).stream().findFirst();
+    }
+
+    public Optional<HistoryBackfillRecord> findHistoryBackfill(long connectionId) {
+        return jdbc.query("""
+            select j.id, j.status,
+                case when j.status = 'WAITING_RATE_LIMIT' then j.rate_limit_retry_at
+                     when j.status = 'WAITING_QUOTA' then j.archive_retry_at end retry_at,
+                (select count(*) from trading_async_download_window w
+                 where w.sync_job_id = j.id and w.status <> 'IMPORTED') remaining_windows
+            from trading_sync_job j where j.connection_id = ? and j.history_parent_job_id is not null
+                and j.status in ('WAITING_QUOTA', 'QUEUED', 'RUNNING', 'WAITING_RATE_LIMIT', 'FAILED')
+            order by j.created_at desc, j.id desc limit 1
+            """, (rs, row) -> new HistoryBackfillRecord(rs.getObject("id", UUID.class),
+                rs.getString("status"), rs.getInt("remaining_windows"), nullableInstant(rs, "retry_at")),
+            connectionId).stream().findFirst();
+    }
+
+    public boolean isHistoryBackfill(UUID jobId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+            "select history_parent_job_id is not null from trading_sync_job where id = ?", Boolean.class, jobId));
+    }
+
+    public Optional<Instant> findArchiveRetryAt(UUID jobId) {
+        return jdbc.query("select archive_retry_at from trading_sync_job where id = ?",
+            (rs, row) -> nullableInstant(rs, "archive_retry_at"), jobId).stream()
+            .filter(java.util.Objects::nonNull).findFirst();
+    }
+
+    @Transactional
+    public boolean claimHistoryJob(UUID jobId, long connectionId, Instant now, boolean retryFailed) {
+        if (!"ACTIVE".equals(lockConnection(connectionId)) || findActiveJobId(connectionId).isPresent()) return false;
+        boolean queued = jdbc.update("""
+            update trading_sync_job set status = 'QUEUED', completed_at = null,
+                error_code = null, error_permission_types = null, rate_limit_retry_at = null,
+                execution_as_of = ?, available_at = current_timestamp
+            where id = ? and connection_id = ? and history_parent_job_id is not null
+                and ((status = 'WAITING_QUOTA' and archive_retry_at <= ?) or (status = 'FAILED' and ?))
+            """, Timestamp.from(now), jobId, connectionId, Timestamp.from(now), retryFailed) == 1;
+        if (queued && retryFailed) resetArchivePollAttempts(jobId);
+        return queued;
+    }
+
+    public record HistoryBackfillRecord(UUID id, String status, int remainingWindows, Instant retryAt) { }
+
     public List<DownloadWindowRecord> findDownloadWindows(UUID jobId) {
         return jdbc.query("""
             select download_kind, range_start, range_end, download_id, status, attempt_count, last_error_code
@@ -283,19 +357,20 @@ public class TradingJournalRepository {
             ), jobId);
     }
 
-    public boolean resumeJob(UUID jobId) {
-        return jdbc.update("""
+    @Transactional
+    public boolean resumeJob(UUID jobId, Instant asOf) {
+        boolean queued = jdbc.update("""
             update trading_sync_job set status = 'QUEUED', error_code = null,
-                error_permission_types = null, completed_at = null
+                error_permission_types = null, completed_at = null, execution_as_of = ?,
+                available_at = current_timestamp
             where id = ? and status in ('FAILED', 'WAITING_QUOTA')
-            """, jobId) == 1;
+            """, Timestamp.from(asOf), jobId) == 1;
+        if (queued) resetArchivePollAttempts(jobId);
+        return queued;
     }
 
-    public void markJobRunning(UUID jobId) {
-        jdbc.update("""
-            update trading_sync_job set status = 'RUNNING', error_code = null, error_permission_types = null,
-                started_at = current_timestamp, completed_at = null where id = ?
-            """, jobId);
+    private void resetArchivePollAttempts(UUID jobId) {
+        jdbc.update("update trading_async_download_window set poll_attempt_count = 0 where sync_job_id = ?", jobId);
     }
 
     public void waitForRateLimit(UUID jobId, String code, Instant retryAt, Instant asOf) {
@@ -312,34 +387,21 @@ public class TradingJournalRepository {
             .filter(java.util.Objects::nonNull).findFirst();
     }
 
-    public List<RateLimitResumeJob> findDueRateLimitWaits(int limit) {
-        return jdbc.query("""
-            select j.id, j.connection_id, j.sync_type, c.user_account_id,
-                coalesce(j.rate_limit_as_of, j.requested_to) as as_of from trading_sync_job j
-            join trading_exchange_connection c on c.id = j.connection_id
-            where j.status = 'WAITING_RATE_LIMIT' and j.rate_limit_retry_at <= current_timestamp
-            order by j.rate_limit_retry_at, j.created_at limit ?
-            """, (rs, row) -> new RateLimitResumeJob(rs.getObject("id", UUID.class),
-                rs.getLong("connection_id"), rs.getLong("user_account_id"), rs.getString("sync_type"),
-                instant(rs, "as_of")), limit);
-    }
-
-    // Claim only when the worker starts, not when queued in a JVM that may shut down.
-    public boolean claimRateLimitWait(UUID jobId) {
-        return jdbc.update("""
-            update trading_sync_job set status = 'RUNNING', rate_limit_retry_at = null
-            where id = ? and status = 'WAITING_RATE_LIMIT' and rate_limit_retry_at <= current_timestamp
-            """, jobId) == 1;
-    }
-
-    public record RateLimitResumeJob(UUID id, long connectionId, long userAccountId, String type, Instant asOf) { }
-
     public void updateDownload(UUID jobId, String kind, Instant from, String downloadId, String status) {
         jdbc.update("""
             update trading_async_download_window set download_id = coalesce(?, download_id), status = ?,
                 attempt_count = attempt_count + 1, updated_at = current_timestamp
             where sync_job_id = ? and download_kind = ? and range_start = ?
             """, downloadId, status, jobId, kind, Timestamp.from(from));
+    }
+
+    public int recordArchivePoll(UUID jobId, String kind, String downloadId) {
+        return jdbc.queryForObject("""
+            update trading_async_download_window set poll_attempt_count = poll_attempt_count + 1,
+                updated_at = current_timestamp
+            where sync_job_id = ? and download_kind = ? and download_id = ? and status = 'POLLING'
+            returning poll_attempt_count
+            """, Integer.class, jobId, kind, downloadId);
     }
 
     public void addImportedCounts(UUID jobId, int fills, int ledger, int deposits, int withdrawals) {
@@ -872,12 +934,9 @@ public class TradingJournalRepository {
         if (changed == 0) throw new org.springframework.dao.EmptyResultDataAccessException(1);
     }
 
-    public void lockConnection(long connectionId) {
-        jdbc.queryForObject(
-            "select id from trading_exchange_connection where id = ? for update",
-            Long.class,
-            connectionId
-        );
+    public String lockConnection(long connectionId) {
+        return jdbc.queryForObject("select status from trading_exchange_connection where id = ? for update",
+            String.class, connectionId);
     }
 
     public long findConnectionOwnerId(long connectionId) {
@@ -896,6 +955,26 @@ public class TradingJournalRepository {
             Long.class,
             userAccountId
         );
+    }
+
+    public List<DownloadWindowRecord> findCoverageDownloadWindows(UUID jobId) {
+        return jdbc.query("""
+            with recursive lineage as (
+                select id, history_parent_job_id, 0 depth from trading_sync_job where id = ?
+                union all
+                select parent.id, parent.history_parent_job_id, child.depth + 1
+                from trading_sync_job parent join lineage child on parent.id = child.history_parent_job_id
+            ), latest as (
+                select distinct on (w.download_kind, w.range_start, w.range_end) w.*, l.depth
+                from trading_async_download_window w join lineage l on l.id = w.sync_job_id
+                order by w.download_kind, w.range_start, w.range_end, l.depth
+            )
+            select * from latest order by range_end desc, download_kind
+            """, (rs, row) -> new DownloadWindowRecord(
+                rs.getString("download_kind"), instant(rs, "range_start"), instant(rs, "range_end"),
+                rs.getString("download_id"), rs.getString("status"), rs.getInt("attempt_count"),
+                rs.getString("last_error_code")
+            ), jobId);
     }
 
     public long countImportantEpisodes(long connectionId) {
@@ -1492,27 +1571,51 @@ public class TradingJournalRepository {
         }
     }
 
-    public void waitForArchiveQuota(UUID jobId, long connectionId, Instant coverageFrom, Instant coverageTo) {
+    @Transactional
+    public UUID completePartiallyAndDeferHistory(UUID jobId, long connectionId, Instant coverageFrom,
+                                                Instant coverageTo, Instant retryAt) {
+        lockConnection(connectionId);
+        var existing = jdbc.query("select id from trading_sync_job where history_parent_job_id = ?",
+            (rs, row) -> rs.getObject(1, UUID.class), jobId);
+        if (!existing.isEmpty()) return existing.getFirst();
         jdbc.update("""
-            update trading_sync_job set status = 'WAITING_QUOTA', error_code = null,
-                error_permission_types = null,
-                completed_at = null where id = ?
-            """, jobId);
-        if (coverageFrom == null) return;
+            update trading_sync_job set status = 'PARTIALLY_COMPLETED', error_code = null,
+                error_permission_types = null, archive_retry_at = ?,
+                completed_at = current_timestamp where id = ? and connection_id = ?
+            """, Timestamp.from(retryAt), jobId, connectionId);
+        UUID historyId = UUID.randomUUID();
+        int inserted = jdbc.update("""
+            insert into trading_sync_job (id, connection_id, sync_type, status, requested_from, requested_to,
+                                         history_parent_job_id, archive_retry_at, created_at)
+            select ?, ?, 'BACKFILL', 'WAITING_QUOTA', min(range_start), max(range_end), ?, ?, current_timestamp
+            from trading_async_download_window where sync_job_id = ? and status <> 'IMPORTED'
+            having count(*) > 0
+            """, historyId, connectionId, jobId, Timestamp.from(retryAt), jobId);
+        if (inserted != 1) throw new IllegalStateException("Partial sync has no pending history windows.");
         jdbc.update("""
-            update trading_exchange_connection set last_synced_at = case
-                    when last_synced_at is null or ? > last_synced_at then ?
-                    else last_synced_at end,
-                journal_coverage_from = case
-                    when journal_coverage_from is null or ? < journal_coverage_from then ?
-                    else journal_coverage_from end,
-                journal_coverage_to = case
-                    when journal_coverage_to is null or ? > journal_coverage_to then ?
-                    else journal_coverage_to end,
-                updated_at = current_timestamp where id = ?
-            """, Timestamp.from(coverageTo), Timestamp.from(coverageTo),
-            Timestamp.from(coverageFrom), Timestamp.from(coverageFrom),
-            Timestamp.from(coverageTo), Timestamp.from(coverageTo), connectionId);
+            insert into trading_async_download_window (sync_job_id, download_kind, range_start, range_end,
+                download_id, status, attempt_count, poll_attempt_count, next_poll_at, expires_at, last_error_code, created_at, updated_at)
+            select ?, download_kind, range_start, range_end, download_id, status, attempt_count, poll_attempt_count,
+                next_poll_at, expires_at, last_error_code, current_timestamp, current_timestamp
+            from trading_async_download_window where sync_job_id = ? and status <> 'IMPORTED'
+            """, historyId, jobId);
+        if (coverageFrom != null) {
+            jdbc.update("""
+                update trading_exchange_connection set last_synced_at = case
+                        when last_synced_at is null or ? > last_synced_at then ?
+                        else last_synced_at end,
+                    journal_coverage_from = case
+                        when journal_coverage_from is null or ? < journal_coverage_from then ?
+                        else journal_coverage_from end,
+                    journal_coverage_to = case
+                        when journal_coverage_to is null or ? > journal_coverage_to then ?
+                        else journal_coverage_to end,
+                    updated_at = current_timestamp where id = ?
+                """, Timestamp.from(coverageTo), Timestamp.from(coverageTo),
+                Timestamp.from(coverageFrom), Timestamp.from(coverageFrom),
+                Timestamp.from(coverageTo), Timestamp.from(coverageTo), connectionId);
+        }
+        return historyId;
     }
 
     public record DownloadWindow(String kind, Instant from, Instant to) {

@@ -75,7 +75,7 @@ class TradingJournalRetentionIntegrationTest {
     }
 
     @Test
-    void partialCoverageRemainsReadableAndWaitingJobCanResume() throws Exception {
+    void partialRunFinishesAndOnlyPendingWindowsBecomeSeparateHistoryWork() throws Exception {
         withSchema((jdbc, repository) -> {
             long connectionId = repository.upsertConnection(
                 1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "a", "alias-a"
@@ -84,20 +84,121 @@ class TradingJournalRetentionIntegrationTest {
             Instant from = Instant.parse("2021-09-21T00:00:00Z");
             Instant to = Instant.parse("2026-09-21T00:00:00Z");
             repository.createJob(jobId, connectionId, "INITIAL", Instant.parse("2020-09-21T00:00:00Z"), to);
-            repository.markJobRunning(jobId);
+            Instant oldest = Instant.parse("2020-09-21T00:00:00Z");
+            repository.createDownloadWindows(jobId, List.of(
+                new DownloadWindow("TRADE", from, to),
+                new DownloadWindow("TRADE", oldest, from.minusMillis(1)),
+                new DownloadWindow("INCOME", oldest, from.minusMillis(1))));
+            repository.updateDownload(jobId, "TRADE", from, "done", "IMPORTED");
+            repository.updateDownload(jobId, "INCOME", oldest, "already-requested", "POLLING");
+            jdbc.update("update trading_sync_job set status = 'RUNNING' where id = ?", jobId);
 
-            repository.waitForArchiveQuota(jobId, connectionId, from, to);
+            Instant retryAt = Instant.parse("2026-10-01T00:00:00Z");
+            UUID historyId = repository.completePartiallyAndDeferHistory(jobId, connectionId, from, to, retryAt);
 
-            assertThat(repository.findJob(connectionId, jobId).orElseThrow().status()).isEqualTo("WAITING_QUOTA");
-            assertThat(repository.findWaitingFullJobId(connectionId)).contains(jobId);
+            assertThat(repository.findJob(connectionId, jobId).orElseThrow()).satisfies(job -> {
+                assertThat(job.status()).isEqualTo("PARTIALLY_COMPLETED");
+                assertThat(job.completedAt()).isNotNull();
+            });
+            assertThat(repository.findWaitingFullJobId(connectionId)).contains(historyId);
+            assertThat(repository.findLastForegroundJobId(connectionId)).contains(jobId);
+            assertThat(repository.findHistoryBackfill(connectionId).orElseThrow()).satisfies(history -> {
+                assertThat(history.remainingWindows()).isEqualTo(2);
+                assertThat(history.retryAt()).isEqualTo(retryAt);
+            });
+            assertThat(repository.findDownloadWindows(historyId)).hasSize(2).anySatisfy(window -> {
+                assertThat(window.downloadId()).isEqualTo("already-requested");
+                assertThat(window.status()).isEqualTo("POLLING");
+            });
+            assertThat(repository.completePartiallyAndDeferHistory(jobId, connectionId, from, to, retryAt))
+                .isEqualTo(historyId);
             assertThat(repository.findConnectionCoverage(connectionId)).satisfies(coverage -> {
                 assertThat(coverage.coverageFrom()).isEqualTo(from);
                 assertThat(coverage.coverageTo()).isEqualTo(to);
                 assertThat(coverage.historyYears()).isNull();
             });
             assertThat(repository.findConnectionById(connectionId).orElseThrow().lastSyncedAt()).isEqualTo(to);
-            assertThat(repository.resumeJob(jobId)).isTrue();
-            assertThat(repository.findJob(connectionId, jobId).orElseThrow().status()).isEqualTo("QUEUED");
+            assertThat(repository.claimHistoryJob(historyId, connectionId, retryAt.minusSeconds(1), false)).isFalse();
+            UUID recentId = UUID.randomUUID();
+            repository.createJob(recentId, connectionId, "INCREMENTAL", to, to.plusSeconds(60));
+            assertThat(repository.claimHistoryJob(historyId, connectionId, retryAt, false)).isFalse();
+            repository.completeJob(recentId, connectionId, "PAID", 6, from, to.plusSeconds(60));
+            assertThat(repository.claimHistoryJob(historyId, connectionId, retryAt, false)).isTrue();
+            assertThat(repository.claimHistoryJob(historyId, connectionId, retryAt, false)).isFalse();
+            repository.completeJob(historyId, connectionId, "PAID", 6, oldest, to);
+            assertThat(repository.findHistoryBackfill(connectionId)).isEmpty();
+            assertThat(repository.findConnectionById(connectionId).orElseThrow().lastSyncedAt()).isEqualTo(to.plusSeconds(60));
+            assertThat(repository.findJob(connectionId, jobId).orElseThrow().status()).isEqualTo("PARTIALLY_COMPLETED");
+        });
+    }
+
+    @Test
+    void concurrentApiInstancesClaimOnlyOneMonthlyHistoryWorker() throws Exception {
+        withSchema((jdbc, repository) -> {
+            long connectionId = repository.upsertConnection(
+                1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "a", "alias-a");
+            Instant now = Instant.now();
+            UUID sourceId = UUID.randomUUID();
+            repository.createJob(sourceId, connectionId, "INITIAL", now.minusSeconds(1000), now);
+            repository.createDownloadWindows(sourceId, List.of(
+                new DownloadWindow("TRADE", now.minusSeconds(1000), now)));
+            TransactionTemplate transaction = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+            UUID historyId = transaction.execute(status -> repository.completePartiallyAndDeferHistory(
+                sourceId, connectionId, null, now, now.minusSeconds(1)));
+            var jobs = new TradingJournalJobRepository(jdbc,
+                new org.springframework.jdbc.datasource.DataSourceTransactionManager(jdbc.getDataSource()),
+                java.time.Duration.ofSeconds(120), java.time.Duration.ofSeconds(20));
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch start = new CountDownLatch(1);
+            try (var workers = Executors.newFixedThreadPool(2)) {
+                java.util.concurrent.Callable<Boolean> claim = () -> {
+                    ready.countDown();
+                    start.await();
+                    return jobs.claimNext(UUID.randomUUID().toString()).isPresent();
+                };
+                var first = workers.submit(claim);
+                var second = workers.submit(claim);
+                assertThat(ready.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                start.countDown();
+                assertThat(List.of(first.get(10, java.util.concurrent.TimeUnit.SECONDS),
+                    second.get(10, java.util.concurrent.TimeUnit.SECONDS))).containsExactlyInAnyOrder(true, false);
+            } finally {
+                start.countDown();
+            }
+            assertThat(repository.findActiveJobId(connectionId)).contains(historyId);
+        });
+    }
+
+    @Test
+    void migrationPreservesExistingQuotaWaitAndCreatesSeparateHistoryWithoutResettingUsage() throws Exception {
+        withSchema("49", (jdbc, repository) -> {
+            long connectionId = repository.upsertConnection(
+                1L, new byte[] {1}, new byte[] {2}, new byte[] {3}, new byte[] {4}, "a", "alias-a");
+            Instant from = Instant.parse("2020-09-21T00:00:00Z");
+            Instant to = Instant.parse("2026-09-21T00:00:00Z");
+            UUID sourceId = UUID.randomUUID();
+            repository.createJob(sourceId, connectionId, "INITIAL", from, to);
+            repository.createDownloadWindows(sourceId, List.of(
+                new DownloadWindow("TRADE", from, from.plusSeconds(1000)),
+                new DownloadWindow("INCOME", from, from.plusSeconds(1000))));
+            repository.updateDownload(sourceId, "INCOME", from, "stored-download", "IMPORTED");
+            jdbc.update("update trading_sync_job set status = 'WAITING_QUOTA' where id = ?", sourceId);
+            repository.reserveArchiveRequest(connectionId, "TRADE", to);
+            String schema = jdbc.queryForObject("select current_schema()", String.class);
+            Flyway.configure().dataSource(jdbc.getDataSource()).schemas(schema).defaultSchema(schema)
+                .locations("classpath:db/migration").load().migrate();
+
+            assertThat(repository.findJob(connectionId, sourceId).orElseThrow().status()).isEqualTo("PARTIALLY_COMPLETED");
+            var history = repository.findHistoryBackfill(connectionId).orElseThrow();
+            assertThat(history.id()).isNotEqualTo(sourceId);
+            assertThat(history.remainingWindows()).isEqualTo(1);
+            assertThat(history.retryAt()).isNotNull();
+            assertThat(repository.findDownloadWindows(sourceId)).hasSize(2);
+            assertThat(repository.findDownloadWindows(history.id())).hasSize(1);
+            assertThat(repository.findCoverageDownloadWindows(history.id())).hasSize(2)
+                .anySatisfy(window -> assertThat(window.status()).isEqualTo("IMPORTED"));
+            assertThat(jdbc.queryForObject("select count(*) from trading_archive_request_usage", Integer.class)).isEqualTo(1);
+            assertThat(repository.findActiveJobId(connectionId)).isEmpty();
         });
     }
 
@@ -595,12 +696,17 @@ class TradingJournalRetentionIntegrationTest {
     }
 
     private void withSchema(Scenario scenario) throws Exception {
+        withSchema("latest", scenario);
+    }
+
+    private void withSchema(String target, Scenario scenario) throws Exception {
         String schema = "trading_retention_it_" + UUID.randomUUID().toString().replace("-", "");
         Flyway flyway = Flyway.configure()
             .dataSource(required("TEST_DB_URL"), required("TEST_DB_USERNAME"), required("TEST_DB_PASSWORD"))
             .schemas(schema)
             .defaultSchema(schema)
             .locations("classpath:db/migration")
+            .target(target)
             .cleanDisabled(false)
             .load();
         try {

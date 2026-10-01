@@ -2,16 +2,20 @@ package wcwdfu.weasel.tradingjournal.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.JournalEntitlementRecord;
 import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalTier;
+import wcwdfu.weasel.user.account.domain.UserRole;
 
 class TradingJournalPolicyServiceTest {
 
@@ -75,5 +79,24 @@ class TradingJournalPolicyServiceTest {
         return new JournalEntitlementRecord(
             7L, "PAID", validFrom, validUntil, "TEST", 1L, NOW.minusSeconds(10), NOW.minusSeconds(10)
         );
+    }
+
+    @Test
+    void batchKeepsAdministratorOverrideAndEntitlementBoundaries() {
+        Map<Long, UserRole> roles = Map.of(7L, UserRole.USER, 8L, UserRole.USER, 9L, UserRole.ADMIN);
+        when(repository.findJournalEntitlements(roles.keySet())).thenReturn(List.of(entitlement(NOW, NOW.plusSeconds(1))));
+        var policies = service.resolveAll(roles, NOW);
+        assertThat(policies.get(7L).tier()).isEqualTo(JournalTier.PAID);
+        assertThat(policies.get(8L).tier()).isEqualTo(JournalTier.FREE);
+        assertThat(policies.get(9L).tier()).isEqualTo(JournalTier.PAID);
+
+        assertThat(service.resolveAll(roles, NOW.plusSeconds(1)).get(7L).tier()).isEqualTo(JournalTier.FREE);
+        assertThat(service.resolveAll(roles, NOW.minusSeconds(1)).get(7L).tier()).isEqualTo(JournalTier.FREE);
+    }
+
+    @Test
+    void emptyBatchDoesNotQueryEntitlements() {
+        assertThat(service.resolveAll(Map.of(), NOW)).isEmpty();
+        verifyNoInteractions(repository);
     }
 }

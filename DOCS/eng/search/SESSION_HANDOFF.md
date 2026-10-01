@@ -125,6 +125,8 @@ Spring builds `SearchEngineSearchRequest` and `SearchEngineResultsRequest` insid
 
 Spring sends the temporary analysis image referenced by `chart_search_request.analysis_image_json` to `/input-pattern`. The chat attachment `display` variant remains the user-facing representative file and is only used as a fallback when no analysis image reference is available. The analysis artifact is deleted best-effort after the search job no longer needs it.
 
+Eligible JPEG/PNG uploads retain their original analysis bytes under the [analysis image bytes policy](../image/image-input-policy.md#analysis-image-bytes).
+
 `listingId` must use the Spring market catalog format. `COIN_M_FUTURES` is `binance-coinm-perp-{symbol}`; `binance-coin-futures-{symbol}` is not supported by Spring currently.
 
 `SearchEngineClient` uses `SimpleClientHttpRequestFactory` for multipart compatibility with the FastAPI/uvicorn search engine server. Do not switch it back to `JdkClientHttpRequestFactory` without passing a live search-engine multipart smoke test.

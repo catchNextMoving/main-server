@@ -11,20 +11,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.task.TaskExecutor;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.scheduling.annotation.Scheduled;
 import wcwdfu.weasel.binance.ratelimit.BinanceRateLimitException;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository;
+import wcwdfu.weasel.tradingjournal.infra.TradingJournalJobRepository.Claim;
+import wcwdfu.weasel.tradingjournal.infra.TradingJournalJobRepository.ExecutionStoppedException;
+import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ImportedFill;
+import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ImportedLedgerEvent;
+import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ImportedWalletTransaction;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ConnectionRecord;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.ConnectionCoverageRecord;
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.DownloadWindow;
@@ -53,11 +54,10 @@ public class TradingJournalSyncService {
     private final BinanceWalletUserDataClient walletClient;
     private final TradingJournalPolicyService policyService;
     private final TradingJournalRetentionService retentionService;
-    private final TaskExecutor executor;
+    private final TradingJournalExecution execution;
     private final int pollAttempts;
     private final Duration pollInterval;
     private final BinanceSyncRequestCheckpoint checkpoints;
-    private final Set<UUID> pendingResumes = ConcurrentHashMap.newKeySet();
 
     public TradingJournalSyncService(
         TradingJournalRepository repository,
@@ -66,7 +66,7 @@ public class TradingJournalSyncService {
         BinanceWalletUserDataClient walletClient,
         TradingJournalPolicyService policyService,
         TradingJournalRetentionService retentionService,
-        @Qualifier("tradingJournalTaskExecutor") TaskExecutor executor,
+        TradingJournalExecution execution,
         @Value("${app.trading-journal.archive-poll-attempts:60}") int pollAttempts,
         @Value("${app.trading-journal.archive-poll-interval:10s}") Duration pollInterval,
         BinanceSyncRequestCheckpoint checkpoints
@@ -77,13 +77,14 @@ public class TradingJournalSyncService {
         this.walletClient = walletClient;
         this.policyService = policyService;
         this.retentionService = retentionService;
-        this.executor = executor;
+        this.execution = execution;
         this.pollAttempts = pollAttempts;
         this.pollInterval = pollInterval;
         this.checkpoints = checkpoints;
     }
 
     public long connect(long userAccountId, String apiKey, String apiSecret) {
+        execution.requireAccepting();
         if (apiKey == null || apiKey.isBlank() || apiSecret == null || apiSecret.isBlank()) {
             throw new TradingJournalApiException(HttpStatus.BAD_REQUEST, "TRADING_INVALID_CREDENTIALS",
                 "API key and secret are required.");
@@ -134,6 +135,7 @@ public class TradingJournalSyncService {
     }
 
     public UUID start(long userAccountId, Instant now) {
+        execution.requireAccepting();
         ConnectionRecord connection = requireConnection(userAccountId);
         JournalPolicy policy = policyService.resolve(userAccountId);
         repository.findActiveJobId(connection.id()).ifPresent(activeId -> {
@@ -146,21 +148,11 @@ public class TradingJournalSyncService {
             );
         });
         validatePermission(decrypt(connection));
-        var waitingJobId = repository.findWaitingFullJobId(connection.id());
-        if (waitingJobId.isPresent()) {
-            UUID jobId = waitingJobId.get();
-            List<DownloadWindowRecord> existingWindows = repository.findDownloadWindows(jobId);
-            if (!repository.resumeJob(jobId)) {
-                throw new TradingJournalApiException(HttpStatus.CONFLICT, "TRADING_SYNC_ALREADY_RUNNING",
-                    "A trading journal sync is already running.", Map.of("syncId", jobId.toString()), null);
-            }
-            submit(jobId, now, () -> run(jobId, connection.id(), existingWindows, policy, true, now));
-            return jobId;
-        }
-        boolean initial = connection.lastSyncedAt() == null;
+        boolean historyPending = repository.findHistoryBackfill(connection.id()).isPresent();
+        boolean initial = connection.lastSyncedAt() == null && !historyPending;
         ConnectionCoverageRecord coverage = repository.findConnectionCoverage(connection.id());
         Instant cutoff = policyService.cutoff(policy, now);
-        boolean upgradeBackfill = !initial
+        boolean upgradeBackfill = !initial && !historyPending
             && policy.tier() == JournalTier.PAID
             && (coverage.coverageFrom() == null || coverage.coverageFrom().isAfter(cutoff))
             && (!JournalTier.PAID.name().equals(coverage.lastSyncedJournalTier())
@@ -178,7 +170,7 @@ public class TradingJournalSyncService {
                     .map(oldest -> !oldest.isAfter(policyService.cutoff(policy, now)))
                     .orElse(false);
                 if (coversPolicy) {
-                    if (!repository.resumeJob(jobId)) {
+                    if (!repository.resumeJob(jobId, now)) {
                         UUID activeId = repository.findActiveJobId(connection.id()).orElse(jobId);
                         throw new TradingJournalApiException(
                             HttpStatus.CONFLICT,
@@ -188,67 +180,43 @@ public class TradingJournalSyncService {
                             null
                         );
                     }
-                    submit(jobId, now, () -> run(jobId, connection.id(), existingWindows, policy, true, now));
                     return jobId;
                 }
             }
         }
-        Instant from = fullSync
-            ? cutoff
-            : connection.lastSyncedAt().minus(Duration.ofMinutes(5)).isBefore(cutoff)
-                ? cutoff : connection.lastSyncedAt().minus(Duration.ofMinutes(5));
+        Instant recentStart = connection.lastSyncedAt() == null
+            ? now.minus(Duration.ofDays(89)) : connection.lastSyncedAt().minus(Duration.ofMinutes(5));
+        Instant from = fullSync || recentStart.isBefore(cutoff) ? cutoff : recentStart;
         Instant to = upgradeBackfill && coverage.coverageFrom() != null
             ? coverage.coverageFrom().minusMillis(1) : now;
         UUID jobId = UUID.randomUUID();
         List<DownloadWindow> windows = windows(from, to, fullSync);
         try {
-            repository.createJob(jobId, connection.id(), type, from, to);
+            repository.createQueuedJob(jobId, connection.id(), type, from, to, now, windows);
         } catch (org.springframework.dao.DataIntegrityViolationException exception) {
             throw new TradingJournalApiException(HttpStatus.CONFLICT, "TRADING_SYNC_ALREADY_RUNNING",
                 "A trading journal sync is already running.", Map.of(), exception);
         }
-        repository.createDownloadWindows(jobId, windows);
-        List<DownloadWindowRecord> executionWindows = windows.stream()
-            .map(window -> new DownloadWindowRecord(
-                window.kind(), window.from(), window.to(), null, "REQUESTED", 0, null
-            ))
-            .toList();
-        submit(jobId, now, () -> run(jobId, connection.id(), executionWindows, policy, fullSync, now));
         return jobId;
     }
 
-    private void submit(UUID jobId, Instant asOf, Runnable task) {
-        try {
-            executor.execute(task);
-        } catch (RejectedExecutionException exception) {
-            repository.waitForRateLimit(jobId, "TRADING_SYNC_WORKER_BUSY", Instant.now().plusSeconds(5), asOf);
+    public UUID retryHistory(long userAccountId, Instant now) {
+        execution.requireAccepting();
+        ConnectionRecord connection = requireConnection(userAccountId);
+        var history = repository.findHistoryBackfill(connection.id()).orElseThrow(() ->
+            new TradingJournalApiException(HttpStatus.NOT_FOUND, "TRADING_HISTORY_NOT_PENDING",
+                "There is no pending history backfill."));
+        if ("WAITING_QUOTA".equals(history.status()) && history.retryAt() != null && now.isBefore(history.retryAt())) {
+            throw new TradingJournalApiException(HttpStatus.CONFLICT, "TRADING_HISTORY_NOT_DUE",
+                "History backfill will resume after the monthly archive quota resets.",
+                Map.of("retryAt", history.retryAt().toString()), null);
         }
-    }
-
-    @Scheduled(fixedDelayString = "${app.trading-journal.rate-limit-resume-interval:5000}")
-    public void resumeRateLimitedJobs() {
-        for (var job : repository.findDueRateLimitWaits(20)) {
-            if (!pendingResumes.add(job.id())) continue;
-            try {
-                executor.execute(() -> {
-                    try {
-                        if (!repository.claimRateLimitWait(job.id())) return;
-                        JournalPolicy policy = policyService.resolve(job.userAccountId());
-                        run(job.id(), job.connectionId(), repository.findDownloadWindows(job.id()),
-                            policy, !"INCREMENTAL".equals(job.type()), job.asOf());
-                    } catch (RuntimeException exception) {
-                        log.error("Trading journal deferred resume failed. syncId={} exceptionType={}",
-                            job.id(), exception.getClass().getName());
-                        repository.failJob(job.id(), "TRADING_SYNC_RESUME_FAILED", List.of());
-                    } finally {
-                        pendingResumes.remove(job.id());
-                    }
-                });
-            } catch (RejectedExecutionException exception) {
-                pendingResumes.remove(job.id());
-                break; // Still WAITING in the DB; no task was lost or claimed.
-            }
+        validatePermission(decrypt(connection));
+        if (!repository.claimHistoryJob(history.id(), connection.id(), now, true)) {
+            throw new TradingJournalApiException(HttpStatus.CONFLICT, "TRADING_SYNC_ALREADY_RUNNING",
+                "A trading journal sync is already running.");
         }
+        return history.id();
     }
 
     public ConnectionRecord requireConnection(long userAccountId) {
@@ -287,20 +255,25 @@ public class TradingJournalSyncService {
         return result;
     }
 
-    private void run(
-        UUID jobId,
-        long connectionId,
-        List<DownloadWindowRecord> windows,
-        JournalPolicy policy,
-        boolean fullSync,
-        Instant syncAt
-    ) {
-        checkpoints.inJob(jobId, () -> runWithCheckpoints(jobId, connectionId, windows, policy, fullSync, syncAt));
+    void run(Claim job) {
+        execution.check();
+        checkpoints.inJob(job.id(), () -> runWithCheckpoints(job.id(), job.connectionId(),
+            executionWindows(job), policyService.resolve(job.userAccountId()),
+            !"INCREMENTAL".equals(job.type()), job.asOf()));
+    }
+
+    private List<DownloadWindowRecord> executionWindows(Claim job) {
+        List<DownloadWindowRecord> existing = repository.findDownloadWindows(job.id());
+        if (!existing.isEmpty()) return existing;
+        // Legacy registration could crash between inserting the job and its windows.
+        var record = repository.findJob(job.connectionId(), job.id()).orElseThrow();
+        var restored = windows(record.from(), record.to(), !"INCREMENTAL".equals(job.type()));
+        execution.write(() -> repository.createDownloadWindows(job.id(), restored));
+        return repository.findDownloadWindows(job.id());
     }
 
     private void runWithCheckpoints(UUID jobId, long connectionId, List<DownloadWindowRecord> windows,
                                     JournalPolicy policy, boolean fullSync, Instant syncAt) {
-        repository.markJobRunning(jobId);
         String stage = "IMPORT";
         try {
             ConnectionRecord connection = repository.findConnectionById(connectionId).orElseThrow();
@@ -308,10 +281,13 @@ public class TradingJournalSyncService {
                 throw new BinanceJournalClientException("TRADING_CONNECTION_NOT_ACTIVE");
             }
             Credentials credentials = decrypt(connection);
+            boolean historyOnly = repository.isHistoryBackfill(jobId);
             walletClient.validateReadOnlyPermission(credentials);
             boolean quotaReached = false;
+            Instant archiveRetryAt = null;
             Instant partialCoverageFrom = null;
             for (DownloadWindowRecord window : windows) {
+                execution.check();
                 if ("IMPORTED".equals(window.status())) continue;
                 if ("DEPOSIT".equals(window.kind()) || "WITHDRAWAL".equals(window.kind())) {
                     if (quotaReached && (partialCoverageFrom == null
@@ -325,15 +301,15 @@ public class TradingJournalSyncService {
                 // The archive API has a small monthly request quota. Recent incremental data
                 // is available from paginated REST endpoints instead.
                 if (!fullSync && !window.from().isBefore(syncAt.minus(Duration.ofDays(89)))) {
-                    repository.updateDownload(jobId, window.kind(), window.from(), null, "REQUESTING");
+                    updateDownload(jobId, window.kind(), window.from(), null, "REQUESTING");
                     int ledger = 0;
                     if ("INCOME".equals(window.kind())) {
-                        ledger = repository.saveLedgerEvents(connectionId,
+                        ledger = saveLedgerEvents(connectionId,
                             client.income(new InstantRange(window.from(), window.to()), credentials));
                     }
                     // TRADE rows are reconciled below with a wider lookback and symbol discovery.
-                    repository.addImportedCounts(jobId, 0, ledger, 0, 0);
-                    repository.updateDownload(jobId, window.kind(), window.from(), null, "IMPORTED");
+                    addImportedCounts(jobId, 0, ledger, 0, 0);
+                    updateDownload(jobId, window.kind(), window.from(), null, "IMPORTED");
                     continue;
                 }
                 String id = window.downloadId();
@@ -347,43 +323,48 @@ public class TradingJournalSyncService {
                         id = client.requestArchive(
                             window.kind(), window.from().toEpochMilli(), window.to().toEpochMilli(), credentials,
                             () -> {
-                                if (!repository.reserveArchiveRequest(connectionId, window.kind(), requestedAt)) {
-                                    throw new ArchiveQuotaReachedException();
-                                }
-                                repository.updateDownload(jobId, window.kind(), window.from(), null, "REQUESTING");
-                                submissionRecorded.set(true);
+                                execution.write(() -> {
+                                    if (!repository.reserveArchiveRequest(connectionId, window.kind(), requestedAt)) {
+                                        throw new ArchiveQuotaReachedException();
+                                    }
+                                    repository.updateDownload(jobId, window.kind(), window.from(), null, "REQUESTING");
+                                    submissionRecorded.set(true);
+                                });
                             }
                         );
                     } catch (ArchiveQuotaReachedException exception) {
                         quotaReached = true;
-                        partialCoverageFrom = contiguousImportedArchiveFrom(repository.findDownloadWindows(jobId));
+                        archiveRetryAt = nextArchiveMonth(requestedAt);
+                        partialCoverageFrom = contiguousImportedArchiveFrom(repository.findCoverageDownloadWindows(jobId));
                         continue;
                     } catch (BinanceRateLimitException exception) {
                         if (submissionRecorded.get()) {
                             if (!exception.isDefinitelyNotExecuted()) {
-                                repository.updateDownload(jobId, window.kind(), window.from(), null, "REQUEST_UNCERTAIN");
+                                updateDownload(jobId, window.kind(), window.from(), null, "REQUEST_UNCERTAIN");
                                 throw new BinanceJournalClientException("BINANCE_ARCHIVE_REQUEST_UNCERTAIN", exception);
                             }
-                            repository.releaseRejectedArchiveRequest(connectionId, window.kind(), requestedAt);
-                            repository.updateDownload(jobId, window.kind(), window.from(), null, "REQUESTED");
+                            releaseRejectedArchiveRequest(connectionId, window.kind(), requestedAt);
+                            updateDownload(jobId, window.kind(), window.from(), null, "REQUESTED");
                         }
                         throw exception;
+                    } catch (ExecutionStoppedException exception) {
+                        throw exception;
                     } catch (RuntimeException exception) {
-                        repository.updateDownload(jobId, window.kind(), window.from(), null, "REQUEST_UNCERTAIN");
+                        if (submissionRecorded.get()) updateDownload(jobId, window.kind(), window.from(), null, "REQUEST_UNCERTAIN");
                         throw exception;
                     }
-                    repository.updateDownload(jobId, window.kind(), window.from(), id, "POLLING");
+                    updateDownload(jobId, window.kind(), window.from(), id, "POLLING");
                 }
-                byte[] archive = awaitArchive(window.kind(), id, credentials);
+                byte[] archive = awaitArchive(jobId, window.kind(), id, credentials);
                 int fills = 0;
                 int ledger = 0;
                 if ("TRADE".equals(window.kind())) {
-                    fills = repository.saveFills(connectionId, client.parseTradeArchive(archive));
+                    fills = saveFills(connectionId, client.parseTradeArchive(archive));
                 } else {
-                    ledger = repository.saveLedgerEvents(connectionId, client.parseIncomeArchive(archive));
+                    ledger = saveLedgerEvents(connectionId, client.parseIncomeArchive(archive));
                 }
-                repository.addImportedCounts(jobId, fills, ledger, 0, 0);
-                repository.updateDownload(jobId, window.kind(), window.from(), id, "IMPORTED");
+                addImportedCounts(jobId, fills, ledger, 0, 0);
+                updateDownload(jobId, window.kind(), window.from(), id, "IMPORTED");
             }
             Instant coverageTo = windows.stream().map(DownloadWindowRecord::to).max(Instant::compareTo)
                 .orElse(Instant.now());
@@ -394,23 +375,22 @@ public class TradingJournalSyncService {
                 .orElse(coverageTo);
             Instant retentionAt = syncAt;
             if (quotaReached && partialCoverageFrom == null) {
-                repository.waitForArchiveQuota(jobId, connectionId, null, coverageTo);
-                clearCheckpoints(jobId);
+                completePartiallyAndDeferHistory(jobId, connectionId, null, coverageTo, archiveRetryAt);
                 return;
             }
             stage = "RECONCILE";
             walletClient.validateReadOnlyPermission(credentials);
-            boolean recentGap = fullSync && coverageTo.isBefore(retentionAt)
+            boolean recentGap = !historyOnly && fullSync && coverageTo.isBefore(retentionAt)
                 && !coverageTo.isBefore(retentionAt.minus(Duration.ofDays(89)));
             Instant gapFrom = recentGap ? coverageTo.minus(Duration.ofMinutes(5)) : null;
             if (recentGap) {
-                int ledger = repository.saveLedgerEvents(connectionId,
+                int ledger = saveLedgerEvents(connectionId,
                     client.income(new InstantRange(gapFrom, retentionAt), credentials));
-                int deposits = repository.saveWalletTransactions(connectionId,
+                int deposits = saveWalletTransactions(connectionId,
                     walletClient.deposits(gapFrom, retentionAt, credentials));
-                int withdrawals = repository.saveWalletTransactions(connectionId,
+                int withdrawals = saveWalletTransactions(connectionId,
                     walletClient.withdrawals(gapFrom, retentionAt, credentials));
-                repository.addImportedCounts(jobId, 0, ledger, deposits, withdrawals);
+                addImportedCounts(jobId, 0, ledger, deposits, withdrawals);
             }
             Instant recentFrom = recentGap ? gapFrom : fullSync ? retentionAt.minus(Duration.ofDays(7))
                 : coverageFrom.minus(Duration.ofDays(7));
@@ -419,37 +399,44 @@ public class TradingJournalSyncService {
             if (recentFrom.isBefore(policyService.cutoff(policy, retentionAt))) {
                 recentFrom = policyService.cutoff(policy, retentionAt);
             }
-            if (!recentFrom.isAfter(retentionAt)) {
+            if (!historyOnly && !recentFrom.isAfter(retentionAt)) {
                 Set<String> symbols = new HashSet<>(repository.findTradedSymbols(connectionId));
                 InstantRange recent = new InstantRange(recentFrom, retentionAt);
                 symbols.addAll(client.tradedSymbols(recent, credentials));
                 int recovered = 0;
                 for (String symbol : symbols) {
                     walletClient.validateReadOnlyPermission(credentials);
-                    recovered += repository.saveFills(connectionId, client.trades(symbol, recent, credentials));
+                    recovered += saveFills(connectionId, client.trades(symbol, recent, credentials));
                 }
-                repository.addImportedCounts(jobId, recovered, 0, 0, 0);
+                addImportedCounts(jobId, recovered, 0, 0, 0);
                 if (recovered > 0) log.info("Trading journal recent fills reconciled. syncId={} recovered={}",
                     jobId, recovered);
             }
             if (recentGap) coverageTo = retentionAt;
             stage = "REBUILD";
             walletClient.validateReadOnlyPermission(credentials);
-            retentionService.applyAndRebuild(connectionId, policy, retentionAt);
+            execution.check();
+            execution.write(() -> retentionService.applyAndRebuild(connectionId, policy, retentionAt));
             stage = "COMPLETE";
             walletClient.validateReadOnlyPermission(credentials);
             if (quotaReached) {
-                repository.waitForArchiveQuota(jobId, connectionId, partialCoverageFrom, coverageTo);
+                completePartiallyAndDeferHistory(jobId, connectionId, partialCoverageFrom, coverageTo, archiveRetryAt);
             } else {
-                repository.completeJob(jobId, connectionId, policy.tier().name(), policy.historyYears(),
+                completeJob(jobId, connectionId, policy.tier().name(), policy.historyYears(),
                     coverageFrom, coverageTo);
             }
-            clearCheckpoints(jobId);
+        } catch (ExecutionStoppedException exception) {
+            throw exception;
+        } catch (ArchivePendingException exception) {
+            execution.defer(Instant.now().plus(pollInterval));
         } catch (BinanceRateLimitException exception) {
-            repository.waitForRateLimit(jobId, exception.getCode(), exception.getRetryAt(), syncAt);
+            waitForRateLimit(jobId, exception.getCode(), exception.getRetryAt(), syncAt);
             log.info("Trading journal sync waiting for Binance budget. syncId={} code={} retryAt={}",
                 jobId, exception.getCode(), exception.getRetryAt());
+        } catch (DataAccessException exception) {
+            throw exception;
         } catch (RuntimeException exception) {
+            if (execution.isDraining() || Thread.currentThread().isInterrupted()) throw new ExecutionStoppedException();
             String code = exception instanceof BinanceJournalClientException clientException
                 ? clientException.getCode() : "TRADING_SYNC_FAILED";
             if ("IMPORT".equals(stage) || "RECONCILE".equals(stage)
@@ -462,18 +449,66 @@ public class TradingJournalSyncService {
             }
             List<String> enabledPermissions = exception instanceof BinanceUnsafeApiKeyPermissionsException unsafe
                 ? unsafe.getEnabledPermissions() : List.of();
-            repository.failJob(jobId, code, enabledPermissions);
+            failJob(jobId, code, enabledPermissions);
         }
+    }
+
+    private void updateDownload(UUID jobId, String kind, Instant from, String id, String status) {
+        execution.write(() -> repository.updateDownload(jobId, kind, from, id, status));
+    }
+
+    private int saveFills(long connectionId, List<ImportedFill> fills) {
+        return execution.write(() -> repository.saveFills(connectionId, fills));
+    }
+
+    private int saveLedgerEvents(long connectionId, List<ImportedLedgerEvent> events) {
+        return execution.write(() -> repository.saveLedgerEvents(connectionId, events));
+    }
+
+    private int saveWalletTransactions(long connectionId, List<ImportedWalletTransaction> transactions) {
+        return execution.write(() -> repository.saveWalletTransactions(connectionId, transactions));
+    }
+
+    private void addImportedCounts(UUID jobId, int fills, int ledger, int deposits, int withdrawals) {
+        execution.write(() -> repository.addImportedCounts(jobId, fills, ledger, deposits, withdrawals));
+    }
+
+    private void releaseRejectedArchiveRequest(long connectionId, String kind, Instant at) {
+        execution.write(() -> repository.releaseRejectedArchiveRequest(connectionId, kind, at));
+    }
+
+    private void completePartiallyAndDeferHistory(UUID jobId, long connectionId, Instant from,
+                                                Instant to, Instant retryAt) {
+        execution.write(() -> {
+            clearCheckpoints(jobId);
+            repository.completePartiallyAndDeferHistory(jobId, connectionId, from, to, retryAt);
+        });
+    }
+
+    private void completeJob(UUID jobId, long connectionId, String tier, int years, Instant from, Instant to) {
+        execution.write(() -> {
+            clearCheckpoints(jobId);
+            repository.completeJob(jobId, connectionId, tier, years, from, to);
+        });
+    }
+
+    private void waitForRateLimit(UUID jobId, String code, Instant retryAt, Instant asOf) {
+        execution.write(() -> repository.waitForRateLimit(jobId, code, retryAt, asOf));
+    }
+
+    private void failJob(UUID jobId, String code, List<String> permissions) {
+        execution.write(() -> repository.failJob(jobId, code, permissions));
     }
 
     private static class ArchiveQuotaReachedException extends RuntimeException { }
 
+    static Instant nextArchiveMonth(Instant quotaAttemptAt) {
+        return quotaAttemptAt.atZone(ZoneOffset.UTC).withDayOfMonth(1).toLocalDate()
+            .plusMonths(1).atStartOfDay(ZoneOffset.UTC).toInstant();
+    }
+
     private void clearCheckpoints(UUID jobId) {
-        try {
-            checkpoints.clear(jobId);
-        } catch (org.springframework.dao.DataAccessException exception) {
-            log.warn("Trading journal completed-page cleanup deferred. syncId={}", jobId);
-        }
+        checkpoints.clear(jobId);
     }
 
     private Instant contiguousImportedArchiveFrom(List<DownloadWindowRecord> windows) {
@@ -501,32 +536,29 @@ public class TradingJournalSyncService {
         DownloadWindowRecord window,
         Credentials credentials
     ) {
-        repository.updateDownload(jobId, window.kind(), window.from(), null, "REQUESTING");
+        updateDownload(jobId, window.kind(), window.from(), null, "REQUESTING");
         var transactions = "DEPOSIT".equals(window.kind())
             ? walletClient.deposits(window.from(), window.to(), credentials)
             : walletClient.withdrawals(window.from(), window.to(), credentials);
-        int imported = repository.saveWalletTransactions(connectionId, transactions);
-        repository.addImportedCounts(
+        int imported = saveWalletTransactions(connectionId, transactions);
+        addImportedCounts(
             jobId, 0, 0, "DEPOSIT".equals(window.kind()) ? imported : 0,
             "WITHDRAWAL".equals(window.kind()) ? imported : 0
         );
-        repository.updateDownload(jobId, window.kind(), window.from(), null, "IMPORTED");
+        updateDownload(jobId, window.kind(), window.from(), null, "IMPORTED");
     }
 
-    private byte[] awaitArchive(String kind, String id, Credentials credentials) {
-        for (int attempt = 0; attempt < pollAttempts; attempt++) {
-            walletClient.validateReadOnlyPermission(credentials);
-            ArchiveStatus status = client.archiveStatus(kind, id, credentials);
-            if (status.ready()) return client.downloadArchive(status.url());
-            try {
-                Thread.sleep(pollInterval.toMillis());
-            } catch (InterruptedException exception) {
-                Thread.currentThread().interrupt();
-                throw new BinanceJournalClientException("BINANCE_ARCHIVE_POLL_INTERRUPTED", exception);
-            }
-        }
-        throw new BinanceJournalClientException("BINANCE_ARCHIVE_POLL_TIMEOUT");
+    private byte[] awaitArchive(UUID jobId, String kind, String id, Credentials credentials) {
+        execution.check();
+        walletClient.validateReadOnlyPermission(credentials);
+        ArchiveStatus status = client.archiveStatus(kind, id, credentials);
+        int attempts = execution.write(() -> repository.recordArchivePoll(jobId, kind, id));
+        if (status.ready()) return client.downloadArchive(status.url());
+        if (attempts >= pollAttempts) throw new BinanceJournalClientException("BINANCE_ARCHIVE_POLL_TIMEOUT");
+        throw new ArchivePendingException();
     }
+
+    private static class ArchivePendingException extends RuntimeException { }
 
     private Credentials decrypt(ConnectionRecord connection) {
         if (connection.encryptedApiKey() == null || connection.encryptedSecret() == null) {

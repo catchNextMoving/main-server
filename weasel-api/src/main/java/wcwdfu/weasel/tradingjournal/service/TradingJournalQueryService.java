@@ -75,7 +75,10 @@ public class TradingJournalQueryService {
             repository.findWaitingFullJobId(connection.id()).orElse(null),
             policy.tier().name(), new TradingJournalResponses.JournalLimits(
                 policy.historyYears(), policy.maxFills(), policy.maxLedgerEvents()
-            )
+            ), repository.findLastForegroundJobId(connection.id()).orElse(null),
+            repository.findHistoryBackfill(connection.id()).map(history -> new TradingJournalResponses.HistoryBackfill(
+                history.id(), history.status(), history.remainingWindows(), history.retryAt()
+            )).orElse(null)
         );
     }
 
@@ -96,7 +99,9 @@ public class TradingJournalQueryService {
             job.importedLedgerEvents(), job.importedDeposits(), job.importedWithdrawals(),
             job.errorCode(), job.enabledPermissions(), completedWindows, windows.size(), windows,
             job.createdAt(), job.startedAt(), job.completedAt(),
-            "WAITING_RATE_LIMIT".equals(job.status()) ? repository.findRateLimitRetryAt(jobId).orElse(null) : null
+            "WAITING_RATE_LIMIT".equals(job.status()) ? repository.findRateLimitRetryAt(jobId).orElse(null)
+                : "WAITING_QUOTA".equals(job.status()) || "PARTIALLY_COMPLETED".equals(job.status())
+                    ? repository.findArchiveRetryAt(jobId).orElse(null) : null
         );
     }
 

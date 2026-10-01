@@ -397,7 +397,7 @@ V38 migration은 기존 검색 기록과 이전 서버가 생성하는 요청의
 
 ```text
 1. USER chat_message / chat_attachment 저장
-2. 검색엔진 입력용 고품질 analysis 임시 이미지 artifact 생성
+2. 조건을 만족하는 JPEG/PNG 업로드 바이트를 보존하는 analysis 임시 이미지 artifact 생성
 3. chart_search_request PENDING 생성, analysis_image_json과 실행 owner/lease 포함
 4. ASSISTANT RUNNING 메시지 저장
 5. commit 후 작업 실행 시 RUNNING 전환, 단계별 `Idempotency-Key`로 POST /api/v1/searches/input-pattern 호출, image part에는 analysis 이미지 사용
@@ -413,6 +413,8 @@ V38 migration은 기존 검색 기록과 이전 서버가 생성하는 요청의
 ```
 
 검색엔진 HTTP 호출은 긴 작업이므로 DB transaction 안에서 오래 붙잡지 않는다. 메인서버는 단계별 저장 작업만 짧은 transaction으로 처리하고, SSE는 DB commit 이후 발행한다. transaction 경계를 벗어나기 전에 다음 검색엔진 호출에 필요한 plain request DTO를 만들어야 하며, 오래 걸리는 HTTP 호출은 detached JPA entity에 의존하지 않는다.
+
+analysis 파일명·MIME·바이트와 방향 변환·HTTP 재시도·기존 JPEG 참조 호환 기준은 [분석 이미지 바이트 정책](../image/image-input-policy_ko.md#분석-이미지-바이트-정책)을 따른다.
 
 5번 응답이 `needs_clarification` / `image_replacement_required`이면 체크포인트 저장과 `/results` 호출을 건너뛴다. `NEEDS_INPUT`, 공개 `errorCode`, code-only `warnings`, 표준 `missingFields`, 이미지 거절 여부를 같은 transaction에 저장하고 commit 이후 기존 Redis Pub/Sub → SSE 경로로 전달한다. 사용자 표시 문장은 저장·전달하지 않으며 프론트가 현재 언어로 구성한다. 재접속·polling은 DB 상태를 조회한다. 거절 이미지의 파일 삭제와 실패 시 재정리는 [이미지 입력 정책](../image/image-input-policy_ko.md)을 따른다.
 

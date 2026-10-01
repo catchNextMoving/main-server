@@ -22,12 +22,16 @@ public final class TradingJournalResponses {
         UUID activeSyncId,
         UUID resumableSyncId,
         String journalTier,
-        JournalLimits limits
+        JournalLimits limits,
+        UUID lastSyncId,
+        HistoryBackfill historyBackfill
     ) {
     }
 
     public record JournalLimits(int historyYears, int maxFills, int maxLedgerEvents) {
     }
+
+    public record HistoryBackfill(UUID syncId, String status, int remainingWindows, Instant retryAt) { }
 
     public record Sync(
         UUID syncId, String type, String status, Instant from, Instant to,

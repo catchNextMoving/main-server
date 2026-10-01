@@ -139,6 +139,7 @@ V12는 `chart_window_feature_multi_scale`을 추가한다. raw window 48/72/96/1
 Spring은 짧은 transaction 안에서 `SearchEngineSearchRequest`, `SearchEngineResultsRequest` plain DTO를 만들고, 검색엔진 HTTP 호출은 이 DTO로 수행한다. detached `ChartSearchRequest` entity를 HTTP 경계 밖으로 넘기지 않는다.
 
 Spring은 `chart_search_request.analysis_image_json`에 저장된 임시 analysis 이미지를 `/input-pattern`에 전송한다. `chat_attachment`의 `display` 변형은 사용자 조회용 대표 파일로 유지하며, analysis 이미지 참조가 없을 때만 fallback으로 사용한다. analysis artifact는 검색 job이 더 이상 이미지를 필요로 하지 않으면 best-effort로 삭제한다.
+조건을 만족하는 JPEG/PNG의 원본 분석 바이트 보존 기준은 [분석 이미지 바이트 정책](../image/image-input-policy_ko.md#분석-이미지-바이트-정책)을 따른다.
 listingId는 Spring market catalog 포맷을 사용한다. COIN_M_FUTURES는 `binance-coinm-perp-{symbol}`이며, `binance-coin-futures-{symbol}`는 현재 Spring에서 지원하지 않는다.
 `SearchEngineClient`는 FastAPI/uvicorn 검색엔진 서버와의 multipart 호환성을 위해 `SimpleClientHttpRequestFactory`를 사용한다. `JdkClientHttpRequestFactory`로 되돌릴 때는 실제 검색엔진 서버 통합 smoke test를 먼저 통과해야 한다.
 ```
