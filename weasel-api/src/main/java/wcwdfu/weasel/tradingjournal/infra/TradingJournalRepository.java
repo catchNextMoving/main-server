@@ -219,6 +219,14 @@ public class TradingJournalRepository {
     }
 
     @Transactional
+    public void createQueuedJob(UUID id, long connectionId, String type, Instant from, Instant to,
+                                Instant asOf, List<DownloadWindow> windows) {
+        createJob(id, connectionId, type, from, to);
+        jdbc.update("update trading_sync_job set execution_as_of = ? where id = ?", Timestamp.from(asOf), id);
+        createDownloadWindows(id, windows);
+    }
+
+    @Transactional
     public void createJob(UUID id, long connectionId, String type, Instant from, Instant to) {
         lockConnection(connectionId);
         jdbc.update("""
@@ -321,32 +329,21 @@ public class TradingJournalRepository {
             .filter(java.util.Objects::nonNull).findFirst();
     }
 
-    public List<HistoryResumeJob> findDueHistoryJobs(int limit) {
-        return jdbc.query("""
-            select j.id, j.connection_id, c.user_account_id from trading_sync_job j
-            join trading_exchange_connection c on c.id = j.connection_id
-            where j.status = 'WAITING_QUOTA' and j.archive_retry_at <= current_timestamp
-                and c.status = 'ACTIVE'
-                and not exists (select 1 from trading_sync_job active where active.connection_id = c.id
-                                and active.status in ('QUEUED', 'RUNNING', 'WAITING_RATE_LIMIT'))
-            order by j.archive_retry_at, j.created_at limit ?
-            """, (rs, row) -> new HistoryResumeJob(rs.getObject("id", UUID.class),
-                rs.getLong("connection_id"), rs.getLong("user_account_id")), limit);
-    }
-
     @Transactional
     public boolean claimHistoryJob(UUID jobId, long connectionId, Instant now, boolean retryFailed) {
         if (!"ACTIVE".equals(lockConnection(connectionId)) || findActiveJobId(connectionId).isPresent()) return false;
-        return jdbc.update("""
+        boolean queued = jdbc.update("""
             update trading_sync_job set status = 'QUEUED', completed_at = null,
-                error_code = null, error_permission_types = null, rate_limit_retry_at = null
+                error_code = null, error_permission_types = null, rate_limit_retry_at = null,
+                execution_as_of = ?, available_at = current_timestamp
             where id = ? and connection_id = ? and history_parent_job_id is not null
                 and ((status = 'WAITING_QUOTA' and archive_retry_at <= ?) or (status = 'FAILED' and ?))
-            """, jobId, connectionId, Timestamp.from(now), retryFailed) == 1;
+            """, Timestamp.from(now), jobId, connectionId, Timestamp.from(now), retryFailed) == 1;
+        if (queued && retryFailed) resetArchivePollAttempts(jobId);
+        return queued;
     }
 
     public record HistoryBackfillRecord(UUID id, String status, int remainingWindows, Instant retryAt) { }
-    public record HistoryResumeJob(UUID id, long connectionId, long userAccountId) { }
 
     public List<DownloadWindowRecord> findDownloadWindows(UUID jobId) {
         return jdbc.query("""
@@ -360,19 +357,20 @@ public class TradingJournalRepository {
             ), jobId);
     }
 
-    public boolean resumeJob(UUID jobId) {
-        return jdbc.update("""
+    @Transactional
+    public boolean resumeJob(UUID jobId, Instant asOf) {
+        boolean queued = jdbc.update("""
             update trading_sync_job set status = 'QUEUED', error_code = null,
-                error_permission_types = null, completed_at = null
+                error_permission_types = null, completed_at = null, execution_as_of = ?,
+                available_at = current_timestamp
             where id = ? and status in ('FAILED', 'WAITING_QUOTA')
-            """, jobId) == 1;
+            """, Timestamp.from(asOf), jobId) == 1;
+        if (queued) resetArchivePollAttempts(jobId);
+        return queued;
     }
 
-    public void markJobRunning(UUID jobId) {
-        jdbc.update("""
-            update trading_sync_job set status = 'RUNNING', error_code = null, error_permission_types = null,
-                started_at = current_timestamp, completed_at = null where id = ?
-            """, jobId);
+    private void resetArchivePollAttempts(UUID jobId) {
+        jdbc.update("update trading_async_download_window set poll_attempt_count = 0 where sync_job_id = ?", jobId);
     }
 
     public void waitForRateLimit(UUID jobId, String code, Instant retryAt, Instant asOf) {
@@ -389,34 +387,21 @@ public class TradingJournalRepository {
             .filter(java.util.Objects::nonNull).findFirst();
     }
 
-    public List<RateLimitResumeJob> findDueRateLimitWaits(int limit) {
-        return jdbc.query("""
-            select j.id, j.connection_id, j.sync_type, c.user_account_id,
-                coalesce(j.rate_limit_as_of, j.requested_to) as as_of from trading_sync_job j
-            join trading_exchange_connection c on c.id = j.connection_id
-            where j.status = 'WAITING_RATE_LIMIT' and j.rate_limit_retry_at <= current_timestamp
-            order by j.rate_limit_retry_at, j.created_at limit ?
-            """, (rs, row) -> new RateLimitResumeJob(rs.getObject("id", UUID.class),
-                rs.getLong("connection_id"), rs.getLong("user_account_id"), rs.getString("sync_type"),
-                instant(rs, "as_of")), limit);
-    }
-
-    // Claim only when the worker starts, not when queued in a JVM that may shut down.
-    public boolean claimRateLimitWait(UUID jobId) {
-        return jdbc.update("""
-            update trading_sync_job set status = 'RUNNING', rate_limit_retry_at = null
-            where id = ? and status = 'WAITING_RATE_LIMIT' and rate_limit_retry_at <= current_timestamp
-            """, jobId) == 1;
-    }
-
-    public record RateLimitResumeJob(UUID id, long connectionId, long userAccountId, String type, Instant asOf) { }
-
     public void updateDownload(UUID jobId, String kind, Instant from, String downloadId, String status) {
         jdbc.update("""
             update trading_async_download_window set download_id = coalesce(?, download_id), status = ?,
                 attempt_count = attempt_count + 1, updated_at = current_timestamp
             where sync_job_id = ? and download_kind = ? and range_start = ?
             """, downloadId, status, jobId, kind, Timestamp.from(from));
+    }
+
+    public int recordArchivePoll(UUID jobId, String kind, String downloadId) {
+        return jdbc.queryForObject("""
+            update trading_async_download_window set poll_attempt_count = poll_attempt_count + 1,
+                updated_at = current_timestamp
+            where sync_job_id = ? and download_kind = ? and download_id = ? and status = 'POLLING'
+            returning poll_attempt_count
+            """, Integer.class, jobId, kind, downloadId);
     }
 
     public void addImportedCounts(UUID jobId, int fills, int ledger, int deposits, int withdrawals) {
@@ -1609,8 +1594,8 @@ public class TradingJournalRepository {
         if (inserted != 1) throw new IllegalStateException("Partial sync has no pending history windows.");
         jdbc.update("""
             insert into trading_async_download_window (sync_job_id, download_kind, range_start, range_end,
-                download_id, status, attempt_count, next_poll_at, expires_at, last_error_code, created_at, updated_at)
-            select ?, download_kind, range_start, range_end, download_id, status, attempt_count,
+                download_id, status, attempt_count, poll_attempt_count, next_poll_at, expires_at, last_error_code, created_at, updated_at)
+            select ?, download_kind, range_start, range_end, download_id, status, attempt_count, poll_attempt_count,
                 next_poll_at, expires_at, last_error_code, current_timestamp, current_timestamp
             from trading_async_download_window where sync_job_id = ? and status <> 'IMPORTED'
             """, historyId, jobId);

@@ -91,7 +91,7 @@ class TradingJournalRetentionIntegrationTest {
                 new DownloadWindow("INCOME", oldest, from.minusMillis(1))));
             repository.updateDownload(jobId, "TRADE", from, "done", "IMPORTED");
             repository.updateDownload(jobId, "INCOME", oldest, "already-requested", "POLLING");
-            repository.markJobRunning(jobId);
+            jdbc.update("update trading_sync_job set status = 'RUNNING' where id = ?", jobId);
 
             Instant retryAt = Instant.parse("2026-10-01T00:00:00Z");
             UUID historyId = repository.completePartiallyAndDeferHistory(jobId, connectionId, from, to, retryAt);
@@ -145,14 +145,16 @@ class TradingJournalRetentionIntegrationTest {
             TransactionTemplate transaction = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
             UUID historyId = transaction.execute(status -> repository.completePartiallyAndDeferHistory(
                 sourceId, connectionId, null, now, now.minusSeconds(1)));
-            assertThat(repository.findDueHistoryJobs(20)).extracting(job -> job.id()).containsExactly(historyId);
+            var jobs = new TradingJournalJobRepository(jdbc,
+                new org.springframework.jdbc.datasource.DataSourceTransactionManager(jdbc.getDataSource()),
+                java.time.Duration.ofSeconds(120), java.time.Duration.ofSeconds(20));
             CountDownLatch ready = new CountDownLatch(2);
             CountDownLatch start = new CountDownLatch(1);
             try (var workers = Executors.newFixedThreadPool(2)) {
                 java.util.concurrent.Callable<Boolean> claim = () -> {
                     ready.countDown();
                     start.await();
-                    return transaction.execute(status -> repository.claimHistoryJob(historyId, connectionId, now, false));
+                    return jobs.claimNext(UUID.randomUUID().toString()).isPresent();
                 };
                 var first = workers.submit(claim);
                 var second = workers.submit(claim);
