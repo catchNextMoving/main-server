@@ -4,7 +4,6 @@ import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.net.MalformedURLException;
 import java.nio.file.Files;
@@ -18,14 +17,11 @@ import java.util.HexFormat;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
-import javax.imageio.ImageReader;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
-import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.ImageOutputStream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -112,27 +108,15 @@ public class LocalChatAttachmentStorage implements ChatAttachmentStorage {
 
     @Override
     public StoredChatAttachment storeImage(Long userId, MultipartFile file, ImageStorageOptions options) {
-        if (file == null || file.isEmpty()) {
-            throw invalidRequest("Image file is required.", Map.of("parameter", "file"));
-        }
-        if (file.getSize() > maxImageBytes) {
-            throw invalidRequest("Image file is too large.", Map.of("maxImageBytes", maxImageBytes));
-        }
-
-        String originalMimeType = normalizedMimeType(file.getContentType());
-        if (!isSupportedMimeType(originalMimeType)) {
-            throw invalidRequest("Only PNG and JPEG image attachments are supported.", Map.of("mimeType", file.getContentType()));
-        }
+        ImageUploadValidator.Image validated = ImageUploadValidator.validate(file, maxImageBytes, maxPixelCount);
+        String originalMimeType = validated.mimeType();
 
         List<String> writtenStorageKeys = new ArrayList<>();
         try {
             boolean createHighQualityVariant = options != null && options.createHighQualityVariant();
-            byte[] originalBytes = file.getBytes();
-            if (originalBytes.length > maxImageBytes) {
-                throw invalidRequest("Image file is too large.", Map.of("maxImageBytes", maxImageBytes));
-            }
+            byte[] originalBytes = validated.bytes();
             int orientation = exifOrientation(originalBytes, originalMimeType);
-            BufferedImage originalImage = normalizeOrientation(decode(originalBytes, originalMimeType), orientation);
+            BufferedImage originalImage = normalizeOrientation(validated.decoded(), orientation);
 
             int originalWidth = originalImage.getWidth();
             int originalHeight = originalImage.getHeight();
@@ -237,55 +221,6 @@ public class LocalChatAttachmentStorage implements ChatAttachmentStorage {
         }
     }
 
-    private BufferedImage decode(byte[] bytes, String mimeType) {
-        try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
-            Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
-            if (!readers.hasNext()) {
-                throw invalidRequest("Image file could not be decoded.", Map.of("mimeType", mimeType));
-            }
-            ImageReader reader = readers.next();
-            try {
-                String format = reader.getFormatName().toLowerCase(Locale.ROOT);
-                String decodedMimeType = switch (format) {
-                    case "jpeg", "jpg" -> "image/jpeg";
-                    case "png" -> "image/png";
-                    default -> null;
-                };
-                if (!mimeType.equals(decodedMimeType)) {
-                    throw invalidRequest("Image format does not match its MIME type.", Map.of("mimeType", mimeType));
-                }
-                if ("image/png".equals(mimeType) && pngChunkOffset(bytes, "acTL") >= 0) {
-                    throw invalidRequest("Animated image attachments are not supported.", Map.of("mimeType", mimeType));
-                }
-                reader.setInput(input);
-                long pixelCount = Math.multiplyExact((long) reader.getWidth(0), (long) reader.getHeight(0));
-                if (pixelCount > maxPixelCount) {
-                    throw invalidRequest("Image dimensions are too large.",
-                        Map.of("maxPixelCount", maxPixelCount, "pixelCount", pixelCount));
-                }
-                return reader.read(0);
-            } finally {
-                reader.dispose();
-            }
-        } catch (ChatApiException exception) {
-            throw exception;
-        } catch (Exception exception) {
-            throw invalidRequest("Image file could not be decoded.", Map.of("mimeType", mimeType));
-        }
-    }
-
-    private int pngChunkOffset(byte[] bytes, String type) {
-        int offset = 8;
-        while (offset + 12L <= bytes.length) {
-            long length = readUnsignedInt(bytes, offset, false);
-            if (offset + 12L + length > bytes.length) return -1;
-            if (bytes[offset + 4] == type.charAt(0) && bytes[offset + 5] == type.charAt(1)
-                && bytes[offset + 6] == type.charAt(2) && bytes[offset + 7] == type.charAt(3)) return offset;
-            offset += (int) (12L + length);
-        }
-        return -1;
-    }
-
     private EncodedImage analysisImage(
         byte[] originalBytes,
         String mimeType,
@@ -357,7 +292,7 @@ public class LocalChatAttachmentStorage implements ChatAttachmentStorage {
 
     private int exifOrientation(byte[] bytes, String mimeType) {
         if ("image/png".equals(mimeType)) {
-            int offset = pngChunkOffset(bytes, "eXIf");
+            int offset = ImageUploadValidator.pngChunkOffset(bytes, "eXIf");
             return offset < 0 ? 1 : tiffOrientation(bytes, offset + 8, (int) readUnsignedInt(bytes, offset, false));
         }
         if (!"image/jpeg".equals(mimeType) || bytes.length < 4) {
@@ -730,14 +665,6 @@ public class LocalChatAttachmentStorage implements ChatAttachmentStorage {
             throw invalidRequest("Invalid storageKey.", Map.of("parameter", "storageKey"));
         }
         return resolved;
-    }
-
-    private String normalizedMimeType(String mimeType) {
-        return mimeType == null ? null : mimeType.trim().toLowerCase(Locale.ROOT);
-    }
-
-    private boolean isSupportedMimeType(String mimeType) {
-        return "image/png".equals(mimeType) || "image/jpeg".equals(mimeType);
     }
 
     private float quality(int configuredQuality, int defaultQuality) {

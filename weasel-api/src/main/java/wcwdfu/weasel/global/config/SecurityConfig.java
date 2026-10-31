@@ -63,6 +63,7 @@ public class SecurityConfig {
                     "/actuator/health/readiness"
                 ).permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/public/**").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/v1/public/chart-search").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/market/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/community/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/auth/me").permitAll()
