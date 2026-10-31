@@ -63,6 +63,8 @@ ref: main
 - 계정당 SSE 연결 한도는 `CHART_SEARCH_STREAM_MAX_CONNECTIONS_PER_USER`(기본 4), 점유 lease는 `CHART_SEARCH_STREAM_CONNECTION_LEASE_MILLIS`(기본 60000ms)로 지정한다. 기존 session-event Redis의 `CHART_SEARCH_STREAM_CONNECTION_NAMESPACE`(기본 `weasel:chart-search:connections`)를 Blue/Green이 동일하게 사용한다. heartbeat 주기보다 긴 lease를 설정하고 Nginx는 `Last-Event-ID`를 보존한다. 상세 동작은 [API 다중 인스턴스 런타임](API_MULTI_INSTANCE_RUNTIME_ko.md#sse-연결-수와-재연결-소유권)을 따른다.
 - USER 검색 한도는 `CHART_SEARCH_USER_MAX_REQUESTS`(기본 20), `CHART_SEARCH_RATE_LIMIT_WINDOW_SECONDS`(기본 3600)로 주입한다. 두 값은 양수이며 Blue/Green에 동일하게 적용한다. 생략하면 기본값으로 제한하고 공용 DB의 검색 이력으로 사용량을 판정한다. Nginx의 IP별 요청 속도 제한과는 별개다.
 
+비회원 랜딩 검색은 [비회원 검색 API의 운영 설정](../search/guest-chart-search_ko.md#운영-설정)을 따른다. Blue/Green에 동일한 `GUEST_SEARCH_*` 제한을 적용하고 실제 연결 프록시를 `GUEST_SEARCH_TRUSTED_PROXIES`에 지정한다. `/api/v1/public/chart-search`의 프록시 응답 대기는 검색 예산보다 길게 설정한다(기본 예산 120초에서는 150초 이상).
+
 ### 매매일지 Binance 제한기 배포
 
 - 제한기가 없는 구버전 프로세스의 요청은 새 코드로 제어할 수 없다. 같은 IP의 API·Batch 호출 모두 공용 제한기를 사용해야 한다.

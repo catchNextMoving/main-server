@@ -23,7 +23,6 @@ import wcwdfu.weasel.search.config.ChartSearchExecutionIdentity;
 import wcwdfu.weasel.search.config.ChartSearchExecutionProperties;
 import wcwdfu.weasel.search.domain.ChartSearchEffectiveOptions;
 import wcwdfu.weasel.search.domain.ChartSearchErrorCode;
-import wcwdfu.weasel.search.domain.ChartSearchInputPattern;
 import wcwdfu.weasel.search.domain.ChartSearchRequest;
 import wcwdfu.weasel.search.domain.ChartSearchRequestStatus;
 import wcwdfu.weasel.search.domain.ChartSearchResultSet;
@@ -131,17 +130,17 @@ public class ChartSearchJobService {
                 completeWithFailedResponse(searchRequestId, inputPatternResponse);
                 return;
             }
-            requireProgressivePayload(
+            ChartSearchProgressiveContract.requirePayload(
                 inputPatternResponse,
                 "input_pattern",
                 ChartSearchResultPayloadMapper.inputPattern(inputPatternResponse)
             );
-            requireProgressivePayload(
+            ChartSearchProgressiveContract.requirePayload(
                 inputPatternResponse,
                 "search_context",
                 ChartSearchResultPayloadMapper.searchContext(inputPatternResponse)
             );
-            validateEffectiveOptionsContract(inputPatternResponse);
+            ChartSearchProgressiveContract.validateEffectiveOptions(inputPatternResponse);
             List<String> missingScopedMetadata = ChartSearchScopeMetadataValidator.missingRequiredMetadata(
                 input.request(),
                 ChartSearchResultPayloadMapper.inputPattern(inputPatternResponse)
@@ -170,61 +169,12 @@ public class ChartSearchJobService {
                 completeWithFailedResponse(searchRequestId, resultsResponse);
                 return;
             }
-            requireProgressivePayload(resultsResponse, "result_set", resultsResponse.resultSet());
+            ChartSearchProgressiveContract.requirePayload(resultsResponse, "result_set", resultsResponse.resultSet());
 
             completeWithResults(searchRequestId, resultsResponse);
         } finally {
             cleanupRejectedImage(searchRequestId);
             deleteAnalysisImage(searchRequestId, input.analysisImage());
-        }
-    }
-
-    private void requireProgressivePayload(
-        SearchEngineSearchResponse response,
-        String fieldName,
-        ChartSearchInputPattern payload
-    ) {
-        if (payload == null) {
-            throw missingProgressivePayload(response, fieldName);
-        }
-    }
-
-    private void requireProgressivePayload(
-        SearchEngineSearchResponse response,
-        String fieldName,
-        Map<String, Object> payload
-    ) {
-        if (payload == null || payload.isEmpty()) {
-            throw missingProgressivePayload(response, fieldName);
-        }
-    }
-
-    private IllegalStateException missingProgressivePayload(
-        SearchEngineSearchResponse response,
-        String fieldName
-    ) {
-        return new IllegalStateException(
-            "Search engine response for request %s is missing %s."
-                .formatted(response.requestId(), fieldName)
-        );
-    }
-
-    private void validateEffectiveOptionsContract(SearchEngineSearchResponse response) {
-        ChartSearchEffectiveOptions effectiveOptions = response.effectiveSearchOptions();
-        String effectiveOptionsHash = normalizeBlankToNull(response.effectiveSearchOptionsHash());
-        if (effectiveOptions == null && effectiveOptionsHash == null) {
-            return;
-        }
-        if (effectiveOptions == null || effectiveOptionsHash == null) {
-            throw new IllegalStateException(
-                "Search engine effective options and hash must be returned together."
-            );
-        }
-        Object contextHash = response.searchContext().get("effectiveSearchOptionsHash");
-        if (!effectiveOptionsHash.equals(contextHash)) {
-            throw new IllegalStateException(
-                "Search engine effective options hash does not match search context."
-            );
         }
     }
 

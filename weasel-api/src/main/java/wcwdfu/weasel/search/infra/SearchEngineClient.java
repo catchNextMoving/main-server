@@ -30,6 +30,7 @@ public class SearchEngineClient {
 
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
+    private final Duration connectTimeout;
 
     public SearchEngineClient(
         SearchEngineProperties properties,
@@ -37,6 +38,7 @@ public class SearchEngineClient {
         ObservationRegistry observationRegistry
     ) {
         this.objectMapper = objectMapper;
+        this.connectTimeout = properties.connectTimeout();
         this.restClient = RestClient.builder()
             .observationRegistry(observationRegistry)
             .baseUrl(properties.baseUrl())
@@ -67,15 +69,47 @@ public class SearchEngineClient {
     }
 
     public SearchEngineSearchResponse results(SearchEngineResultsRequest request) {
+        return executeProgressive(() -> results(restClient, request));
+    }
+
+    /** A guest HTTP request has one shared time budget and never automatically repeats an engine call. */
+    public SearchEngineSearchResponse inputPatternOnce(
+        SearchEngineSearchRequest request, String filename, StoredChatAttachmentContent image, Duration remaining
+    ) {
+        return executeOnce(() -> multipartSearch(clientWithin(remaining), "/api/v1/searches/input-pattern",
+            request, filename, image, idempotencyKey(request.requestId(), "input-pattern")));
+    }
+
+    public SearchEngineSearchResponse resultsOnce(SearchEngineResultsRequest request, Duration remaining) {
+        return executeOnce(() -> results(clientWithin(remaining), request));
+    }
+
+    private SearchEngineSearchResponse results(RestClient client, SearchEngineResultsRequest request) {
         String idempotencyKey = idempotencyKey(request.requestId(), "results");
-        return executeProgressive(() -> restClient.post()
+        return client.post()
                 .uri("/api/v1/searches/results")
                 .contentType(MediaType.APPLICATION_JSON)
                 .header("Idempotency-Key", idempotencyKey)
                 .body(request)
                 .retrieve()
-                .body(SearchEngineSearchResponse.class)
-        );
+                .body(SearchEngineSearchResponse.class);
+    }
+
+    private RestClient clientWithin(Duration remaining) {
+        if (remaining.toMillis() < 2) throw SearchEngineRequestException.timeout(new IllegalStateException("Search time budget expired."));
+        Duration connect = Duration.ofMillis(Math.min(connectTimeout.toMillis(), remaining.toMillis() / 2));
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(connect);
+        factory.setReadTimeout(remaining.minus(connect));
+        return restClient.mutate().requestFactory(factory).build();
+    }
+
+    private SearchEngineSearchResponse executeOnce(Supplier<SearchEngineSearchResponse> operation) {
+        try {
+            return operation.get();
+        } catch (RestClientException exception) {
+            throw translate(exception);
+        }
     }
 
     private SearchEngineSearchResponse multipartSearch(
@@ -106,11 +140,18 @@ public class SearchEngineClient {
         StoredChatAttachmentContent imageContent,
         String idempotencyKey
     ) {
+        return multipartSearch(restClient, uri, request, imageFilename, imageContent, idempotencyKey);
+    }
+
+    private SearchEngineSearchResponse multipartSearch(
+        RestClient client, String uri, SearchEngineSearchRequest request, String imageFilename,
+        StoredChatAttachmentContent imageContent, String idempotencyKey
+    ) {
         MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
         body.add("request", jsonPart(request));
         body.add("image", imagePart(imageFilename, imageContent));
 
-        RestClient.RequestBodySpec requestSpec = restClient.post()
+        RestClient.RequestBodySpec requestSpec = client.post()
             .uri(uri)
             .contentType(MediaType.MULTIPART_FORM_DATA);
         if (idempotencyKey != null) {

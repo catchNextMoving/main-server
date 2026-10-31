@@ -3,7 +3,6 @@ package wcwdfu.weasel.search.infra;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.cfg.DateTimeFeature;
 import tools.jackson.databind.json.JsonMapper;
 import com.sun.net.httpserver.HttpExchange;
@@ -53,6 +52,37 @@ import wcwdfu.weasel.user.account.domain.UserAccount;
 import wcwdfu.weasel.user.account.domain.AccountTier;
 
 class SearchEngineClientTest {
+
+    @Test
+    void guestCallsDoNotRetryRetryableFailures() throws IOException {
+        AtomicInteger attempts = new AtomicInteger();
+        try (TestSearchEngineServer server = TestSearchEngineServer.start(exchange -> {
+            attempts.incrementAndGet();
+            respond(exchange, 503, "{\"error\":{\"code\":\"IDEMPOTENCY_STORE_UNAVAILABLE\",\"message\":\"offline\"}}");
+        })) {
+            var client = client(server);
+            assertThatThrownBy(() -> client.inputPatternOnce(SearchEngineSearchRequest.forGuest("guest-test", "v1"),
+                "chart.png", imageContent(), java.time.Duration.ofSeconds(2))).isInstanceOf(SearchEngineRequestException.class);
+            assertThat(attempts.get()).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void guestReadTimeoutUsesRemainingBudgetWithoutRetry() throws IOException {
+        AtomicInteger attempts = new AtomicInteger();
+        try (TestSearchEngineServer server = TestSearchEngineServer.start(exchange -> {
+            attempts.incrementAndGet();
+            delay(250);
+            respond(exchange, 200, "{\"status\":\"not_found\",\"request_id\":\"guest-test\"}");
+        })) {
+            var client = client(server);
+            assertThatThrownBy(() -> client.resultsOnce(new SearchEngineResultsRequest("guest-test", AccountTier.FREE,
+                null, Map.of(), null), java.time.Duration.ofMillis(100)))
+                .isInstanceOfSatisfying(SearchEngineRequestException.class, error ->
+                    assertThat(error.publicErrorCode()).isEqualTo(ChartSearchErrorCode.SEARCH_ENGINE_TIMEOUT));
+            assertThat(attempts.get()).isEqualTo(1);
+        }
+    }
 
     @ParameterizedTest
     @CsvSource({"true", "false"})
