@@ -1,5 +1,7 @@
 # Chart Image Search Pipeline
 
+The persistence and SSE flow below applies to member workspace searches. See [Guest search API](guest-chart-search.md) for the one-response landing-page flow.
+
 ## Input Policy
 ```text
 image: required

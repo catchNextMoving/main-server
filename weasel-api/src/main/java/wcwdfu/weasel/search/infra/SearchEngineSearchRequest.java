@@ -42,6 +42,17 @@ public record SearchEngineSearchRequest(
     private static final String DEFAULT_SEARCH_PROFILE = "fixed_window";
     private static final String DEFAULT_DISTANCE_METRIC = "l2";
 
+    public static SearchEngineSearchRequest forGuest(String requestId, String engineId) {
+        var filters = new ChartSearchEffectiveOptions.Filters(
+            List.of(), "EXACT_TIMEFRAME", "ANY_SYMBOL", "ANY_ASSET_CLASS", "ANY", "ANY",
+            null, null, List.of(), null, null, null, null
+        );
+        return new SearchEngineSearchRequest(
+            requestId, AccountTier.FREE, engineId, null, null, null, null, null, null, null, null,
+            searchOptions(Map.of(), 20, filters)
+        );
+    }
+
     public static SearchEngineSearchRequest from(ChartSearchRequest request) {
         Map<String, Object> settings = settings(request);
         return new SearchEngineSearchRequest(
@@ -99,12 +110,18 @@ public record SearchEngineSearchRequest(
         ChartSearchRequest request,
         Map<String, Object> settings
     ) {
+        return searchOptions(settings, request.getResultLimit(), filters(request, settings));
+    }
+
+    private static ChartSearchEffectiveOptions searchOptions(
+        Map<String, Object> settings, int resultLimit, ChartSearchEffectiveOptions.Filters filters
+    ) {
         return new ChartSearchEffectiveOptions(
             stringValue(settings, DEFAULT_SEARCH_PROFILE, "search_options", "searchProfile", "search_profile"),
             optionalIntValue(settings, "search_options", "windowSize", "window_size"),
             stringValue(settings, DEFAULT_DISTANCE_METRIC, "search_options", "distanceMetric", "distance_metric"),
-            intValue(settings, request.getResultLimit(), "search_options", "topK", "top_k"),
-            filters(request, settings),
+            intValue(settings, resultLimit, "search_options", "topK", "top_k"),
+            filters,
             rerankWeights(settings)
         );
     }

@@ -9,13 +9,15 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import wcwdfu.weasel.chat.api.response.ChatErrorResponse;
 import wcwdfu.weasel.chat.service.ChatApiException;
 import wcwdfu.weasel.search.api.ChartSearchController;
+import wcwdfu.weasel.search.api.GuestChartSearchController;
 
-@RestControllerAdvice(assignableTypes = {ChatController.class, ChartSearchController.class})
+@RestControllerAdvice(assignableTypes = {ChatController.class, ChartSearchController.class, GuestChartSearchController.class})
 public class ChatApiExceptionHandler {
 
     @ExceptionHandler(ChatApiException.class)
     public ResponseEntity<ChatErrorResponse> handleChatApiException(ChatApiException exception) {
         ResponseEntity.BodyBuilder response = ResponseEntity.status(exception.getStatus())
+            .header(HttpHeaders.CACHE_CONTROL, "no-store")
             .contentType(MediaType.APPLICATION_JSON);
         if ((exception.getStatus() == HttpStatus.TOO_MANY_REQUESTS
             || exception.getStatus() == HttpStatus.SERVICE_UNAVAILABLE)
