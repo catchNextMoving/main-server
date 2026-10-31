@@ -50,6 +50,14 @@ class ChartWindowFeatureSymbolWriterIntegrationTest {
             var dataSource = new SingleConnectionDataSource(observed, true);
             var jdbc = new JdbcTemplate(dataSource);
             // Session-local empty tables shadow the production names. They disappear when the connection closes.
+            jdbc.execute("""
+                create function pg_temp.chart_window_price_embedding_v2(source_embedding vector)
+                returns vector language sql immutable strict parallel safe as $$
+                    select array_agg(component order by position)::vector
+                    from unnest(source_embedding::real[]) with ordinality as channels(component, position)
+                    where (position - 1) % 4 = 0
+                $$
+                """);
             for (int size : new int[] {12, 24}) {
                 jdbc.execute("""
                     create temporary table chart_window_feature_fixed_%d (
@@ -60,6 +68,15 @@ class ChartWindowFeatureSymbolWriterIntegrationTest {
                         avg_quote_volume numeric, max_quote_volume numeric, total_quote_volume numeric,
                         volume_spike_ratio double precision, volume_trend_slope double precision,
                         created_at timestamptz, updated_at timestamptz,
+                        primary key(market_symbol_id, interval_code, window_start_time, feature_version)
+                    )
+                    """.formatted(size));
+                jdbc.execute("""
+                    create temporary table chart_window_price_feature_v2_%d (
+                        market_symbol_id bigint not null, exchange text, market_type text, symbol text,
+                        interval_code text not null, window_size integer, window_start_time timestamptz not null,
+                        window_end_time timestamptz, feature_version text not null, price_embedding vector(1),
+                        source_created_at timestamptz, source_updated_at timestamptz, updated_at timestamptz,
                         primary key(market_symbol_id, interval_code, window_start_time, feature_version)
                     )
                     """.formatted(size));
