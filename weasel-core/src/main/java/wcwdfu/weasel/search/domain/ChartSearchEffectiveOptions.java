@@ -54,6 +54,7 @@ public record ChartSearchEffectiveOptions(
     ) {
     }
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     @JsonIgnoreProperties(ignoreUnknown = false)
     public record RerankWeights(
         @JsonProperty("price_shape")

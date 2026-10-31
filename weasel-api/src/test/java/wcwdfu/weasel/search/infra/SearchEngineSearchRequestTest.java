@@ -12,6 +12,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.util.ReflectionTestUtils;
 import wcwdfu.weasel.chat.domain.ChatAttachment;
 import wcwdfu.weasel.chat.domain.ChatAttachmentType;
@@ -222,6 +223,86 @@ class SearchEngineSearchRequestTest {
                 0.15,
                 0.05
             ));
+    }
+
+    @Test
+    void v2OmitsUnspecifiedWeightsSoTheEngineOwnsDefaults() {
+        for (Map<String, Object> settings : java.util.List.of(Map.<String, Object>of(),
+            Map.<String, Object>of("search_options", Map.of("rerank_weights", Map.of())))) {
+            ChartSearchRequest request = request(settings);
+            ReflectionTestUtils.setField(request, "searchEngineId", "v2");
+            JsonNode json = OBJECT_MAPPER.valueToTree(SearchEngineSearchRequest.from(request));
+            assertThat(json.path("search_pipeline_version").asText()).isEqualTo("v2");
+            assertThat(json.path("search_options").has("rerank_weights")).isFalse();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"rerank_weights", "rerankWeights"})
+    void v2SendsOnlyExplicitWeightsIncludingZeroForBothNamingStyles(String weightsKey) {
+        boolean snakeCase = weightsKey.equals("rerank_weights");
+        ChartSearchRequest request = request(Map.of("search_options", Map.of(weightsKey,
+            Map.of(snakeCase ? "price_shape" : "priceShape", 0.0,
+                snakeCase ? "volume_pattern" : "volumePattern", 0.4))));
+        ReflectionTestUtils.setField(request, "searchEngineId", "v2");
+
+        JsonNode weights = OBJECT_MAPPER.valueToTree(SearchEngineSearchRequest.from(request))
+            .path("search_options").path("rerank_weights");
+
+        assertThat(weights.size()).isEqualTo(2);
+        assertThat(weights.path("price_shape").asDouble()).isZero();
+        assertThat(weights.path("volume_pattern").asDouble()).isEqualTo(0.4);
+        assertThat(weights.has("candle_shape")).isFalse();
+        assertThat(weights.has("wick")).isFalse();
+        assertThat(weights.has("volatility")).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"v1", "v2"})
+    void preservesEveryExplicitWeightIncludingZero(String engineId) {
+        ChartSearchRequest request = request(Map.of("search_options", Map.of("rerank_weights",
+            Map.of("price_shape", 0.0, "candle_shape", 0.2, "wick", 0.3,
+                "volume_pattern", 0.4, "volatility", 0.1))));
+        ReflectionTestUtils.setField(request, "searchEngineId", engineId);
+        var weights = SearchEngineSearchRequest.from(request).searchOptions().rerankWeights();
+        assertThat(weights).isEqualTo(new wcwdfu.weasel.search.domain.ChartSearchEffectiveOptions.RerankWeights(
+            0.0, 0.2, 0.3, 0.4, 0.1));
+    }
+
+    @Test
+    void v1KeepsLegacyDefaultsForMissingAndPartialWeights() {
+        var defaults = new wcwdfu.weasel.search.domain.ChartSearchEffectiveOptions.RerankWeights(
+            0.3, 0.3, 0.2, 0.15, 0.05);
+        assertThat(SearchEngineSearchRequest.from(request(Map.of())).searchOptions().rerankWeights()).isEqualTo(defaults);
+        ChartSearchRequest partial = request(Map.of("search_options",
+            Map.of("rerank_weights", Map.of("price_shape", 0.0))));
+        assertThat(SearchEngineSearchRequest.from(partial).searchOptions().rerankWeights())
+            .isEqualTo(new wcwdfu.weasel.search.domain.ChartSearchEffectiveOptions.RerankWeights(
+                0.0, 0.3, 0.2, 0.15, 0.05));
+    }
+
+    @Test
+    void resultsReuseEffectiveWeightsAndHashInsteadOfResolvingDefaultsAgain() {
+        ChartSearchRequest request = request(Map.of());
+        ReflectionTestUtils.setField(request, "searchEngineId", "v2");
+        var initial = SearchEngineSearchRequest.from(request).searchOptions();
+        assertThat(initial.rerankWeights()).isNull();
+        var effective = new wcwdfu.weasel.search.domain.ChartSearchEffectiveOptions(
+            initial.searchProfile(), 48, initial.distanceMetric(), initial.topK(), initial.filters(),
+            new wcwdfu.weasel.search.domain.ChartSearchEffectiveOptions.RerankWeights(0.50, 0.07, 0.07, 0.30, 0.06));
+        request.attachEffectiveSearchOptions(effective, "engine-effective-hash");
+        request.attachSearchContext(Map.of("effectiveSearchOptionsHash", "engine-effective-hash"));
+
+        var results = SearchEngineResultsRequest.from(request);
+        assertThat(results.searchOptions()).isSameAs(effective);
+        assertThat(results.searchContext()).containsEntry("effectiveSearchOptionsHash", request.getEffectiveSearchOptionsHash());
+        JsonNode weights = OBJECT_MAPPER.valueToTree(results).path("search_options").path("rerank_weights");
+        assertThat(weights.size()).isEqualTo(5);
+        assertThat(weights.path("price_shape").asDouble()).isEqualTo(0.50);
+        assertThat(weights.path("volume_pattern").asDouble()).isEqualTo(0.30);
+        assertThat(weights.path("candle_shape").asDouble()).isEqualTo(0.07);
+        assertThat(weights.path("wick").asDouble()).isEqualTo(0.07);
+        assertThat(weights.path("volatility").asDouble()).isEqualTo(0.06);
     }
 
     private ChartSearchRequest request(Map<String, Object> searchSettingsJson) {
