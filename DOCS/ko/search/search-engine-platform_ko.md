@@ -1,6 +1,6 @@
 # 검색엔진 플랫폼
 
-배포 가능한 공통 플랫폼은 요청마다 검색엔진을 선택하되, 아직 승인되지 않은 실험용 엔진 구현을 `develop`이나 `main`에 포함하지 않는다.
+공통 플랫폼은 요청마다 V1 또는 명시적으로 승격한 V2를 선택한다. 승인되지 않은 실험 엔진 구현은 develop/main과 분리한다.
 
 ## 계약
 
@@ -11,11 +11,13 @@
 - 등록된 엔진은 활성 상태이고 필요한 artifact 수만큼 `ACTIVE` 상태가 충족돼야 선택할 수 있다.
 - 접수 후 다른 엔진으로 조용히 우회하지 않는다.
 
+비회원 접수를 포함한 기본 엔진 경로도 enabled·준비 상태를 검사한다. 준비되지 않은 기본 엔진은 `CHAT_SEARCH_ENGINE_VERSION_UNAVAILABLE`로 거부하며 운영자가 정상 기본값을 명시적으로 복구해야 한다. V2 전용 V52 스키마와 별도 운영 작업은 [검색 V2 운영](search-v2-operations_ko.md)을 따르고 범용 V40 registry는 변경하지 않는다.
+
 `search_engine_definition`은 엔진 식별자와 선택 정책을 관리한다. `search_engine_artifact_build`는 범용 생명주기 상태만 관리한다. 엔진별 테이블, 벡터 차원, 파티션, 백필, 인덱스, 점수 정책은 이 배포 migration에 넣지 않는다.
 
 ## 브랜치 경계
 
-- `develop -> main`에는 registry, 요청 라우팅 계약, ADMIN catalog, 범용 artifact 생명주기만 둔다.
+- `develop -> main`에는 registry·요청 라우팅·ADMIN catalog·범용 artifact 생명주기와 명시적으로 검토해 승격한 엔진·migration을 둔다.
 - `local`은 로컬 전용 검색엔진의 통합 브랜치다.
 - `experiment/*`는 `local`에서 만들고 `local`로 병합한다.
 - `develop`의 변경을 `local`로 동기화하되, `local` 전체를 `develop`로 병합하지 않는다.

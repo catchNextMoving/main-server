@@ -8,9 +8,11 @@ import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Properties;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -29,7 +31,8 @@ class ChartWindowFeatureSymbolWriterIntegrationTest {
         properties.setProperty("user", System.getenv("DB_LOCAL_USERNAME"));
         properties.setProperty("password", System.getenv("DB_LOCAL_PASSWORD"));
         properties.setProperty("reWriteBatchedInserts", "true");
-        try (Connection connection = DriverManager.getConnection(System.getenv("DB_LOCAL_URL"), properties)) {
+        try (Connection connection = DriverManager.getConnection(System.getenv("DB_LOCAL_URL"), properties);
+             var ignored = isolatedSchema(connection)) {
             var commits = new AtomicInteger();
             var rollbacks = new AtomicInteger();
             var insertStatements = new AtomicInteger();
@@ -50,6 +53,14 @@ class ChartWindowFeatureSymbolWriterIntegrationTest {
             var dataSource = new SingleConnectionDataSource(observed, true);
             var jdbc = new JdbcTemplate(dataSource);
             // Session-local empty tables shadow the production names. They disappear when the connection closes.
+            jdbc.execute("""
+                create function chart_window_price_embedding_v2(source_embedding vector)
+                returns vector language sql immutable strict parallel safe as $$
+                    select array_agg(component order by position)::vector
+                    from unnest(source_embedding::real[]) with ordinality as channels(component, position)
+                    where (position - 1) % 4 = 0
+                $$
+                """);
             for (int size : new int[] {12, 24}) {
                 jdbc.execute("""
                     create temporary table chart_window_feature_fixed_%d (
@@ -60,6 +71,15 @@ class ChartWindowFeatureSymbolWriterIntegrationTest {
                         avg_quote_volume numeric, max_quote_volume numeric, total_quote_volume numeric,
                         volume_spike_ratio double precision, volume_trend_slope double precision,
                         created_at timestamptz, updated_at timestamptz,
+                        primary key(market_symbol_id, interval_code, window_start_time, feature_version)
+                    )
+                    """.formatted(size));
+                jdbc.execute("""
+                    create temporary table chart_window_price_feature_v2_%d (
+                        market_symbol_id bigint not null, exchange text, market_type text, symbol text,
+                        interval_code text not null, window_size integer, window_start_time timestamptz not null,
+                        window_end_time timestamptz, feature_version text not null, price_embedding vector(1),
+                        source_created_at timestamptz, source_updated_at timestamptz, updated_at timestamptz,
                         primary key(market_symbol_id, interval_code, window_start_time, feature_version)
                     )
                     """.formatted(size));
@@ -116,6 +136,7 @@ class ChartWindowFeatureSymbolWriterIntegrationTest {
             assertThat(insertStatements.get()).isEqualTo(3);
             assertThat(commits.get()).isEqualTo(priorCommits + 1);
             assertThat(jdbc.queryForObject("select count(*) from chart_window_feature_fixed_12 where market_symbol_id between 100 and 300 and price_change_pct=market_symbol_id and embedding='[1,2,3]'::vector", Integer.class)).isEqualTo(201);
+            assertThat(jdbc.queryForObject("select count(*) from chart_window_price_feature_v2_12 where market_symbol_id between 100 and 300 and price_embedding='[1]'::vector", Integer.class)).isEqualTo(201);
 
             var skipTarget = new ChartWindowFeatureSymbolWriter(rangeWriter);
             org.springframework.test.util.ReflectionTestUtils.setField(skipTarget, "skipEmptyDeletes", true);
@@ -133,6 +154,20 @@ class ChartWindowFeatureSymbolWriterIntegrationTest {
             assertThat(deleteStatements.get()).isEqualTo(1);
             assertThat(jdbc.queryForObject("select price_change_pct from chart_window_feature_fixed_12 where market_symbol_id=500", Double.class)).isEqualTo(9);
         }
+    }
+
+    private AutoCloseable isolatedSchema(Connection connection) throws SQLException {
+        String schema = "feature_writer_" + UUID.randomUUID().toString().replace("-", "");
+        try (var statement = connection.createStatement()) {
+            statement.execute("create schema " + schema);
+            statement.execute("set search_path to " + schema + ", public");
+        }
+        return () -> {
+            try (var statement = connection.createStatement()) {
+                statement.execute("set search_path to public");
+                statement.execute("drop schema " + schema + " cascade");
+            }
+        };
     }
 
     @SuppressWarnings("unchecked")

@@ -74,4 +74,6 @@ primary key remain unchanged.
 
 V38 is the search account-tier migration. It stores the account tier at search admission in `chart_search_request.account_tier`.
 Existing searches and inserts from older servers default to `FREE`; only `FREE` / `PAID` are allowed.
-The latest migration in this branch is V42. V40 is the search-engine registry, V41 is the additive Binance USD-M trading-journal schema, and V42 adds the partial unique index that permits one active journal sync per user connection. The journal migrations use only the existing `user_account`, `market_symbol`, and `kline_candle` boundary and have no foreign-key or runtime dependency on search feature, embedding, or sidecar objects. Never edit applied migrations.
+The release-preparation schema includes V52. V40 is the search-engine registry, V41 is the additive Binance USD-M trading-journal schema, and V42 adds the partial unique index that permits one active journal sync per user connection. The journal migrations use only the existing `user_account`, `market_symbol`, and `kline_candle` boundary and have no foreign-key or runtime dependency on search feature, embedding, or sidecar objects. Never edit applied migrations.
+
+V52 adds the empty V2 price sidecar/function and 56 preparation units for Python's supported 12–144 lengths. Historical copy and HNSW creation are separate operator jobs with database write/ownership privileges, not application startup work. See [Search V2 Operations](../search/search-v2-operations.md) for ordering, grants and adoption of existing experimental data.

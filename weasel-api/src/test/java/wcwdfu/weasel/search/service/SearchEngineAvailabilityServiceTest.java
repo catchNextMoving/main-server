@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 import wcwdfu.weasel.chat.service.ChatApiException;
@@ -18,6 +19,25 @@ class SearchEngineAvailabilityServiceTest {
 
     private final SearchEngineRegistryRepository repository = mock(SearchEngineRegistryRepository.class);
     private final SearchEngineAvailabilityService service = new SearchEngineAvailabilityService(repository);
+
+    @BeforeEach
+    void defaultEngineIsReady() {
+        when(repository.defaultEngineId()).thenReturn("v1");
+        when(repository.findEnabled("v1")).thenReturn(new EngineDefinition("v1", "V1", true, 0, 0));
+    }
+
+    @Test
+    void inactiveDefaultIsRejectedForMemberAndGuestPaths() {
+        when(repository.defaultEngineId()).thenReturn("v2");
+        when(repository.findEnabled("v2")).thenReturn(new EngineDefinition("v2", "V2", true, 56, 55));
+
+        assertThatThrownBy(() -> service.resolve(user(UserRole.USER), null))
+            .isInstanceOfSatisfying(ChatApiException.class, error ->
+                assertThat(error.getCode()).isEqualTo("CHAT_SEARCH_ENGINE_VERSION_UNAVAILABLE"));
+        assertThatThrownBy(service::defaultEngineId)
+            .isInstanceOfSatisfying(ChatApiException.class, error ->
+                assertThat(error.getCode()).isEqualTo("CHAT_SEARCH_ENGINE_VERSION_UNAVAILABLE"));
+    }
 
     @Test
     void omittedVersionResolvesToRegistryDefault() {

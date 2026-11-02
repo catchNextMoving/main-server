@@ -20,8 +20,7 @@ public class SearchEngineAvailabilityService {
     }
 
     public String resolve(UserAccount user, String requestedEngineId) {
-        String defaultEngineId = registryRepository.defaultEngineId();
-        if (requestedEngineId == null) return defaultEngineId;
+        if (requestedEngineId == null) return defaultEngineId();
         if (user.getRole() != UserRole.ADMIN) {
             throw new ChatApiException(
                 HttpStatus.FORBIDDEN,
@@ -43,7 +42,13 @@ public class SearchEngineAvailabilityService {
     }
 
     public String defaultEngineId() {
-        return registryRepository.defaultEngineId();
+        String engineId = registryRepository.defaultEngineId();
+        EngineDefinition definition = registryRepository.findEnabled(engineId);
+        if (definition == null || !definition.ready()) {
+            throw new ChatApiException(HttpStatus.CONFLICT, "CHAT_SEARCH_ENGINE_VERSION_UNAVAILABLE",
+                "The default search engine is not active.", Map.of("searchEngineVersion", engineId));
+        }
+        return engineId;
     }
 
     public List<EngineDefinition> selectableEngines(UserAccount user) {

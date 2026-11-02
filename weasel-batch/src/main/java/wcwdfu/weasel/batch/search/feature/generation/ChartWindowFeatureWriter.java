@@ -57,15 +57,23 @@ class ChartWindowFeatureWriter {
 
     int deleteRange(int windowSize, long marketSymbolId, String interval, String featureVersion,
         ChartWindowFeatureTargetRange targetRange) {
-        return jdbcTemplate.update(
-            deleteRangeSql(windowSize, targetRange.includeLeadingOverlap()),
+        Object[] arguments = {
             marketSymbolId,
             interval,
             featureVersion,
             Timestamp.from(targetRange.startTime()),
             Timestamp.from(targetRange.endTime()),
             Timestamp.from(targetRange.requestEndTime())
+        };
+        // Lock fixed rows before sidecars, matching operator backfill's source-row locks.
+        int deleted = jdbcTemplate.update(
+            deleteRangeSql(ChartWindowFeaturePolicy.tableName(windowSize), targetRange.includeLeadingOverlap()),
+            arguments
         );
+        if (ChartWindowFeaturePolicy.DEFAULT_WINDOW_SIZES.contains(windowSize)) {
+            jdbcTemplate.update(deleteRangeSql(sidecarTableName(windowSize), targetRange.includeLeadingOverlap()), arguments);
+        }
+        return deleted;
     }
 
     int writeAll(int windowSize, List<ChartWindowFeatureRow> rows) {
@@ -143,7 +151,64 @@ class ChartWindowFeatureWriter {
             }
         });
 
+        writeSidecar(windowSize, rows);
+
         return JdbcBatchResults.countSingleRowUpserts(results);
+    }
+
+    private void writeSidecar(int windowSize, List<ChartWindowFeatureRow> rows) {
+        if (!ChartWindowFeaturePolicy.DEFAULT_WINDOW_SIZES.contains(windowSize)) return;
+        jdbcTemplate.batchUpdate("""
+            insert into %s (
+                market_symbol_id,
+                exchange,
+                market_type,
+                symbol,
+                interval_code,
+                window_size,
+                window_start_time,
+                window_end_time,
+                feature_version,
+                price_embedding,
+                source_created_at,
+                source_updated_at,
+                updated_at
+            ) values (
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, chart_window_price_embedding_v2(?::vector),
+                current_timestamp, current_timestamp, current_timestamp
+            )
+            on conflict (market_symbol_id, interval_code, window_start_time, feature_version)
+            do update set
+                exchange = excluded.exchange,
+                market_type = excluded.market_type,
+                symbol = excluded.symbol,
+                window_size = excluded.window_size,
+                window_end_time = excluded.window_end_time,
+                price_embedding = excluded.price_embedding,
+                source_updated_at = current_timestamp,
+                updated_at = current_timestamp
+            """.formatted(sidecarTableName(windowSize)), new BatchPreparedStatementSetter() {
+
+            @Override
+            public void setValues(PreparedStatement ps, int i) throws SQLException {
+                ChartWindowFeatureRow row = rows.get(i);
+                ps.setLong(1, row.marketSymbolId());
+                ps.setString(2, row.exchange());
+                ps.setString(3, row.marketType());
+                ps.setString(4, row.symbol());
+                ps.setString(5, row.interval());
+                ps.setInt(6, row.windowSize());
+                ps.setTimestamp(7, Timestamp.from(row.windowStartTime()));
+                ps.setTimestamp(8, Timestamp.from(row.windowEndTime()));
+                ps.setString(9, row.featureVersion());
+                ps.setString(10, row.embeddingLiteral());
+            }
+
+            @Override
+            public int getBatchSize() {
+                return rows.size();
+            }
+        });
     }
 
     private String selectWindowKeysSql(int windowSize, boolean includeLeadingOverlap) {
@@ -161,7 +226,7 @@ class ChartWindowFeatureWriter {
         );
     }
 
-    private String deleteRangeSql(int windowSize, boolean includeLeadingOverlap) {
+    private String deleteRangeSql(String tableName, boolean includeLeadingOverlap) {
         return """
             delete from %s
             where market_symbol_id = ?
@@ -169,9 +234,16 @@ class ChartWindowFeatureWriter {
               and feature_version = ?
               and %s
             """.formatted(
-            ChartWindowFeaturePolicy.tableName(windowSize),
+            tableName,
             rangePredicate(includeLeadingOverlap)
         );
+    }
+
+    private String sidecarTableName(int windowSize) {
+        if (!ChartWindowFeaturePolicy.SUPPORTED_WINDOW_SIZES.contains(windowSize)) {
+            throw new IllegalArgumentException("Unsupported window size: " + windowSize);
+        }
+        return "chart_window_price_feature_v2_" + windowSize;
     }
 
     private String rangePredicate(boolean includeLeadingOverlap) {
