@@ -225,6 +225,8 @@ The legacy `chart_window_feature` table is an early draft and is not the fixed-w
 
 Per-request engine selection and deployable artifact readiness are defined in [Search Engine Platform](search-engine-platform.md). Experimental engine implementations and their local migrations stay on `local` and `experiment/*` branches.
 
+V2 schema, synchronized writes and separate operator jobs follow [Search V2 Operations](search-v2-operations.md).
+
 ```text
 chart_search_request 1 row
 chart_search_request.input_pattern_json stores display inputPattern

@@ -49,7 +49,7 @@ public record SearchEngineSearchRequest(
         );
         return new SearchEngineSearchRequest(
             requestId, AccountTier.FREE, engineId, null, null, null, null, null, null, null, null,
-            searchOptions(Map.of(), 20, filters)
+            searchOptions(engineId, Map.of(), 20, filters)
         );
     }
 
@@ -110,11 +110,11 @@ public record SearchEngineSearchRequest(
         ChartSearchRequest request,
         Map<String, Object> settings
     ) {
-        return searchOptions(settings, request.getResultLimit(), filters(request, settings));
+        return searchOptions(request.getSearchEngineId(), settings, request.getResultLimit(), filters(request, settings));
     }
 
     private static ChartSearchEffectiveOptions searchOptions(
-        Map<String, Object> settings, int resultLimit, ChartSearchEffectiveOptions.Filters filters
+        String engineId, Map<String, Object> settings, int resultLimit, ChartSearchEffectiveOptions.Filters filters
     ) {
         return new ChartSearchEffectiveOptions(
             stringValue(settings, DEFAULT_SEARCH_PROFILE, "search_options", "searchProfile", "search_profile"),
@@ -122,7 +122,7 @@ public record SearchEngineSearchRequest(
             stringValue(settings, DEFAULT_DISTANCE_METRIC, "search_options", "distanceMetric", "distance_metric"),
             intValue(settings, resultLimit, "search_options", "topK", "top_k"),
             filters,
-            rerankWeights(settings)
+            rerankWeights(engineId, settings)
         );
     }
 
@@ -148,12 +148,15 @@ public record SearchEngineSearchRequest(
         );
     }
 
-    private static ChartSearchEffectiveOptions.RerankWeights rerankWeights(Map<String, Object> settings) {
+    private static ChartSearchEffectiveOptions.RerankWeights rerankWeights(String engineId, Map<String, Object> settings) {
         Map<String, Object> weights = mapValue(
             nestedValue(settings, "search_options", "rerankWeights", "rerank_weights")
         );
-        ChartSearchEffectiveOptions.RerankWeights defaults =
-            new ChartSearchEffectiveOptions.RerankWeights(0.3, 0.3, 0.2, 0.15, 0.05);
+        boolean useEngineDefaults = "v2".equals(engineId);
+        if (useEngineDefaults && weights.isEmpty()) return null;
+        ChartSearchEffectiveOptions.RerankWeights defaults = useEngineDefaults
+            ? new ChartSearchEffectiveOptions.RerankWeights(null, null, null, null, null)
+            : new ChartSearchEffectiveOptions.RerankWeights(0.3, 0.3, 0.2, 0.15, 0.05);
         return new ChartSearchEffectiveOptions.RerankWeights(
             doubleValue(weights, defaults.priceShape(), "priceShape", "price_shape"),
             doubleValue(weights, defaults.candleShape(), "candleShape", "candle_shape"),
@@ -289,7 +292,7 @@ public record SearchEngineSearchRequest(
         return null;
     }
 
-    private static Double doubleValue(Map<String, Object> values, double defaultValue, String... keys) {
+    private static Double doubleValue(Map<String, Object> values, Double defaultValue, String... keys) {
         Object value = value(values, keys);
         if (value instanceof Number number) {
             return number.doubleValue();
