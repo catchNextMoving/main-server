@@ -44,81 +44,81 @@ Runner는 월별 복구 전용 advisory lock을 잡는다. 수동 요청 ID가 �
 
 | 클래스·소스 | 종류·접근 범위 | 책임 |
 | --- | --- | --- |
-| [HistoricalDayAuditService](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/audit/execution/HistoricalDayAuditService.java) | class · public | archive의 대상일 원본과 DB 일봉 존재를 비교해 누락 심볼을 찾는다. |
-| [HistoricalDayCandlePresenceReader](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/audit/execution/HistoricalDayCandlePresenceReader.java) | class · public | UTC 하루의 1d 캔들이 있는 시장·심볼 집합을 SQL로 조회한다. |
-| [HistoricalSymbolKey](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/audit/execution/HistoricalSymbolKey.java) | record · public | 시장과 심볼을 묶은 점검 비교 키다. |
+| [HistoricalDayAuditService](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/audit/execution/HistoricalDayAuditService.kt) | class · public | archive의 대상일 원본과 DB 일봉 존재를 비교해 누락 심볼을 찾는다. |
+| [HistoricalDayCandlePresenceReader](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/audit/execution/HistoricalDayCandlePresenceReader.kt) | class · public | UTC 하루의 1d 캔들이 있는 시장·심볼 집합을 SQL로 조회한다. |
+| [HistoricalSymbolKey](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/audit/execution/HistoricalSymbolKey.kt) | record · public | 시장과 심볼을 묶은 점검 비교 키다. |
 
 ### batch.binance.audit
 
 | 클래스·소스 | 종류·접근 범위 | 책임 |
 | --- | --- | --- |
-| [HistoricalDayAuditMarketResult](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/audit/HistoricalDayAuditMarketResult.java) | record · public | 시장별 원장 후보·실제 원본·DB 존재·누락 심볼을 담는다. |
-| [HistoricalDayAuditRequest](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/audit/HistoricalDayAuditRequest.java) | record · public | UTC 점검일과 시장·quote asset·원본 확인 설정을 검증한다. |
-| [HistoricalDayAuditResult](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/audit/HistoricalDayAuditResult.java) | record · public | 시장별 점검 결과를 모으고 전체 원장·존재·누락 수를 계산한다. |
+| [HistoricalDayAuditMarketResult](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/audit/HistoricalDayAuditMarketResult.kt) | record · public | 시장별 원장 후보·실제 원본·DB 존재·누락 심볼을 담는다. |
+| [HistoricalDayAuditRequest](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/audit/HistoricalDayAuditRequest.kt) | record · public | UTC 점검일과 시장·quote asset·원본 확인 설정을 검증한다. |
+| [HistoricalDayAuditResult](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/audit/HistoricalDayAuditResult.kt) | record · public | 시장별 점검 결과를 모으고 전체 원장·존재·누락 수를 계산한다. |
 
 ### batch.binance.audit.job
 
 | 클래스·소스 | 종류·접근 범위 | 책임 |
 | --- | --- | --- |
-| [HistoricalDayAuditJobConfig](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/audit/job/HistoricalDayAuditJobConfig.java) | class · public | 과거 일별 점검 Job을 등록한다. |
-| [HistoricalDayAuditStepConfig](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/audit/job/HistoricalDayAuditStepConfig.java) | class · public | 점검 서비스를 호출하고 원장·존재·누락 지표를 기록한다. |
+| [HistoricalDayAuditJobConfig](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/audit/job/HistoricalDayAuditJobConfig.kt) | class · public | 과거 일별 점검 Job을 등록한다. |
+| [HistoricalDayAuditStepConfig](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/audit/job/HistoricalDayAuditStepConfig.kt) | class · public | 점검 서비스를 호출하고 원장·존재·누락 지표를 기록한다. |
 
 ### batch.binance.importing.discovery
 
 | 클래스·소스 | 종류·접근 범위 | 책임 |
 | --- | --- | --- |
-| [BinanceMonthlyDiscoveryRequest](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/importing/discovery/BinanceMonthlyDiscoveryRequest.java) | record · public | 탐색 시장·종목·interval과 일별 또는 월별 기간 조건을 해석한다. |
-| [BinanceMonthlyDiscoveryResult](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/importing/discovery/BinanceMonthlyDiscoveryResult.java) | record · public | 탐색·신규 등록·기존 파일 수를 반환한다. |
-| [BinanceMonthlyDiscoveryService](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/importing/discovery/BinanceMonthlyDiscoveryService.java) | class · public | 대상 심볼과 원본 목록을 찾아 market_data_file에 미등록 파일을 추가한다. |
+| [BinanceMonthlyDiscoveryRequest](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/importing/discovery/BinanceMonthlyDiscoveryRequest.kt) | record · public | 탐색 시장·종목·interval과 일별 또는 월별 기간 조건을 해석한다. |
+| [BinanceMonthlyDiscoveryResult](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/importing/discovery/BinanceMonthlyDiscoveryResult.kt) | record · public | 탐색·신규 등록·기존 파일 수를 반환한다. |
+| [BinanceMonthlyDiscoveryService](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/importing/discovery/BinanceMonthlyDiscoveryService.kt) | class · public | 대상 심볼과 원본 목록을 찾아 market_data_file에 미등록 파일을 추가한다. |
 
 ### batch.binance.importing.job
 
 | 클래스·소스 | 종류·접근 범위 | 책임 |
 | --- | --- | --- |
-| [BinanceImportJobConfig](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/importing/job/BinanceImportJobConfig.java) | class · public | 탐색·pending·단일 ZIP·탐색 후 적재의 네 Job을 구성한다. |
-| [BinanceKlineDiscoveryStepConfig](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/importing/job/BinanceKlineDiscoveryStepConfig.java) | class · public | 탐색 서비스를 호출하고 발견·신규·기존 파일 수를 기록한다. |
-| [BinanceKlineIngestionStepConfig](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/importing/job/BinanceKlineIngestionStepConfig.java) | class · public | pending 적재와 단일 ZIP 적재 Step을 구성한다. |
+| [BinanceImportJobConfig](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/importing/job/BinanceImportJobConfig.kt) | class · public | 탐색·pending·단일 ZIP·탐색 후 적재의 네 Job을 구성한다. |
+| [BinanceKlineDiscoveryStepConfig](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/importing/job/BinanceKlineDiscoveryStepConfig.kt) | class · public | 탐색 서비스를 호출하고 발견·신규·기존 파일 수를 기록한다. |
+| [BinanceKlineIngestionStepConfig](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/importing/job/BinanceKlineIngestionStepConfig.kt) | class · public | pending 적재와 단일 ZIP 적재 Step을 구성한다. |
 
 ### batch.binance.importing.pending
 
 | 클래스·소스 | 종류·접근 범위 | 책임 |
 | --- | --- | --- |
-| [BinancePendingFileClaimService](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/importing/pending/BinancePendingFileClaimService.java) | class · public | SKIP LOCKED와 lease·재시도 조건으로 큐 파일을 선점한다. |
-| [BinancePendingIngestionRequest](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/importing/pending/BinancePendingIngestionRequest.java) | record · public | 상태·기간·시장 필터와 limit·claim·재시도 옵션을 검증한다. |
-| [BinancePendingIngestionResult](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/importing/pending/BinancePendingIngestionResult.java) | record · public | 선택·적재·실패 파일과 파싱·저장 행 수를 반환한다. |
-| [BinancePendingIngestionService](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/importing/pending/BinancePendingIngestionService.java) | class · public | 처리 한도까지 파일을 반복 선점하고 공통 ingestion을 호출한다. |
+| [BinancePendingFileClaimService](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/importing/pending/BinancePendingFileClaimService.kt) | class · public | SKIP LOCKED와 lease·재시도 조건으로 큐 파일을 선점한다. |
+| [BinancePendingIngestionRequest](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/importing/pending/BinancePendingIngestionRequest.kt) | record · public | 상태·기간·시장 필터와 limit·claim·재시도 옵션을 검증한다. |
+| [BinancePendingIngestionResult](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/importing/pending/BinancePendingIngestionResult.kt) | record · public | 선택·적재·실패 파일과 파싱·저장 행 수를 반환한다. |
+| [BinancePendingIngestionService](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/importing/pending/BinancePendingIngestionService.kt) | class · public | 처리 한도까지 파일을 반복 선점하고 공통 ingestion을 호출한다. |
 
 ### batch.binance.recovery.execution
 
 | 클래스·소스 | 종류·접근 범위 | 책임 |
 | --- | --- | --- |
-| [HistoricalMonthRecoveryFileService](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/recovery/execution/HistoricalMonthRecoveryFileService.java) | class · public | task의 월별 파일 ID를 조회·선점하고 적재 결과를 합산한다. |
-| [HistoricalMonthRecoveryFileSummary](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/recovery/execution/HistoricalMonthRecoveryFileSummary.java) | record · package-private | 복구 파일의 적재·실패·행 수와 전부 적재 여부를 담는다. |
-| [HistoricalMonthRecoveryPipelineService](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/recovery/execution/HistoricalMonthRecoveryPipelineService.java) | class · public | 월별 task를 병렬 처리하고 각 종목의 적재·집계·특징 단계를 재개한다. |
-| [HistoricalMonthRecoveryStateService](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/recovery/execution/HistoricalMonthRecoveryStateService.java) | class · public | 복구 task token·lease, 단계 완료·실패와 최종 결과를 관리한다. |
-| [HistoricalMonthRecoveryTarget](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/recovery/execution/HistoricalMonthRecoveryTarget.java) | record · package-private | 선점한 task의 시장·심볼·월과 재개 단계 정보를 전달한다. |
+| [HistoricalMonthRecoveryFileService](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/recovery/execution/HistoricalMonthRecoveryFileService.kt) | class · public | task의 월별 파일 ID를 조회·선점하고 적재 결과를 합산한다. |
+| [HistoricalMonthRecoveryFileSummary](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/recovery/execution/HistoricalMonthRecoveryFileSummary.kt) | record · package-private | 복구 파일의 적재·실패·행 수와 전부 적재 여부를 담는다. |
+| [HistoricalMonthRecoveryPipelineService](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/recovery/execution/HistoricalMonthRecoveryPipelineService.kt) | class · public | 월별 task를 병렬 처리하고 각 종목의 적재·집계·특징 단계를 재개한다. |
+| [HistoricalMonthRecoveryStateService](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/recovery/execution/HistoricalMonthRecoveryStateService.kt) | class · public | 복구 task token·lease, 단계 완료·실패와 최종 결과를 관리한다. |
+| [HistoricalMonthRecoveryTarget](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/recovery/execution/HistoricalMonthRecoveryTarget.kt) | record · package-private | 선점한 task의 시장·심볼·월과 재개 단계 정보를 전달한다. |
 
 ### batch.binance.recovery
 
 | 클래스·소스 | 종류·접근 범위 | 책임 |
 | --- | --- | --- |
-| [HistoricalMonthRecoveryRequest](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/recovery/HistoricalMonthRecoveryRequest.java) | record · public | 완료된 대상 월, 시장·종목과 원본 확인·복구·특징 설정을 검증한다. |
-| [HistoricalMonthRecoveryResult](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/recovery/HistoricalMonthRecoveryResult.java) | record · public | 월별 원장·복구 task·적재·집계·특징 결과 수를 반환한다. |
+| [HistoricalMonthRecoveryRequest](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/recovery/HistoricalMonthRecoveryRequest.kt) | record · public | 완료된 대상 월, 시장·종목과 원본 확인·복구·특징 설정을 검증한다. |
+| [HistoricalMonthRecoveryResult](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/recovery/HistoricalMonthRecoveryResult.kt) | record · public | 월별 원장·복구 task·적재·집계·특징 결과 수를 반환한다. |
 
 ### batch.binance.recovery.job
 
 | 클래스·소스 | 종류·접근 범위 | 책임 |
 | --- | --- | --- |
-| [HistoricalMonthRecoveryJobConfig](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/recovery/job/HistoricalMonthRecoveryJobConfig.java) | class · public | 월별 복구 Job과 Step·수동 요청 listener를 연결한다. |
-| [HistoricalMonthRecoveryStepConfig](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/recovery/job/HistoricalMonthRecoveryStepConfig.java) | class · public | CLI 또는 DB 수동 요청으로 복구 서비스를 호출하고 Step 지표를 기록한다. |
-| [ManualMonthlyRecoveryExecutionListener](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/recovery/job/ManualMonthlyRecoveryExecutionListener.java) | class · public | 수동 월별 요청의 시작·완료·경고·실패 상태를 반영한다. |
-| [ManualMonthlyRecoveryRequestFactory](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/recovery/job/ManualMonthlyRecoveryRequestFactory.java) | class · public | 저장된 MONTHLY 요청을 복구 입력으로 변환한다. |
+| [HistoricalMonthRecoveryJobConfig](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/recovery/job/HistoricalMonthRecoveryJobConfig.kt) | class · public | 월별 복구 Job과 Step·수동 요청 listener를 연결한다. |
+| [HistoricalMonthRecoveryStepConfig](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/recovery/job/HistoricalMonthRecoveryStepConfig.kt) | class · public | CLI 또는 DB 수동 요청으로 복구 서비스를 호출하고 Step 지표를 기록한다. |
+| [ManualMonthlyRecoveryExecutionListener](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/recovery/job/ManualMonthlyRecoveryExecutionListener.kt) | class · public | 수동 월별 요청의 시작·완료·경고·실패 상태를 반영한다. |
+| [ManualMonthlyRecoveryRequestFactory](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/recovery/job/ManualMonthlyRecoveryRequestFactory.kt) | class · public | 저장된 MONTHLY 요청을 복구 입력으로 변환한다. |
 
 ### batch.binance.recovery.manifest
 
 | 클래스·소스 | 종류·접근 범위 | 책임 |
 | --- | --- | --- |
-| [HistoricalMonthRecoveryManifest](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/recovery/manifest/HistoricalMonthRecoveryManifest.java) | record · public | 원장·소스 확인 수와 실행할 task ID 목록을 전달한다. |
-| [HistoricalMonthRecoveryManifestService](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/recovery/manifest/HistoricalMonthRecoveryManifestService.java) | class · public | Data Vision 월별 심볼 원장과 세 원본 ZIP 존재 여부를 확인해 복구 대상을 준비한다. |
-| [HistoricalMonthRecoveryManifestWriter](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/recovery/manifest/HistoricalMonthRecoveryManifestWriter.java) | class · public | 과거 심볼과 파일을 등록하고 심볼·월 복구 task를 생성하거나 갱신한다. |
-| [HistoricalMonthRecoveryTaskRegistration](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/recovery/manifest/HistoricalMonthRecoveryTaskRegistration.java) | record · package-private | 등록된 task ID, 신규 생성 여부와 원본 불완전 여부를 전달한다. |
+| [HistoricalMonthRecoveryManifest](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/recovery/manifest/HistoricalMonthRecoveryManifest.kt) | record · public | 원장·소스 확인 수와 실행할 task ID 목록을 전달한다. |
+| [HistoricalMonthRecoveryManifestService](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/recovery/manifest/HistoricalMonthRecoveryManifestService.kt) | class · public | Data Vision 월별 심볼 원장과 세 원본 ZIP 존재 여부를 확인해 복구 대상을 준비한다. |
+| [HistoricalMonthRecoveryManifestWriter](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/recovery/manifest/HistoricalMonthRecoveryManifestWriter.kt) | class · public | 과거 심볼과 파일을 등록하고 심볼·월 복구 task를 생성하거나 갱신한다. |
+| [HistoricalMonthRecoveryTaskRegistration](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/recovery/manifest/HistoricalMonthRecoveryTaskRegistration.kt) | record · package-private | 등록된 task ID, 신규 생성 여부와 원본 불완전 여부를 전달한다. |

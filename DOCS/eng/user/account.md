@@ -6,24 +6,24 @@ Documents the user account domain.
 Code path:
 
 ```text
-weasel-core/src/main/java/wcwdfu/weasel/user/account
+weasel-core/src/main/kotlin/wcwdfu/weasel/user/account
 ```
 
 ## Main Classes
-- `domain/UserAccount.java`
+- `domain/UserAccount.kt`
   - Core user account information.
   - Stores Google identity, email, service nickname, Google name, payment contact number, profile image, status, role, and last login time.
   - A nickname can be changed after seven days have elapsed since the previous change.
-- `domain/UserStatus.java`
+- `domain/UserStatus.kt`
   - `ACTIVE`: normal account.
   - `DORMANT`: long-term inactive account.
   - `SUSPENDED`: account suspended by operation policy.
   - `DELETED`: withdrawn or deleted account.
-- `domain/UserRole.java`
+- `domain/UserRole.kt`
   - `USER`, `ADMIN`.
-- `infra/UserAccountRepository.java`
+- `infra/UserAccountRepository.kt`
   - Looks up users by `googleSub`.
-- `service/UserAccountService.java`
+- `service/UserAccountService.kt`
   - Upserts users after Google OAuth login.
   - Creates a default credit wallet for new users.
 

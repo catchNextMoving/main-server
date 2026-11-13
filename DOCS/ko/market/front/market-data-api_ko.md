@@ -8,18 +8,18 @@
 ## 구현 위치
 
 ```text
-weasel-api/src/main/java/wcwdfu/weasel/market/api/MarketController.java
-weasel-api/src/main/java/wcwdfu/weasel/market/service/MarketDataQueryService.java
-weasel-api/src/main/java/wcwdfu/weasel/market/api/MarketApiExceptionHandler.java
-weasel-api/src/main/java/wcwdfu/weasel/market/api/response/*
+weasel-api/src/main/kotlin/wcwdfu/weasel/market/api/MarketController.kt
+weasel-api/src/main/kotlin/wcwdfu/weasel/market/service/MarketDataQueryService.kt
+weasel-api/src/main/kotlin/wcwdfu/weasel/market/api/MarketApiExceptionHandler.kt
+weasel-api/src/main/kotlin/wcwdfu/weasel/market/api/response/*
 ```
 
 조회에 필요한 core 보강:
 
 ```text
-weasel-core/src/main/java/wcwdfu/weasel/market/symbol/infra/MarketSymbolRepository.java
-weasel-core/src/main/java/wcwdfu/weasel/market/candle/infra/KlineIntervalRepository.java
-weasel-core/src/main/java/wcwdfu/weasel/market/candle/infra/KlineCandleRepository.java
+weasel-core/src/main/kotlin/wcwdfu/weasel/market/symbol/infra/MarketSymbolRepository.kt
+weasel-core/src/main/kotlin/wcwdfu/weasel/market/candle/infra/KlineIntervalRepository.kt
+weasel-core/src/main/kotlin/wcwdfu/weasel/market/candle/infra/KlineCandleRepository.kt
 ```
 
 보안 설정:

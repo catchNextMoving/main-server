@@ -6,19 +6,19 @@ Documents the service token wallet and token ledger.
 Code path:
 
 ```text
-weasel-core/src/main/java/wcwdfu/weasel/user/credit
-weasel-core/src/main/java/wcwdfu/weasel/user/credit/lot
+weasel-core/src/main/kotlin/wcwdfu/weasel/user/credit
+weasel-core/src/main/kotlin/wcwdfu/weasel/user/credit/lot
 ```
 
 ## Main Classes
-- `domain/UserCreditWallet.java`
+- `domain/UserCreditWallet.kt`
   - Current token balance per user.
   - Holds `tokenBalance` and `version`.
   - `version` supports optimistic locking for debit/credit operations.
-- `domain/UserCreditLedger.java`
+- `domain/UserCreditLedger.kt`
   - Token movement ledger.
   - Stores `amount`, `balanceAfter`, `referenceType`, `referenceId`, and `reasonCode`.
-- `domain/UserCreditLedgerType.java`
+- `domain/UserCreditLedgerType.kt`
   - `TRIAL_GRANT`
   - `SEARCH_DEBIT`
   - `PURCHASE_CREDIT`

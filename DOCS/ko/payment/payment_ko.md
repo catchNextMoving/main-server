@@ -6,9 +6,9 @@
 코드 위치:
 
 ```text
-weasel-api/src/main/java/wcwdfu/weasel/payment
-weasel-core/src/main/java/wcwdfu/weasel/payment
-weasel-core/src/main/java/wcwdfu/weasel/user/credit/lot
+weasel-api/src/main/kotlin/wcwdfu/weasel/payment
+weasel-core/src/main/kotlin/wcwdfu/weasel/payment
+weasel-core/src/main/kotlin/wcwdfu/weasel/user/credit/lot
 ```
 
 ## 현재 구현 범위

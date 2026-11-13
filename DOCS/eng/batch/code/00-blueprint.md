@@ -1,6 +1,6 @@
 # Batch Code Blueprint
 
-This is a reading map for `weasel-batch/src/main/java/wcwdfu/weasel/batch`. Commands and data policies belong to the [implementation/operations document](../binance-market-data-ingestion.md); API responses belong to the [common administration contract](../common-binance-batch-admin.md).
+This is a reading map for `weasel-batch/src/main/kotlin/wcwdfu/weasel/batch`. Commands and data policies belong to the [implementation/operations document](../binance-market-data-ingestion.md); API responses belong to the [common administration contract](../common-binance-batch-admin.md).
 
 ## Reading order
 
@@ -81,7 +81,7 @@ Names, ordering, JobParameters, and metric keys remain stable across package mov
 - Catalog observation and persistence remain separate. Daily preparation owns the transaction combining catalog changes, manifest creation, and target-day lifecycle events.
 - Manual owns shared request state. Daily/monthly factories belong to their Jobs and convert persisted input within read-only transactions.
 - Implementation types remain beside their owners. Cross-package records can be public; the tables show actual visibility.
-- [BatchPackageBoundaryTest](../../../../weasel-batch/src/test/java/wcwdfu/weasel/batch/BatchPackageBoundaryTest.java) checks prohibited declared imports, not all runtime calls or reflection. [BatchInfrastructureConfigurationTest](../../../../weasel-batch/src/test/java/wcwdfu/weasel/batch/BatchInfrastructureConfigurationTest.java) checks the 11 Jobs and their Step wiring.
+- [BatchPackageBoundaryTest](../../../../weasel-batch/src/test/kotlin/wcwdfu/weasel/batch/BatchPackageBoundaryTest.kt) checks prohibited declared imports, not all runtime calls or reflection. [BatchInfrastructureConfigurationTest](../../../../weasel-batch/src/test/kotlin/wcwdfu/weasel/batch/BatchInfrastructureConfigurationTest.kt) checks the 11 Jobs and their Step wiring.
 
 ## Entry points and shared configuration
 
@@ -89,39 +89,39 @@ Names, ordering, JobParameters, and metric keys remain stable across package mov
 
 | Class/source | Kind/visibility | Responsibility |
 | --- | --- | --- |
-| [BinanceJobProperties](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/config/BinanceJobProperties.java) | class · public | Parses CLI and prefixed properties, CSV/enums, ALL, and TARGET. |
+| [BinanceJobProperties](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/config/BinanceJobProperties.kt) | class · public | Parses CLI and prefixed properties, CSV/enums, ALL, and TARGET. |
 
 ### batch.binance.launch
 
 | Class/source | Kind/visibility | Responsibility |
 | --- | --- | --- |
-| [BinanceJobParameterFactory](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/launch/BinanceJobParameterFactory.java) | class · public | Converts shared options into JobParameters and trigger metadata. |
-| [BinanceKlineIngestionJobRunner](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/launch/BinanceKlineIngestionJobRunner.java) | class · public | Selects a Job by CLI alias, applies daily/monthly locks, routes manual monthly requests, and returns an exit code. |
+| [BinanceJobParameterFactory](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/launch/BinanceJobParameterFactory.kt) | class · public | Converts shared options into JobParameters and trigger metadata. |
+| [BinanceKlineIngestionJobRunner](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/launch/BinanceKlineIngestionJobRunner.kt) | class · public | Selects a Job by CLI alias, applies daily/monthly locks, routes manual monthly requests, and returns an exit code. |
 
 ### batch.binance.manual
 
 | Class/source | Kind/visibility | Responsibility |
 | --- | --- | --- |
-| [ManualBatchExecutionOutcome](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/manual/ManualBatchExecutionOutcome.java) | class · public | Derives completion warnings from Step metrics and extracts execution errors. |
-| [ManualBatchRequestService](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/manual/ManualBatchRequestService.java) | class · public | Loads persisted manual requests and updates waiting/running/completion states in separate transactions. |
+| [ManualBatchExecutionOutcome](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/manual/ManualBatchExecutionOutcome.kt) | class · public | Derives completion warnings from Step metrics and extracts execution errors. |
+| [ManualBatchRequestService](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/manual/ManualBatchRequestService.kt) | class · public | Loads persisted manual requests and updates waiting/running/completion states in separate transactions. |
 
 ### batch.binance.period
 
 | Class/source | Kind/visibility | Responsibility |
 | --- | --- | --- |
-| [BinancePeriodFilter](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/period/BinancePeriodFilter.java) | record · public | Validates daily/monthly targets and ranges and resolves exclusive end boundaries. |
+| [BinancePeriodFilter](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/period/BinancePeriodFilter.kt) | record · public | Validates daily/monthly targets and ranges and resolves exclusive end boundaries. |
 
 ### batch.config
 
 | Class/source | Kind/visibility | Responsibility |
 | --- | --- | --- |
-| [BatchJsonConfig](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/config/BatchJsonConfig.java) | class · public | Registers the Jackson ObjectMapper used by batch components. |
+| [BatchJsonConfig](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/config/BatchJsonConfig.kt) | class · public | Registers the Jackson ObjectMapper used by batch components. |
 
 ### batch
 
 | Class/source | Kind/visibility | Responsibility |
 | --- | --- | --- |
-| [WeaselBatchApplication](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/WeaselBatchApplication.java) | class · public | Bootstraps the Spring context and JDBC Batch repository and returns the process exit code. |
+| [WeaselBatchApplication](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/WeaselBatchApplication.kt) | class · public | Bootstraps the Spring context and JDBC Batch repository and returns the process exit code. |
 
 ## Maintenance
 

@@ -4,11 +4,11 @@
 
 The backend uses three test sizes based on runtime dependencies, not class names.
 
-| Size | JUnit classification | Dependencies | Current count |
-|---|---|---|---:|
-| Small | No `medium` or `large` tag | No Spring context, database, Redis, Docker, or externally running server | 125 |
-| Medium | `@Tag("medium")` | Spring context and/or real PostgreSQL, Redis, Flyway, JDBC, or JPA infrastructure | 14 |
-| Large | `@Tag("large")` | Live external server, deployed environment, or smoke/E2E flow | 1 |
+| Size | JUnit classification | Dependencies |
+|---|---|---|
+| Small | No `medium` or `large` tag | No Spring context, database, Redis, Docker, or externally running server |
+| Medium | `@Tag("medium")` | Spring context and/or real PostgreSQL, Redis, Flyway, JDBC, or JPA infrastructure |
+| Large | `@Tag("large")` | Live external server, deployed environment, or smoke/E2E flow |
 
 A process-local HTTP stub is allowed in a small test because it does not depend on an externally managed resource.
 Mocking `DataSource`, `JdbcTemplate`, or `StringRedisTemplate` also remains small. The classification check fails
@@ -17,9 +17,15 @@ medium or large tag.
 
 Current medium coverage consists of the API Spring Boot repository/concurrency/context tests, the API Flyway
 migration test, the Spring MVC security slice and standalone MockMvc controller contract tests, and the Batch
-Spring Boot infrastructure test. The current large test is `ManualDailyBatchLiveSmokeTest`.
+Spring Boot infrastructure test. Large tests cover the live daily pipeline, daily-pipeline benchmarking,
+stored feature-baseline comparison, and delivery of locally supplied chart-image fixtures. They require
+their explicit environment flags or fixture paths.
 
 ## Gradle Tasks
+
+Production-profile security and JSON logging contracts run in a separate JVM through
+`:weasel-api:productionMonitoringTest`, because logging configuration is process-global. Both `mediumTest`
+and `test` include this task automatically.
 
 ```text
 ./gradlew smallTest

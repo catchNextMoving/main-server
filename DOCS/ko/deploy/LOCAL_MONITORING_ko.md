@@ -30,7 +30,7 @@ DB 커넥션 풀 대기를 감시한다. 로컬 API·Redis를 의도적으로 �
 
 ## 준비
 
-- PowerShell 7 이상, Python 3.10 이상, Docker Desktop의 Linux 컨테이너 모드, JDK 21, 로컬 PostgreSQL 15 이상.
+- PowerShell 7 이상, Python 3.10 이상, Docker Desktop의 Linux 컨테이너 모드, JDK 25, 로컬 PostgreSQL 15 이상.
 - PostgreSQL `psql`이 PATH 또는 `C:/Program Files/PostgreSQL/*/bin/psql.exe`에 있어야 한다.
 - 저장소 루트 `.env`의 `DB_LOCAL_URL`, `DB_LOCAL_USERNAME`, `DB_LOCAL_PASSWORD`가 유효해야 한다.
   프로세스 환경변수가 있으면 우선한다. 이 설정 스크립트는 localhost DB만 허용한다.

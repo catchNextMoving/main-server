@@ -31,7 +31,7 @@ def main():
                        "-e", "DB_PROD_USERNAME=postgres", "-e", "DB_PROD_PASSWORD=fixture-only",
                        "-e", "REDIS_HOST=" + prefix + "-redis", "-e", "REDIS_PASSWORD=fixture-only",
                        "-e", "CHAT_ATTACHMENT_LOCAL_BASE_PATH=/tmp/fixture-storage",
-                       "eclipse-temurin:21-jre", "sleep", "600")
+                       "eclipse-temurin:25-jre", "sleep", "600")
         for _ in range(60):
             if docker("exec", db, "pg_isready", "-h", "127.0.0.1", "-U", "postgres", check=False).returncode == 0:
                 break
