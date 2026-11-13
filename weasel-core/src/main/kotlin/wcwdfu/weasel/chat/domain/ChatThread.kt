@@ -14,7 +14,6 @@ import jakarta.persistence.PrePersist
 import jakarta.persistence.PreUpdate
 import jakarta.persistence.Table
 
-import jakarta.persistence.*
 import wcwdfu.weasel.user.account.domain.UserAccount
 import java.time.Instant
 
@@ -77,11 +76,6 @@ class ChatThread {
 
     fun recordMessage(preview: String?, messageCreatedAt: Instant?) {
         this.messageCount += 1L
-        this.lastMessagePreview = preview
-        this.lastMessageAt = messageCreatedAt
-    }
-
-    fun replaceLastMessagePreview(preview: String?, messageCreatedAt: Instant?) {
         this.lastMessagePreview = preview
         this.lastMessageAt = messageCreatedAt
     }

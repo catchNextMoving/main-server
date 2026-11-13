@@ -18,7 +18,6 @@ import wcwdfu.weasel.chat.api.response.ChatMessageListResponse
 import wcwdfu.weasel.chat.api.response.ChatMessageResponse
 import wcwdfu.weasel.chat.api.response.ChatThreadListResponse
 import wcwdfu.weasel.chat.api.response.ChatThreadResponse
-import wcwdfu.weasel.chat.domain.*
 import wcwdfu.weasel.chat.infra.ChatMessageRepository
 import wcwdfu.weasel.chat.infra.ChatThreadRepository
 import wcwdfu.weasel.chat.storage.StoredChatAttachment
@@ -28,7 +27,6 @@ import wcwdfu.weasel.search.service.ChartSearchChatService
 import wcwdfu.weasel.user.account.domain.UserAccount
 import wcwdfu.weasel.user.account.service.UserAccountService
 import java.time.Instant
-import java.util.function.Supplier
 
 @Service
 class ChatService(
@@ -92,7 +90,7 @@ class ChatService(
         contentJson: MutableMap<String, Any?>?,
         images: MutableList<MultipartFile>?
     ): ChatThreadResponse? {
-        val user = userAccountService.getByGoogleSubOrThrow(googleSub)
+        val user = userAccountService.getByGoogleSubForUpdateOrThrow(googleSub)
         val payload = messagePayload(content, images, "Thread requires an initial message or attachment.")
         limitPolicy.assertCanCreateThread(user.id)
 
@@ -123,8 +121,8 @@ class ChatService(
 
     @Transactional
     fun updateThreadTitle(googleSub: String?, threadId: Long, title: String?): ChatThreadResponse? {
-        val user = userAccountService.getByGoogleSubOrThrow(googleSub)
-        val thread = findThread(user.id, threadId)
+        val user = userAccountService.getByGoogleSubForUpdateOrThrow(googleSub)
+        val thread = findThreadForUpdate(user.id, threadId)
         thread.updateTitle(contentSupport.normalizeEditableTitle(title))
         threadRepository.flush()
         return responseMapper.toThreadResponse(thread)
@@ -132,12 +130,12 @@ class ChatService(
 
     @Transactional
     fun deleteThread(googleSub: String?, threadId: Long) {
-        val user = userAccountService.getByGoogleSubOrThrow(googleSub)
+        val user = userAccountService.getByGoogleSubForUpdateOrThrow(googleSub)
         val thread = findThread(user.id, threadId)
         chartSearchCancellationService.cancelActiveForThread(thread.id)
         attachmentService.deleteStoredForThreadAfterCommit(thread.id)
-        thread.delete()
-        threadRepository.flush()
+        // Search workers lock the request before the thread; keep the same order here.
+        threadRepository.markDeleted(threadId, ChatThreadStatus.DELETED, Instant.now())
     }
 
     @Transactional(readOnly = true)
@@ -199,8 +197,8 @@ class ChatService(
         contentJson: MutableMap<String, Any?>?,
         images: MutableList<MultipartFile>?
     ): ChatMessageResponse? {
-        val user = userAccountService.getByGoogleSubOrThrow(googleSub)
-        val thread = findThread(user.id, threadId)
+        val user = userAccountService.getByGoogleSubForUpdateOrThrow(googleSub)
+        val thread = findThreadForUpdate(user.id, threadId)
 
         val payload = messagePayload(content, images, "Message requires content or attachment.")
         limitPolicy.assertCanAppendProcess(thread.id)
@@ -319,19 +317,21 @@ class ChatService(
         }
     }
 
+    private fun findThreadForUpdate(userId: Long?, threadId: Long): ChatThread {
+        return threadRepository.findOwnedForUpdate(threadId, userId, ChatThreadStatus.DELETED)
+            .orElseThrow { threadNotFound(threadId) }
+    }
+
+    private fun threadNotFound(threadId: Long): ChatApiException {
+        return ChatApiException(
+            HttpStatus.NOT_FOUND, "CHAT_THREAD_NOT_FOUND", "Chat thread was not found.",
+            java.util.Map.of<String, Any?>("threadId", threadId)
+        )
+    }
+
     private fun findThread(userId: Long?, threadId: Long): ChatThread {
-        if (threadId == null) {
-            throw invalidRequest("threadId is required.", java.util.Map.of<String, Any?>("parameter", "threadId"))
-        }
         return threadRepository.findByIdAndUserAccountIdAndStatusNot(threadId, userId, ChatThreadStatus.DELETED)
-            .orElseThrow<ChatApiException>(Supplier {
-                ChatApiException(
-                    HttpStatus.NOT_FOUND,
-                    "CHAT_THREAD_NOT_FOUND",
-                    "Chat thread was not found.",
-                    java.util.Map.of<String, Any?>("threadId", threadId)
-                )
-            })
+            .orElseThrow { threadNotFound(threadId) }
     }
 
     private fun assertMessagePayloadPresent(

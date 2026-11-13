@@ -22,6 +22,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate
 import wcwdfu.weasel.chat.domain.ChatMessage
 import wcwdfu.weasel.chat.domain.ChatThread
+import wcwdfu.weasel.chat.domain.ChatThreadStatus
 import wcwdfu.weasel.chat.infra.ChatThreadRepository
 import wcwdfu.weasel.chat.service.ChatAttachmentService
 import wcwdfu.weasel.chat.storage.ChatAttachmentStorage
@@ -79,7 +80,7 @@ class ChartSearchJobService(
             val assistantMessage = request.assistantMessage
             val assistantContentJson = ChartSearchAssistantContent.running(request, message)
             assistantMessage!!.replaceContent(message, assistantContentJson)
-            updateThreadPreview(request.thread!!, message, assistantMessage.createdAt)
+            updateThreadPreview(request.thread!!, assistantMessage, message)
             publishAfterCommit(request, assistantMessage, assistantContentJson)
             true
         })
@@ -187,7 +188,7 @@ class ChartSearchJobService(
             val assistantMessage = request.assistantMessage
             val assistantContentJson = ChartSearchAssistantContent.running(request, message)
             assistantMessage!!.replaceContent(message, assistantContentJson)
-            updateThreadPreview(request.thread!!, message, assistantMessage.createdAt)
+            updateThreadPreview(request.thread!!, assistantMessage, message)
             publishAfterCommit(request, assistantMessage, assistantContentJson)
             SearchEngineResultsRequest.Companion.from(request)
         })
@@ -236,7 +237,7 @@ class ChartSearchJobService(
             val assistantContentJson =
                 ChartSearchAssistantContent.succeeded(request, message, resultSetJson)
             assistantMessage!!.replaceContent(message, assistantContentJson)
-            updateThreadPreview(request.thread!!, message, assistantMessage.createdAt)
+            updateThreadPreview(request.thread!!, assistantMessage, message)
             publishAfterCommit(request, assistantMessage, assistantContentJson)
         })
     }
@@ -260,7 +261,7 @@ class ChartSearchJobService(
             request.markFailed(errorCode.name, errorMessage)
             val assistantContentJson = ChartSearchAssistantContent.failed(request, errorCode)
             assistantMessage!!.replaceContent("", assistantContentJson)
-            updateThreadPreview(request.thread!!, "", assistantMessage.createdAt)
+            updateThreadPreview(request.thread!!, assistantMessage, "")
             publishAfterCommit(request, assistantMessage, assistantContentJson)
         })
     }
@@ -389,7 +390,7 @@ class ChartSearchJobService(
                 )
                 val assistantMessage = request.assistantMessage
                 assistantMessage!!.replaceContent("", content)
-                updateThreadPreview(request.thread!!, "", assistantMessage.createdAt)
+                updateThreadPreview(request.thread!!, assistantMessage, "")
                 publishAfterCommit(request, assistantMessage, content)
                 return@Consumer
             }
@@ -409,7 +410,7 @@ class ChartSearchJobService(
             )
             val assistantMessage = request.assistantMessage
             assistantMessage!!.replaceContent("", assistantContentJson)
-            updateThreadPreview(request.thread!!, "", assistantMessage.createdAt)
+            updateThreadPreview(request.thread!!, assistantMessage, "")
             publishAfterCommit(request, assistantMessage, assistantContentJson)
         })
     }
@@ -462,7 +463,7 @@ class ChartSearchJobService(
                 request.markFailed(errorCode.name, errorMessage)
                 val assistantContentJson = ChartSearchAssistantContent.failed(request, errorCode)
                 assistantMessage!!.replaceContent("", assistantContentJson)
-                updateThreadPreview(request.thread!!, "", assistantMessage.createdAt)
+                updateThreadPreview(request.thread!!, assistantMessage, "")
                 publishAfterCommit(request, assistantMessage, assistantContentJson)
                 val analysisImage: ChartSearchAnalysisImageReference? =
                     ChartSearchAnalysisImageReference.Companion.fromJson(
@@ -514,9 +515,14 @@ class ChartSearchJobService(
         return true == cancelled
     }
 
-    private fun updateThreadPreview(thread: ChatThread, message: kotlin.String?, messageCreatedAt: Instant?) {
-        thread.replaceLastMessagePreview(message, messageCreatedAt)
-        threadRepository.flush()
+    private fun updateThreadPreview(thread: ChatThread, message: ChatMessage, preview: String?) {
+        val threadId = requireNotNull(thread.id)
+        // Lock before the conditional update so its snapshot includes messages committed while we waited.
+        if (threadRepository.lockById(threadId) == null) return
+        threadRepository.updateLatestMessagePreview(
+            threadId, requireNotNull(message.id), preview, requireNotNull(message.createdAt),
+            Instant.now(), ChatThreadStatus.DELETED
+        )
     }
 
     private fun publishAfterCommit(

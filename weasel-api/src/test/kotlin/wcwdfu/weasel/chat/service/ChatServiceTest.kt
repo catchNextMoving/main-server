@@ -18,7 +18,6 @@ import wcwdfu.weasel.search.service.ChartSearchChatService
 import wcwdfu.weasel.user.account.domain.UserAccount
 import wcwdfu.weasel.user.account.service.UserAccountService
 import java.time.Instant
-import java.util.*
 import java.util.function.Consumer
 
 class ChatServiceTest {
@@ -46,10 +45,10 @@ class ChatServiceTest {
     fun updatesOwnedThreadTitleAndReturnsUpdatedThread() {
         val user: UserAccount = Mockito.mock<UserAccount>(UserAccount::class.java)
         org.mockito.kotlin.whenever(user.id).thenReturn(7L)
-        org.mockito.kotlin.whenever(userAccountService.getByGoogleSubOrThrow("google-sub")).thenReturn(user)
+        org.mockito.kotlin.whenever(userAccountService.getByGoogleSubForUpdateOrThrow("google-sub")).thenReturn(user)
         val thread = thread(user, 10L, "old title")
         org.mockito.kotlin.whenever(
-            threadRepository.findByIdAndUserAccountIdAndStatusNot(
+            threadRepository.findOwnedForUpdate(
                 10L,
                 7L,
                 ChatThreadStatus.DELETED
@@ -69,9 +68,9 @@ class ChatServiceTest {
     fun doesNotAllowUpdatingAnotherUsersThread() {
         val user: UserAccount = Mockito.mock<UserAccount>(UserAccount::class.java)
         org.mockito.kotlin.whenever(user.id).thenReturn(7L)
-        org.mockito.kotlin.whenever(userAccountService.getByGoogleSubOrThrow("google-sub")).thenReturn(user)
+        org.mockito.kotlin.whenever(userAccountService.getByGoogleSubForUpdateOrThrow("google-sub")).thenReturn(user)
         org.mockito.kotlin.whenever(
-            threadRepository.findByIdAndUserAccountIdAndStatusNot(
+            threadRepository.findOwnedForUpdate(
                 10L,
                 7L,
                 ChatThreadStatus.DELETED
@@ -98,7 +97,7 @@ class ChatServiceTest {
     fun deletingThreadCancelsActiveSearchesAndSchedulesAttachmentCleanup() {
         val user: UserAccount = Mockito.mock<UserAccount>(UserAccount::class.java)
         org.mockito.kotlin.whenever(user.id).thenReturn(7L)
-        org.mockito.kotlin.whenever(userAccountService.getByGoogleSubOrThrow("google-sub")).thenReturn(user)
+        org.mockito.kotlin.whenever(userAccountService.getByGoogleSubForUpdateOrThrow("google-sub")).thenReturn(user)
         val thread = thread(user, 10L, "search session")
         org.mockito.kotlin.whenever(
             threadRepository.findByIdAndUserAccountIdAndStatusNot(
@@ -111,10 +110,9 @@ class ChatServiceTest {
 
         chatService.deleteThread("google-sub", 10L)
 
-        Assertions.assertThat<ChatThreadStatus?>(thread.status).isEqualTo(ChatThreadStatus.DELETED)
+        Mockito.verify(threadRepository).markDeleted(org.mockito.kotlin.eq(10L), org.mockito.kotlin.eq(ChatThreadStatus.DELETED), org.mockito.kotlin.any())
         Mockito.verify<ChartSearchCancellationService>(chartSearchCancellationService).cancelActiveForThread(10L)
         Mockito.verify<ChatAttachmentService>(attachmentService).deleteStoredForThreadAfterCommit(10L)
-        Mockito.verify<ChatThreadRepository>(threadRepository).flush()
     }
 
     private fun thread(user: UserAccount?, id: Long?, title: String?): ChatThread {
