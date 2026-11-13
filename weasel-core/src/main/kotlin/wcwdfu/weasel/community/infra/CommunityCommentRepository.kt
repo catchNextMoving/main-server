@@ -41,8 +41,8 @@ order by reaction.updatedAt desc, reaction.id desc"""
         pageable: Pageable?
     ): Page<CommunityComment>
 
-    @EntityGraph(attributePaths = ["author", "parentComment", "post"])
-    fun findWithAuthorById(id: Long?): Optional<CommunityComment>
+    @Query("select comment.post.id from CommunityComment comment where comment.id = :id")
+    fun findPostIdById(@Param("id") id: Long?): Optional<Long>
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @EntityGraph(attributePaths = ["author", "parentComment", "post"])

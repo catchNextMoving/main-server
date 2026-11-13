@@ -76,7 +76,7 @@ class CommunityCommentService(
     @Transactional
     fun updateComment(principal: OAuth2User?, commentId: Long?, content: String?): CommunityCommentResponse? {
         val actor = actorResolver.require(principal)
-        val comment = lockedComment(commentId)
+        val comment = lockedCommentOnActivePost(commentId)
         authorizationPolicy.requireCanManage(actor, comment.author!!)
         if (comment.deleted) throw CommunityExceptions.commentDeleted()
         val before = comment.content
@@ -88,16 +88,20 @@ class CommunityCommentService(
     @Transactional
     fun deleteComment(principal: OAuth2User?, commentId: Long?) {
         val actor = actorResolver.require(principal)
-        val snapshot = commentRepository.findWithAuthorById(commentId)
-            .orElseThrow<CommunityApiException>(Supplier { CommunityExceptions.commentNotFound() })
-        val post = lockedPost(snapshot.post!!.id)
-        val comment = lockedComment(commentId)
+        val comment = lockedCommentOnActivePost(commentId)
         authorizationPolicy.requireCanManage(actor, comment.author!!)
         if (comment.deleted) return
         val before = comment.content
         comment.delete()
-        post.decrementCommentCount()
+        comment.post!!.decrementCommentCount()
         auditService.record(actor, "COMMENT", commentId, "DELETE", before, null)
+    }
+
+    private fun lockedCommentOnActivePost(id: Long?): CommunityComment {
+        val postId = commentRepository.findPostIdById(id)
+            .orElseThrow<CommunityApiException>(Supplier { CommunityExceptions.commentNotFound() })
+        lockedPost(postId)
+        return lockedComment(id)
     }
 
     private fun activePost(id: Long?): CommunityPost? {
