@@ -23,7 +23,8 @@ data class ChartWindowFeatureGenerationRequest(
     val workerCount: Int,
     val featureVersion: String?,
     val startTime: Instant?,
-    val endTime: Instant?
+    val endTime: Instant?,
+    val includeTrailingOverlap: Boolean = false
 ) {
     @kotlin.jvm.JvmRecord
     private data class InstantRange(

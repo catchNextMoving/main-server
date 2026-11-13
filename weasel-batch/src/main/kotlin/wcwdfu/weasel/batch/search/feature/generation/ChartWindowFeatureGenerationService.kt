@@ -197,11 +197,18 @@ class ChartWindowFeatureGenerationService(
             for (interval in request.intervals) {
                 val anchorOpenTime = anchors.get(interval)
                 if (anchorOpenTime == null) continue
+                val readEnd = readEndTime(
+                    interval, request.windowSizes!!, targetRange.endTime!!, request.endTime, request.includeTrailingOverlap
+                )
+                // The query bounds candle opens; a 3d/1w candle may close after that bound.
+                val writeRange = if (request.includeTrailingOverlap)
+                    targetRange.copy(requestEndTime = readEnd.plus(intervalDuration(interval)))
+                else targetRange
                 val candles = findCandles(
                     symbol.id,
                     interval,
-                    readStartTime(interval, request.windowSizes!!, targetRange.startTime!!)!!,
-                    readEndTime(interval, request.windowSizes, targetRange.endTime!!, request.endTime)
+                    readStartTime(interval, request.windowSizes, targetRange.startTime!!)!!,
+                    readEnd
                 )
                 for (windowSize in request.windowSizes) {
                     if (!ChartWindowFeaturePolicy.supports(interval, windowSize)) continue
@@ -219,7 +226,7 @@ class ChartWindowFeatureGenerationService(
                         symbol.id,
                         interval,
                         request.featureVersion,
-                        targetRange,
+                        writeRange,
                         windows.stream().map<ChartWindowFeatureKey>(CandidateWindow::key).toList()
                     )
                     if (existing.matches) {
@@ -241,7 +248,7 @@ class ChartWindowFeatureGenerationService(
                             symbol.id,
                             interval,
                             request.featureVersion,
-                            targetRange,
+                            writeRange,
                             rows,
                             existing.empty
                         )
@@ -424,20 +431,22 @@ limit 1""",
 
     private fun readStartTime(interval: String, windowSizes: MutableList<Int>, targetStartTime: Instant): Instant? {
         val maxWindowSize = ChartWindowFeaturePolicy.maxWindowSize(interval, windowSizes)
-        return targetStartTime.minus(intervalDuration(interval).multipliedBy(maxWindowSize - 1L))
+        // Daily boundaries need not align with a 3d/1w candle open; include the candle containing the start.
+        return targetStartTime.minus(intervalDuration(interval).multipliedBy(maxWindowSize.toLong()))
     }
 
     private fun readEndTime(
         interval: String,
         windowSizes: MutableList<Int>,
         targetEndTime: Instant,
-        requestEndTime: Instant
+        requestEndTime: Instant,
+        includeTrailingOverlap: Boolean
     ): Instant {
         val maxWindowSize = ChartWindowFeaturePolicy.maxWindowSize(interval, windowSizes)
         val expandedEndTime = targetEndTime.plus(
             intervalDuration(interval).multipliedBy(maxWindowSize - 1L)
         )
-        return if (expandedEndTime.isBefore(requestEndTime)) expandedEndTime else requestEndTime
+        return if (includeTrailingOverlap || expandedEndTime.isBefore(requestEndTime)) expandedEndTime else requestEndTime
     }
 
     private fun hasContinuousOpenTimes(candles: MutableList<ChartWindowFeatureCandle>, interval: String): Boolean {

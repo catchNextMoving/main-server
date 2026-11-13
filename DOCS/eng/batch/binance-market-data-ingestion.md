@@ -81,6 +81,10 @@ preparation phase synchronizes the Binance `exchangeInfo` catalog and lifecycle 
 manifest, and checks the official daily ZIP and CHECKSUM objects. `sync-symbols` and `check-daily-source` are not exposed
 as standalone Jobs. Ready symbols independently run `ingestion -> derived-candle aggregation -> fixed-window feature
 generation` through one reusable fixed four-worker pool.
+Automatic and manual daily pipelines regenerate feature windows overlapping the repaired UTC day on either side. If a later day completed before a missing middle day arrived, windows ending beyond the repaired day and their V2 sidecars are repaired together. Reads include only the complete-candle context required by each interval's largest requested window. Replacements require both `window_start_time < target-day end` and `window_end_time > target-day start`; later windows that do not overlap that day remain unchanged.
+
+For `3d` and `1w` candles, a UTC day need not align with a candle boundary. Reads retain an extra leading candle and distinguish the upper bound for candle opens from the bound for stored window closes. Identical retries do not rewrite fixed features or V2 sidecars. Trailing overlap is enabled only by daily pipelines; standalone feature generation and monthly recovery remain bounded by the requested end time. Reanchoring the full stride grid when history is extended before the earliest stored candle is outside this missing-middle-day repair contract.
+
 The Job uses a PostgreSQL advisory lock to prevent a second coordinator process. A failed stage resumes on the next
 external run and becomes terminal `RETRY_EXHAUSTED` at the per-run failure limit, which defaults to three.
 

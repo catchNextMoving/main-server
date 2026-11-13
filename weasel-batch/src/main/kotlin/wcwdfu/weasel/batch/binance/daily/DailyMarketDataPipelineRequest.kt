@@ -41,7 +41,8 @@ data class DailyMarketDataPipelineRequest(
             1,
             featureVersion,
             sourceCheckRequest.targetDay!!.atStartOfDay().toInstant(ZoneOffset.UTC),
-            sourceCheckRequest.targetDay.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC)
+            sourceCheckRequest.targetDay.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC),
+            includeTrailingOverlap = true
         )
         ChartWindowFeatureGenerationRequest.validate(request)
         return request
