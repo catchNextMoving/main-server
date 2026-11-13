@@ -103,7 +103,7 @@ class MarketDataQueryService(
         val normalizedEndTime = if (endTime == null)
             Instant.now()
         else
-            Instant.ofEpochSecond(endTime)
+            requireTimestamp(endTime, "endTime")
         requireSupportedInterval(normalizedTimeframe)
         val marketSymbol = requireMarketSymbol(normalizedListingId)
 
@@ -375,7 +375,22 @@ class MarketDataQueryService(
             )
         }
 
-        return TimeRange(Instant.ofEpochSecond(startTime), Instant.ofEpochSecond(endTime))
+        return TimeRange(requireTimestamp(startTime, "startTime"), requireTimestamp(endTime, "endTime"))
+    }
+
+    private fun requireTimestamp(value: Long, parameter: String): Instant {
+        if (value !in MIN_TIMESTAMP_SECONDS..MAX_TIMESTAMP_SECONDS) {
+            throw MarketApiException(
+                HttpStatus.BAD_REQUEST,
+                "MARKET_INVALID_REQUEST",
+                "Timestamp is outside the supported range.",
+                java.util.Map.of<String, Any?>(
+                    "parameter", parameter, "value", value,
+                    "min", MIN_TIMESTAMP_SECONDS, "max", MAX_TIMESTAMP_SECONDS
+                )
+            )
+        }
+        return Instant.ofEpochSecond(value)
     }
 
     @kotlin.jvm.JvmRecord
@@ -385,6 +400,9 @@ class MarketDataQueryService(
     )
 
     companion object {
+        // PostgreSQL finite timestamptz bounds, expressed in whole Unix seconds.
+        private const val MIN_TIMESTAMP_SECONDS = -210866803200L
+        private const val MAX_TIMESTAMP_SECONDS = 9224318015999L
         private const val MAX_CANDLE_COUNT = 5000
         private const val MIN_LATEST_CANDLE_LIMIT = 1
         private val TIMEFRAME_ORDER: MutableList<String> = mutableListOf<String>(

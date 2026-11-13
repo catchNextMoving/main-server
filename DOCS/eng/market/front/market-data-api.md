@@ -30,6 +30,8 @@ GET /api/v1/market/**
 
 This path is allowed without authentication in `SecurityConfig`.
 
+Time parameters use Unix seconds within the finite PostgreSQL timestamp range, from `-210866803200` through `9224318015999`. Values outside that range return `400 MARKET_INVALID_REQUEST` with the parameter name and accepted bounds.
+
 ## HTTP Response Compression
 
 JSON from `GET /api/v1/market/candles` and `GET /api/v1/market/candles/latest` can be

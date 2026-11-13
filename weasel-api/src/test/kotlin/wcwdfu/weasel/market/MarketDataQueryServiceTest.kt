@@ -4,6 +4,8 @@ import org.assertj.core.api.Assertions
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable
 import org.assertj.core.api.ThrowingConsumer
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.ArgumentMatchers
 import org.mockito.Mockito
 import org.springframework.data.domain.Pageable
@@ -46,6 +48,19 @@ class MarketDataQueryServiceTest {
         candleRepository,
         MarketCatalogDefaultPolicy()
     )
+
+    @ParameterizedTest
+    @ValueSource(longs = [-210866803200L, 9224318015999L])
+    fun finiteDatabaseTimestampBoundariesRemainQueryable(epochSeconds: Long) {
+        val symbol = marketSymbol(MarketType.SPOT, "BTCUSDT")
+        org.mockito.kotlin.whenever(intervalRepository.findByCodeInAndEnabledTrue(org.mockito.kotlin.any()))
+            .thenReturn(intervals("5m"))
+        org.mockito.kotlin.whenever(marketSymbolRepository.findByListingId("binance-spot-btcusdt"))
+            .thenReturn(Optional.of(symbol))
+
+        Assertions.assertThat(service.candles("binance-spot-btcusdt", "5m", epochSeconds, epochSeconds).candles).isEmpty()
+        Assertions.assertThat(service.latestCandles("binance-spot-btcusdt", "5m", 1, epochSeconds).candles).isEmpty()
+    }
 
     @Test
     fun catalogShouldSelectTradingBinanceUsdMBitcoinPerpetualAsDefault() {

@@ -30,6 +30,8 @@ GET /api/v1/market/**
 
 위 경로는 `SecurityConfig`에서 인증 없이 조회 가능하도록 허용한다.
 
+시간 파라미터는 Unix 초 단위이며 PostgreSQL의 유한 timestamp 범위인 `-210866803200`부터 `9224318015999`까지 허용한다. 범위를 벗어나면 `400 MARKET_INVALID_REQUEST`와 해당 파라미터·허용 범위를 반환한다.
+
 ## HTTP 응답 압축
 
 `GET /api/v1/market/candles`와 `GET /api/v1/market/candles/latest`의 JSON은
