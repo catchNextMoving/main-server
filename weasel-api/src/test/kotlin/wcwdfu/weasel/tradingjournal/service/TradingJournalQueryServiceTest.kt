@@ -47,6 +47,7 @@ class TradingJournalQueryServiceTest {
 
     @BeforeEach
     fun policy() {
+        org.mockito.kotlin.whenever(repository.findStoredCounts(ArgumentMatchers.anyLong())).thenReturn(StoredCountsRecord(0, 0))
         val policy = JournalPolicy(JournalTier.PAID, 3, 50000, 100000)
         org.mockito.kotlin.whenever(policyService.resolve(ArgumentMatchers.anyLong())).thenReturn(policy)
         org.mockito.kotlin.whenever(
@@ -943,6 +944,7 @@ class TradingJournalQueryServiceTest {
     @Test
     fun partiallyCompletedJobUsesArchiveRetryTimeAndKeepsItsTerminalTimestamp() {
         connection()
+        org.mockito.kotlin.whenever(repository.findStoredCounts(11L)).thenReturn(StoredCountsRecord(1200, 2300))
         val syncId = UUID.randomUUID()
         val completedAt = Instant.parse("2026-01-01T00:00:00Z")
         val retryAt = Instant.parse("2026-02-01T00:00:00Z")
@@ -962,11 +964,17 @@ class TradingJournalQueryServiceTest {
         Assertions.assertThat(result.status).isEqualTo("PARTIALLY_COMPLETED")
         Assertions.assertThat(result.completedAt).isEqualTo(completedAt)
         Assertions.assertThat(result.retryAt).isEqualTo(retryAt)
+        Assertions.assertThat(result.storedFills).isEqualTo(1200)
+        Assertions.assertThat(result.storedFinancialEvents).isEqualTo(2300)
+        Assertions.assertThat(result.importedFills).isEqualTo(100)
+        org.mockito.kotlin.whenever(repository.findStoredCounts(11L)).thenReturn(StoredCountsRecord(1100, 2200))
+        Assertions.assertThat(service.job(7L, syncId).storedFills).isEqualTo(1100)
     }
 
     @Test
     fun connectionAndWalletPageExposeJournalPolicyAndSafeWalletFields() {
         connection()
+        org.mockito.kotlin.whenever(repository.findStoredCounts(11L)).thenReturn(StoredCountsRecord(1200, 2300))
         val resumableSyncId = UUID.randomUUID()
         org.mockito.kotlin.whenever(repository.findWaitingFullJobId(11L))
             .thenReturn(Optional.of<UUID>(resumableSyncId))
@@ -1000,6 +1008,8 @@ class TradingJournalQueryServiceTest {
         )
 
         val connection = service.connection(7L)
+        Assertions.assertThat(connection.storedFills).isEqualTo(1200)
+        Assertions.assertThat(connection.storedFinancialEvents).isEqualTo(2300)
         val page = service.walletTransactions(7L, null, null, 1, 10, "deposit")
 
         Assertions.assertThat(connection.journalTier).isEqualTo("PAID")

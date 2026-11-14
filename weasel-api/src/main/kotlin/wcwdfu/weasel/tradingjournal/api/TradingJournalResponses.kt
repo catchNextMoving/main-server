@@ -21,7 +21,9 @@ class TradingJournalResponses private constructor() {
         val journalTier: String?,
         val limits: JournalLimits?,
         val lastSyncId: UUID?,
-        val historyBackfill: HistoryBackfill?
+        val historyBackfill: HistoryBackfill?,
+        val storedFills: Long,
+        val storedFinancialEvents: Long
     )
 
     @kotlin.jvm.JvmRecord
@@ -36,7 +38,8 @@ class TradingJournalResponses private constructor() {
         val importedFills: Int, val importedLedgerEvents: Int, val importedDeposits: Int, val importedWithdrawals: Int,
         val errorCode: String?, val enabledPermissions: MutableList<String>?,
         val completedWindows: Int, val totalWindows: Int, val windows: MutableList<SyncWindow>?,
-        val createdAt: Instant?, val startedAt: Instant?, val completedAt: Instant?, val retryAt: Instant?
+        val createdAt: Instant?, val startedAt: Instant?, val completedAt: Instant?, val retryAt: Instant?,
+        val storedFills: Long, val storedFinancialEvents: Long
     )
 
     @kotlin.jvm.JvmRecord
@@ -290,7 +293,14 @@ class TradingJournalResponses private constructor() {
     data class Summary(
         val from: Instant?, val to: Instant?, val realizedPnl: BigDecimal?, val commission: BigDecimal?,
         val fundingFee: BigDecimal?, val deposits: BigDecimal?, val withdrawals: BigDecimal?,
-        val netChange: BigDecimal?, val cumulative: MutableList<SummaryPoint>?
+        val netChange: BigDecimal?, val cumulative: MutableList<SummaryPoint>?, val tradeStatistics: TradeStatistics
+    )
+
+    data class TradeStatistics(val total: TradePerformance, val longTrades: TradePerformance, val shortTrades: TradePerformance)
+
+    data class TradePerformance(
+        val tradeCount: Long, val winningTradeCount: Long, val losingTradeCount: Long, val breakevenTradeCount: Long,
+        val winRate: BigDecimal?, val incompleteFinancialTradeCount: Long
     )
 
     @kotlin.jvm.JvmRecord

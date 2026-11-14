@@ -8,6 +8,14 @@ The current model allows at most one `BINANCE + USD_M_FUTURES` connection per us
 
 ## Endpoints
 
+Connection responses and every `Sync` response (start, historical retry and polling) include numeric `storedFills` and `storedFinancialEvents`: all currently retained fills, and the combined count of futures income ledger events plus actual Wallet deposits/withdrawals for that connection. Counts ignore date, symbol, hidden and important filters, return zero when empty, include data retained after disconnect, and reflect deduplication, retention and deletion. Even a completed historical job returns current storage counts. These are separate from per-job `imported*` counts; `limits.maxFills` and `limits.maxLedgerEvents` remain unchanged.
+
+`GET /summary` additionally returns `tradeStatistics: { total, longTrades, shortTrades }`. Each group contains numeric `tradeCount`, `winningTradeCount`, `losingTradeCount`, `breakevenTradeCount`, `incompleteFinancialTradeCount` and `winRate`. Win rate is wins divided by all closed trades, including break-even trades, multiplied by 100 and rounded half-up to two decimal places. It is a 0–100 number, or `null` with no trades.
+
+Count one `CLOSED` position whose final `closed_at` is in `[from,to)`, excluding open positions and including hidden/important positions and positions opened before the range. Statistics ignore list symbol/direction/outcome filters. Use actual `direction` for long/short groups, including one-way `BOTH` positions; classify wins/losses/break-even by `netPnl` after commission and funding. `incompleteFinancialTradeCount` counts positions with unconverted fees in other assets. Total equals long plus short; trades equal wins plus losses plus break-even. Existing optional dates, epoch milliseconds and retention-window rules remain unchanged.
+
+V53 backfills storage counts and UTC daily statistics and maintains them in the source transaction. Statistics combine complete UTC-day aggregates with raw records for partial boundary days; summary reads share one consistent snapshot. Existing financial totals and cumulative-series queries continue reading the original sources.
+
 - `POST /connection`, `GET /connection`, `DELETE /connection`. A different CatchNext account already holding this Binance account causes `409 TRADING_BINANCE_ACCOUNT_ALREADY_CONNECTED` with empty `details`. If an existing connection cannot be identified, registration fails closed with `503 TRADING_BINANCE_ACCOUNT_VERIFICATION_UNAVAILABLE`.
 - `POST /sync`, `GET /sync/{syncId}`
 - `GET /episodes?page={1..}&size={1..100}&from=&to=&symbol=&positionSide=&outcome=&important=&visibility=&includePreview=`
