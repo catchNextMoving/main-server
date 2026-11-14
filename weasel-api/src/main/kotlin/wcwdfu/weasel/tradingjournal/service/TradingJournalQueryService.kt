@@ -33,6 +33,7 @@ import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository
 import wcwdfu.weasel.tradingjournal.infra.TradingJournalRepository.*
 import wcwdfu.weasel.tradingjournal.service.TradingJournalPolicyService.JournalPolicy
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.NoSuchAlgorithmException
@@ -59,6 +60,7 @@ class TradingJournalQueryService(
             )
         })
         val policy = policyService.resolve(userAccountId)
+        val storedCounts = repository.findStoredCounts(connection.id)
         return TradingJournalResponses.Connection(
             "BINANCE", "USD_M_FUTURES", connection.fingerprint, connection.status,
             connection.lastSyncedAt, connection.createdAt, repository.findActiveJobId(connection.id).orElse(null),
@@ -71,7 +73,7 @@ class TradingJournalQueryService(
                     HistoryBackfill(
                         history.id, history.status, history.remainingWindows, history.retryAt
                     )
-                }).orElse(null)
+                }).orElse(null), storedCounts.fills, storedCounts.financialEvents
         )
     }
 
@@ -97,6 +99,7 @@ class TradingJournalQueryService(
         val completedWindows = windows.stream()
             .filter { window: SyncWindow -> "IMPORTED" == window.status }
             .count().toInt()
+        val storedCounts = repository.findStoredCounts(connection.id)
         return TradingJournalResponses.Sync(
             job.id, job.type, job.status, job.from, job.to, job.importedFills,
             job.importedLedgerEvents, job.importedDeposits, job.importedWithdrawals,
@@ -108,7 +111,8 @@ class TradingJournalQueryService(
                 if ("WAITING_QUOTA" == job.status || "PARTIALLY_COMPLETED" == job.status)
                     repository.findArchiveRetryAt(jobId).orElse(null)
                 else
-                    null
+                    null,
+            storedCounts.fills, storedCounts.financialEvents
         )
     }
 
@@ -668,6 +672,7 @@ class TradingJournalQueryService(
 
     private fun importantUsage(current: Long): ImportantUsage { return ImportantUsage(current, null, true) }
 
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     fun summary(userAccountId: Long, fromEpochMs: Long?, toEpochMs: Long?): TradingJournalResponses.Summary {
         val policy = policyService.resolve(userAccountId)
         val now = clock.instant()
@@ -710,8 +715,32 @@ class TradingJournalQueryService(
         val withdrawals = sum(points) { requireNotNull(it.withdrawals) }
         val net = if (points.isEmpty()) BigDecimal.ZERO else points.last().cumulativeNetChange
         return TradingJournalResponses.Summary(
-            from, to, realized, commission, funding, deposits, withdrawals, net, points
+            from, to, realized, commission, funding, deposits, withdrawals, net, points,
+            tradeStatistics(connection.id, from, to)
         )
+    }
+
+    private fun tradeStatistics(connectionId: Long, from: Instant, to: Instant): TradeStatistics {
+        val rows = repository.findClosedTradeStatistics(connectionId, from, to).associateBy { it.direction }
+        val longTrades = tradePerformance(rows["LONG"])
+        val shortTrades = tradePerformance(rows["SHORT"])
+        val total = tradePerformance(ClosedTradeStatisticsRecord(
+            "TOTAL", longTrades.tradeCount + shortTrades.tradeCount,
+            longTrades.winningTradeCount + shortTrades.winningTradeCount,
+            longTrades.losingTradeCount + shortTrades.losingTradeCount,
+            longTrades.breakevenTradeCount + shortTrades.breakevenTradeCount,
+            longTrades.incompleteFinancialTradeCount + shortTrades.incompleteFinancialTradeCount
+        ))
+        return TradeStatistics(total, longTrades, shortTrades)
+    }
+
+    private fun tradePerformance(row: ClosedTradeStatisticsRecord?): TradePerformance {
+        val count = row?.tradeCount ?: 0L
+        val wins = row?.winningTradeCount ?: 0L
+        val winRate = if (count == 0L) null else BigDecimal.valueOf(wins)
+            .multiply(BigDecimal.valueOf(100)).divide(BigDecimal.valueOf(count), 2, RoundingMode.HALF_UP)
+        return TradePerformance(count, wins, row?.losingTradeCount ?: 0L, row?.breakevenTradeCount ?: 0L,
+            winRate, row?.incompleteFinancialTradeCount ?: 0L)
     }
 
     fun symbolSummary(userAccountId: Long): SymbolSummary {

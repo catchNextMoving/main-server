@@ -36,6 +36,57 @@ import java.util.stream.Collectors
 
 @Repository
 open class TradingJournalRepository(private val jdbc: JdbcTemplate) {
+    fun findStoredCounts(connectionId: Long): StoredCountsRecord = jdbc.queryForObject("""
+        select coalesce(fill_count, 0) stored_fills, coalesce(ledger_count + wallet_count, 0) stored_financial_events
+        from (select ?::bigint connection_id) requested
+        left join trading_storage_summary using(connection_id)
+    """.trimIndent(), RowMapper { rs, _ ->
+        StoredCountsRecord(rs.getLong("stored_fills"), rs.getLong("stored_financial_events"))
+    }, connectionId)!!
+
+    data class StoredCountsRecord(val fills: Long, val financialEvents: Long)
+
+    fun findClosedTradeStatistics(connectionId: Long, from: Instant, to: Instant): List<ClosedTradeStatisticsRecord> {
+        val range = JournalAggregateRange.split(from, to)
+        val sql = StringBuilder("""
+            select direction, sum(trade_count)::bigint trade_count,
+                   sum(winning_trade_count)::bigint winning_trade_count,
+                   sum(losing_trade_count)::bigint losing_trade_count,
+                   sum(breakeven_trade_count)::bigint breakeven_trade_count,
+                   sum(incomplete_financial_trade_count)::bigint incomplete_financial_trade_count
+            from (
+                select direction, trade_count, winning_trade_count, losing_trade_count,
+                       breakeven_trade_count, incomplete_financial_trade_count
+                from trading_daily_trade_summary
+                where connection_id = ? and trading_date >= ? and trading_date < ?
+        """.trimIndent())
+        val args = mutableListOf<Any>(connectionId, java.sql.Date.valueOf(range.fullFrom), java.sql.Date.valueOf(range.fullTo))
+        for (boundary in range.boundaries) {
+            sql.append('\n')
+            sql.append("""
+
+                union all
+                select direction, count(*), count(*) filter (where net_pnl > 0),
+                       count(*) filter (where net_pnl < 0), count(*) filter (where net_pnl = 0),
+                       count(*) filter (where not financials_complete)
+                from trading_position_episode
+                where connection_id = ? and status = 'CLOSED' and closed_at >= ? and closed_at < ?
+                group by direction
+            """.trimIndent())
+            args.addAll(listOf(connectionId, Timestamp.from(boundary.from), Timestamp.from(boundary.to)))
+        }
+        sql.append(") totals group by direction")
+        return jdbc.query(sql.toString(), RowMapper { rs, _ ->
+            ClosedTradeStatisticsRecord(rs.getString("direction"), rs.getLong("trade_count"), rs.getLong("winning_trade_count"),
+                rs.getLong("losing_trade_count"), rs.getLong("breakeven_trade_count"), rs.getLong("incomplete_financial_trade_count"))
+        }, *args.toTypedArray())
+    }
+
+    data class ClosedTradeStatisticsRecord(
+        val direction: String, val tradeCount: Long, val winningTradeCount: Long, val losingTradeCount: Long,
+        val breakevenTradeCount: Long, val incompleteFinancialTradeCount: Long
+    )
+
     @Transactional
     fun upsertConnection(
         userAccountId: Long,
