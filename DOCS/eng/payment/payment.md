@@ -6,9 +6,9 @@ Documents the payment, token purchase, and subscription domain.
 Code paths:
 
 ```text
-weasel-api/src/main/java/wcwdfu/weasel/payment
-weasel-core/src/main/java/wcwdfu/weasel/payment
-weasel-core/src/main/java/wcwdfu/weasel/user/credit/lot
+weasel-api/src/main/kotlin/wcwdfu/weasel/payment
+weasel-core/src/main/kotlin/wcwdfu/weasel/payment
+weasel-core/src/main/kotlin/wcwdfu/weasel/user/credit/lot
 ```
 
 ## Current Scope

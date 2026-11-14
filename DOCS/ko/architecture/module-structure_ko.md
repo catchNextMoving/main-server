@@ -1,5 +1,7 @@
 # 모듈 구조
 
+백엔드 소스와 테스트는 Kotlin 2.3.21로 작성하며 Spring Boot 4.1.2, JDK 25, Gradle Kotlin DSL을 사용한다. 소스는 `src/main/kotlin`, 테스트는 `src/test/kotlin`에 둔다. Spring 및 JPA 플러그인으로 프록시와 엔티티 생성자를 지원하고, Jackson Kotlin 모듈로 JSON 생성자 바인딩을 지원한다.
+
 ## 목적
 백엔드는 실행 애플리케이션과 공통 코어 모듈을 분리한다.
 

@@ -20,7 +20,7 @@ coordinator의 여러 날짜 계획, 사전 종목 카탈로그 동기화, 실�
 
 ## 실행
 
-Java 21과 프로젝트 루트의 `.env`를 준비한 뒤 프로젝트 루트에서 실행한다.
+Java 25과 프로젝트 루트의 `.env`를 준비한 뒤 프로젝트 루트에서 실행한다.
 
 ```powershell
 python weasel-batch/benchmark/run.py --day YYYY-MM-DD --label baseline --workers 8
@@ -30,7 +30,7 @@ python weasel-batch/benchmark/run.py --day YYYY-MM-DD --label symboltx-write4 --
 
 두 번째 실행 날짜도 미처리 날짜여야 한다. label은 기존 결과를 덮어쓸 수 없다.
 도구는 `build/benchmark/<label>`에 설정, 처리 결과, `timings.csv`, 10초 간격 진행 자료,
-결과 지문과 실행 로그를 저장한다. `JAVA_HOME`은 실행 환경의 Java 21을 가리켜야 한다.
+결과 지문과 실행 로그를 저장한다. `JAVA_HOME`은 실행 환경의 Java 25을 가리켜야 한다.
 
 기존 구현이 저장한 날짜의 벡터를 개선 계산으로 읽기 전용 검증하려면 다음을 실행한다.
 

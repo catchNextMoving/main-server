@@ -29,7 +29,7 @@ class ToolOwnershipTest(unittest.TestCase):
             'tools/loadtest/tests/fixture_integration.py',
             'tools/loadtest/tests/test_tool_ownership.py',
             'weasel-api/src/loadTest/**',
-            'weasel-api/src/test/java/wcwdfu/weasel/loadtest/**',
+            'weasel-api/src/test/kotlin/wcwdfu/weasel/loadtest/**',
             '.github/workflows/search-loadtest-tools.yml',
         ])
         sse_workflow = (root / '.github/workflows/search-sse-tools.yml').read_text(encoding='utf-8')

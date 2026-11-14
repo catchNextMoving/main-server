@@ -1,0 +1,246 @@
+package wcwdfu.weasel.batch.search.feature.generation
+
+import org.springframework.jdbc.core.BatchPreparedStatementSetter
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.core.RowMapper
+import org.springframework.stereotype.Component
+import org.springframework.transaction.annotation.Transactional
+import wcwdfu.weasel.batch.jdbc.JdbcBatchResults
+import java.sql.PreparedStatement
+import java.sql.ResultSet
+import java.sql.SQLException
+import java.sql.Timestamp
+
+@Component
+open class ChartWindowFeatureWriter(
+    private val jdbcTemplate: JdbcTemplate
+) {
+
+    open fun inspectRange(
+        windowSize: Int,
+        marketSymbolId: Long,
+        interval: String?,
+        featureVersion: String?,
+        targetRange: ChartWindowFeatureTargetRange,
+        expectedKeys: MutableList<ChartWindowFeatureKey>?
+    ): RangeState {
+        val existingKeys = jdbcTemplate.query<ChartWindowFeatureKey>(
+            selectWindowKeysSql(windowSize, targetRange.includeLeadingOverlap)!!,
+            RowMapper { rs: ResultSet?, rowNum: Int ->
+                ChartWindowFeatureKey(
+                    rs!!.getTimestamp("window_start_time").toInstant(),
+                    rs.getTimestamp("window_end_time").toInstant()
+                )
+            },
+            marketSymbolId,
+            interval,
+            featureVersion,
+            Timestamp.from(targetRange.startTime),
+            Timestamp.from(targetRange.endTime),
+            Timestamp.from(targetRange.requestEndTime)
+        )
+        return RangeState(existingKeys == expectedKeys, existingKeys.isEmpty())
+    }
+
+    @kotlin.jvm.JvmRecord
+    data class RangeState(val matches: Boolean, val empty: Boolean)
+
+    @Transactional
+    open fun replaceAll(
+        windowSize: Int,
+        marketSymbolId: Long,
+        interval: String?,
+        featureVersion: String?,
+        targetRange: ChartWindowFeatureTargetRange,
+        rows: MutableList<ChartWindowFeatureRow>
+    ): Int {
+        return deleteRange(windowSize, marketSymbolId, interval, featureVersion, targetRange) + writeAll(
+            windowSize,
+            rows
+        )
+    }
+
+    fun deleteRange(
+        windowSize: Int, marketSymbolId: Long, interval: String?, featureVersion: String?,
+        targetRange: ChartWindowFeatureTargetRange
+    ): Int {
+        val arguments = arrayOf<Any?>(
+            marketSymbolId,
+            interval,
+            featureVersion,
+            Timestamp.from(targetRange.startTime),
+            Timestamp.from(targetRange.endTime),
+            Timestamp.from(targetRange.requestEndTime)
+        )
+        // Lock fixed rows before sidecars, matching operator backfill's source-row locks.
+        val deleted = jdbcTemplate.update(
+            deleteRangeSql(ChartWindowFeaturePolicy.tableName(windowSize), targetRange.includeLeadingOverlap)!!,
+            *arguments
+        )
+        if (ChartWindowFeaturePolicy.DEFAULT_WINDOW_SIZES.contains(windowSize)) {
+            jdbcTemplate.update(
+                deleteRangeSql(sidecarTableName(windowSize), targetRange.includeLeadingOverlap)!!,
+                *arguments
+            )
+        }
+        return deleted
+    }
+
+    fun writeAll(windowSize: Int, rows: MutableList<ChartWindowFeatureRow>): Int {
+        if (rows.isEmpty()) return 0
+
+        val results = jdbcTemplate.batchUpdate(
+            """insert into %s (
+    market_symbol_id,
+    exchange,
+    market_type,
+    symbol,
+    interval_code,
+    window_size,
+    window_start_time,
+    window_end_time,
+    feature_version,
+    embedding,
+    price_change_pct,
+    volatility,
+    avg_quote_volume,
+    max_quote_volume,
+    total_quote_volume,
+    volume_spike_ratio,
+    volume_trend_slope,
+    created_at,
+    updated_at
+) values (
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::vector, ?, ?, ?, ?, ?, ?, ?, current_timestamp, current_timestamp
+)
+on conflict (market_symbol_id, interval_code, window_start_time, feature_version)
+do update set
+    exchange = excluded.exchange,
+    market_type = excluded.market_type,
+    symbol = excluded.symbol,
+    window_size = excluded.window_size,
+    window_end_time = excluded.window_end_time,
+    embedding = excluded.embedding,
+    price_change_pct = excluded.price_change_pct,
+    volatility = excluded.volatility,
+    avg_quote_volume = excluded.avg_quote_volume,
+    max_quote_volume = excluded.max_quote_volume,
+    total_quote_volume = excluded.total_quote_volume,
+    volume_spike_ratio = excluded.volume_spike_ratio,
+    volume_trend_slope = excluded.volume_trend_slope,
+    updated_at = current_timestamp""".format(ChartWindowFeaturePolicy.tableName(windowSize)),
+            object : BatchPreparedStatementSetter {
+                @kotlin.Throws(SQLException::class)
+                override fun setValues(ps: PreparedStatement, i: Int) {
+                    val row = rows.get(i)
+                    ps.setLong(1, row.marketSymbolId)
+                    ps.setString(2, row.exchange)
+                    ps.setString(3, row.marketType)
+                    ps.setString(4, row.symbol)
+                    ps.setString(5, row.interval)
+                    ps.setInt(6, row.windowSize)
+                    ps.setTimestamp(7, Timestamp.from(row.windowStartTime))
+                    ps.setTimestamp(8, Timestamp.from(row.windowEndTime))
+                    ps.setString(9, row.featureVersion)
+                    ps.setString(10, row.embeddingLiteral)
+                    ps.setDouble(11, row.priceChangePct)
+                    ps.setDouble(12, row.volatility)
+                    ps.setBigDecimal(13, row.avgQuoteVolume)
+                    ps.setBigDecimal(14, row.maxQuoteVolume)
+                    ps.setBigDecimal(15, row.totalQuoteVolume)
+                    ps.setDouble(16, row.volumeSpikeRatio)
+                    ps.setDouble(17, row.volumeTrendSlope)
+                }
+
+                override fun getBatchSize(): Int { return rows.size }
+            })
+
+        writeSidecar(windowSize, rows)
+
+        return JdbcBatchResults.countSingleRowUpserts(results)
+    }
+
+    private fun writeSidecar(windowSize: Int, rows: MutableList<ChartWindowFeatureRow>) {
+        if (!ChartWindowFeaturePolicy.DEFAULT_WINDOW_SIZES.contains(windowSize)) return
+        jdbcTemplate.batchUpdate(
+            """insert into %s (
+    market_symbol_id,
+    exchange,
+    market_type,
+    symbol,
+    interval_code,
+    window_size,
+    window_start_time,
+    window_end_time,
+    feature_version,
+    price_embedding,
+    source_created_at,
+    source_updated_at,
+    updated_at
+) values (
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, chart_window_price_embedding_v2(?::vector),
+    current_timestamp, current_timestamp, current_timestamp
+)
+on conflict (market_symbol_id, interval_code, window_start_time, feature_version)
+do update set
+    exchange = excluded.exchange,
+    market_type = excluded.market_type,
+    symbol = excluded.symbol,
+    window_size = excluded.window_size,
+    window_end_time = excluded.window_end_time,
+    price_embedding = excluded.price_embedding,
+    source_updated_at = current_timestamp,
+    updated_at = current_timestamp""".format(sidecarTableName(windowSize)), object : BatchPreparedStatementSetter {
+                @kotlin.Throws(SQLException::class)
+                override fun setValues(ps: PreparedStatement, i: Int) {
+                    val row = rows.get(i)
+                    ps.setLong(1, row.marketSymbolId)
+                    ps.setString(2, row.exchange)
+                    ps.setString(3, row.marketType)
+                    ps.setString(4, row.symbol)
+                    ps.setString(5, row.interval)
+                    ps.setInt(6, row.windowSize)
+                    ps.setTimestamp(7, Timestamp.from(row.windowStartTime))
+                    ps.setTimestamp(8, Timestamp.from(row.windowEndTime))
+                    ps.setString(9, row.featureVersion)
+                    ps.setString(10, row.embeddingLiteral)
+                }
+
+                override fun getBatchSize(): Int { return rows.size }
+            })
+    }
+
+    private fun selectWindowKeysSql(windowSize: Int, includeLeadingOverlap: Boolean): String? {
+        return """select window_start_time, window_end_time
+from %s
+where market_symbol_id = ?
+  and interval_code = ?
+  and feature_version = ?
+  and %s
+order by window_start_time""".format(
+            ChartWindowFeaturePolicy.tableName(windowSize),
+            rangePredicate(includeLeadingOverlap)
+        )
+    }
+
+    private fun deleteRangeSql(tableName: String?, includeLeadingOverlap: Boolean): String? {
+        return """delete from %s
+where market_symbol_id = ?
+  and interval_code = ?
+  and feature_version = ?
+  and %s""".format(
+            tableName,
+            rangePredicate(includeLeadingOverlap)
+        )
+    }
+
+    private fun sidecarTableName(windowSize: Int): String {
+        require(ChartWindowFeaturePolicy.SUPPORTED_WINDOW_SIZES.contains(windowSize)) { "Unsupported window size: " + windowSize }
+        return "chart_window_price_feature_v2_" + windowSize
+    }
+
+    private fun rangePredicate(includeLeadingOverlap: Boolean): String {
+        if (includeLeadingOverlap) return "window_end_time > ? and window_start_time < ? and window_end_time <= ?"
+        return "window_start_time >= ? and window_start_time < ? and window_end_time <= ?"
+    }
+}
