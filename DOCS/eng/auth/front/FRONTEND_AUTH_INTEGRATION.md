@@ -90,6 +90,9 @@ Use this API to check login state and fetch user information:
 GET {BACKEND_BASE_URL}/api/v1/auth/me
 ```
 
+Without a valid login session, the controller returns `401 Unauthorized` with an empty body.
+This lookup does not redirect to a login page; profile updates still require authentication.
+
 Because auth is session-cookie based, requests must include credentials.
 
 fetch example:

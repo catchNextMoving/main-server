@@ -3,7 +3,7 @@
   "title": "01 · 캐넥트 현황",
   "description": "API·DB·Redis 상태를 확인하고 상세 화면으로 이동합니다.",
   "schemaVersion": 39,
-  "version": 5,
+  "version": 13,
   "editable": true,
   "refresh": "15s",
   "timezone": "browser",
@@ -727,7 +727,7 @@
         "x": 0,
         "y": 12,
         "w": 12,
-        "h": 7
+        "h": 10
       },
       "description": "",
       "fieldConfig": {
@@ -762,7 +762,9 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ]
+          ],
+          "limit": 6,
+          "maxHeight": "60%"
         },
         "tooltip": {
           "mode": "multi",
@@ -782,7 +784,7 @@
         "x": 12,
         "y": 12,
         "w": 12,
-        "h": 7
+        "h": 10
       },
       "description": "HTTP 요청 기준입니다. SSE 연결 시간은 검색 완료 시간과 다릅니다. 요청이 없는 구간은 비어 있습니다.",
       "fieldConfig": {
@@ -815,7 +817,9 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ]
+          ],
+          "limit": 6,
+          "maxHeight": "60%"
         },
         "tooltip": {
           "mode": "multi",
@@ -833,7 +837,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 19,
+        "y": 22,
         "w": 12,
         "h": 7
       },
@@ -868,7 +872,8 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ]
+          ],
+          "limit": 6
         },
         "tooltip": {
           "mode": "multi",
@@ -886,7 +891,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 19,
+        "y": 22,
         "w": 12,
         "h": 7
       },
@@ -921,7 +926,8 @@
           "calcs": [
             "lastNotNull",
             "max"
-          ]
+          ],
+          "limit": 6
         },
         "tooltip": {
           "mode": "multi",
@@ -939,9 +945,9 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 26,
+        "y": 29,
         "w": 24,
-        "h": 9
+        "h": 13
       },
       "description": "서비스와 메시지를 한 줄로 표시합니다. 로그 행을 클릭하면 메시지 전문·스택 트레이스·상세 필드를 펼칩니다. 기록이 없으면 시간 범위를 늘려 보세요.",
       "fieldConfig": {

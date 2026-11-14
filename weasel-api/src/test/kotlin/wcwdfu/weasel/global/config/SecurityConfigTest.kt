@@ -3,6 +3,7 @@ package wcwdfu.weasel.global.config
 import java.util.Objects
 
 import jakarta.servlet.http.Cookie
+import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito
@@ -20,7 +21,10 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.servlet.HandlerMapping
 import wcwdfu.weasel.admin.batch.api.AdminAuthenticationEntryPoint
+import wcwdfu.weasel.auth.api.AuthController
+import wcwdfu.weasel.auth.service.AuthMeService
 import wcwdfu.weasel.auth.service.CustomOAuth2UserService
 import wcwdfu.weasel.auth.service.CustomOidcUserService
 import wcwdfu.weasel.common.api.PublicController
@@ -35,12 +39,12 @@ import java.util.*
 @Tag("medium")
 @ActiveProfiles("local")
 @WebMvcTest(
-    controllers = [PublicController::class, PortOneWebhookController::class],
+    controllers = [AuthController::class, PublicController::class, PortOneWebhookController::class],
     properties = ["app.monitoring.enabled=true", "app.monitoring.password=test-monitoring-password"
     ]
 )
 @ContextConfiguration(
-    classes = [SecurityConfig::class, MonitoringSecurityConfig::class, MetricsController::class, FrontendProperties::class, PublicController::class, PortOneWebhookController::class, TradingJournalAuthenticationEntryPoint::class
+    classes = [SecurityConfig::class, MonitoringSecurityConfig::class, MetricsController::class, FrontendProperties::class, AuthController::class, PublicController::class, PortOneWebhookController::class, TradingJournalAuthenticationEntryPoint::class
     ]
 )
 open class SecurityConfigTest {
@@ -52,6 +56,9 @@ open class SecurityConfigTest {
 
     @MockitoBean
     private lateinit var customOidcUserService: CustomOidcUserService
+
+    @MockitoBean
+    private lateinit var authMeService: AuthMeService
 
     @MockitoBean
     private lateinit var communityAuthenticationEntryPoint: CommunityAuthenticationEntryPoint
@@ -134,6 +141,16 @@ open class SecurityConfigTest {
         mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/public/ping"))
             .andExpect(MockMvcResultMatchers.status().isOk())
             .andExpect(MockMvcResultMatchers.cookie().exists(CSRF_COOKIE_NAME))
+    }
+
+    @Test
+    fun currentUserEndpointReturnsUnauthorizedThroughControllerWhenLoggedOut() {
+        val result = mockMvc.perform(MockMvcRequestBuilders.get("/api/v1/auth/me"))
+            .andExpect(MockMvcResultMatchers.status().isUnauthorized())
+            .andReturn()
+
+        assertThat(result.request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE))
+            .isEqualTo("/api/v1/auth/me")
     }
 
     @Test

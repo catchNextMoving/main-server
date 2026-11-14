@@ -69,7 +69,7 @@ V51은 기존 `RUNNING`을 `QUEUED`로 돌리며 window·download ID·quota 이�
 | `TRADING_JOURNAL_ARCHIVE_POLL_ATTEMPTS` | `60` | 재개를 합친 archive 최대 확인 횟수 |
 | `REDIS_HOST/PORT/PASSWORD/DATABASE` | 기존 Redis 설정 | API·batch 모두 동일한 session-event Redis |
 
-API와 batch 모두 `REDIS_SSL_ENABLED`, connection/command timeout 설정을 지원한다. batch에도 Redis 연결 설정을 전달해야 한다. Redis Lua 키는 `weasel:binance:{egressGroup}:...`로 Cluster hash slot을 공유한다. Redis는 기존 AOF·noeviction 정책을 유지하고 제한기 namespace/counter/cooldown을 임의로 지우지 않는다. 데이터 유실/그룹 교체는 최근 사용량과 ban 기록을 잃으므로 운영자가 기존 요청 및 ban 종료를 확인한 뒤 재개해야 한다. DB에는 Flyway V51까지 적용해야 한다. V51 첫 전환 순서는 위 조건을 따른다.
+API와 batch 모두 `REDIS_SSL_ENABLED`, connection/command timeout 설정을 지원한다. batch에도 Redis 연결 설정을 전달해야 한다. Redis Lua 키는 `weasel:binance:{egressGroup}:...`로 Cluster hash slot을 공유한다. Redis는 기존 AOF·noeviction 정책을 유지하고 제한기 namespace/counter/cooldown을 임의로 지우지 않는다. 데이터 유실/그룹 교체는 최근 사용량과 ban 기록을 잃으므로 운영자가 기존 요청 및 ban 종료를 확인한 뒤 재개해야 한다. 새 API 시작 시 Spring Flyway가 미적용 migration을 V51까지 적용하며, 첫 전환은 위 조건을 따른다. 적용 성공과 readiness를 확인한 뒤 트래픽을 전환한다. 상세 주입·전환 절차는 [중앙 자동배포 연동](../deploy/CENTRAL_DEPLOYMENT_ko.md#매매일지-binance-제한기-배포)을 따른다.
 
 성공/오류 HTTP 로그는 endpoint 경로, scope, 상태, 명세 비용, 관측 사용량, 예약 사용량 상한을 기록한다. 대기 로그에는 retryAt이 추가된다. API key/secret, 서명 URL, CSV URL/본문은 기록하지 않는다. 과거 헤더를 수집하지 않은 로그에서 실제 사용량을 복원할 수는 없다.
 

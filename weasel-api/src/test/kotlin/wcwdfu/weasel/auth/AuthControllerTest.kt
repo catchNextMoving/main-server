@@ -3,6 +3,7 @@ package wcwdfu.weasel.auth
 import org.assertj.core.api.Assertions
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito
+import org.springframework.http.HttpStatus
 import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.oauth2.core.user.DefaultOAuth2User
 import org.springframework.security.oauth2.core.user.OAuth2User
@@ -52,7 +53,9 @@ class AuthControllerTest {
                 )
             )
 
-        val result = authController.me(user)
+        val response = authController.me(user)
+        Assertions.assertThat(response.statusCode).isEqualTo(HttpStatus.OK)
+        val result = response.body
 
         Assertions.assertThat(result!!.provider).isEqualTo("google")
         Assertions.assertThat(result.sub).isEqualTo("google-sub-123")
@@ -66,6 +69,16 @@ class AuthControllerTest {
         val json = JsonMapper.builder().build().valueToTree<JsonNode?>(result)
         Assertions.assertThat(json.path("accountTier").asText()).isEqualTo("FREE")
         Assertions.assertThat(json.path("role").asText()).isEqualTo("user")
+    }
+
+    @Test
+    fun meShouldReturnUnauthorizedWhenPrincipalIsMissing() {
+        val authMeService = Mockito.mock(AuthMeService::class.java)
+        val response = AuthController(authMeService).me(null)
+
+        Assertions.assertThat(response.statusCode).isEqualTo(HttpStatus.UNAUTHORIZED)
+        Assertions.assertThat(response.body).isNull()
+        Mockito.verifyNoInteractions(authMeService)
     }
 
     @Test
