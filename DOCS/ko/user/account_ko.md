@@ -6,24 +6,24 @@
 코드 위치:
 
 ```text
-weasel-core/src/main/java/wcwdfu/weasel/user/account
+weasel-core/src/main/kotlin/wcwdfu/weasel/user/account
 ```
 
 ## 주요 클래스
-- `domain/UserAccount.java`
+- `domain/UserAccount.kt`
   - 사용자 핵심 계정 정보.
   - Google 식별자, 이메일, 서비스 닉네임, Google 이름, 결제 연락처, 프로필 이미지, 상태, 권한, 마지막 로그인 시각을 저장한다.
   - 닉네임 변경은 마지막 변경 후 7일이 지난 뒤 가능하다.
-- `domain/UserStatus.java`
+- `domain/UserStatus.kt`
   - `ACTIVE`: 정상 계정.
   - `DORMANT`: 장기 비활성 휴면 계정.
   - `SUSPENDED`: 운영 정책상 정지된 계정.
   - `DELETED`: 탈퇴 또는 삭제 처리된 계정.
-- `domain/UserRole.java`
+- `domain/UserRole.kt`
   - `USER`, `ADMIN`.
-- `infra/UserAccountRepository.java`
+- `infra/UserAccountRepository.kt`
   - `googleSub` 기준 사용자 조회.
-- `service/UserAccountService.java`
+- `service/UserAccountService.kt`
   - Google OAuth 로그인 성공 시 사용자 upsert.
   - 신규 사용자 생성 시 기본 토큰 지갑을 함께 생성한다.
 

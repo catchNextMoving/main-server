@@ -147,8 +147,8 @@ listingId는 Spring market catalog 포맷을 사용한다. COIN_M_FUTURES는 `bi
 주요 코드 위치:
 
 ```text
-weasel-api/src/main/java/wcwdfu/weasel/search
-weasel-core/src/main/java/wcwdfu/weasel/search
+weasel-api/src/main/kotlin/wcwdfu/weasel/search
+weasel-core/src/main/kotlin/wcwdfu/weasel/search
 DOCS/ko/search/chart-search-pipeline_ko.md
 DOCS/ko/search/front/frontend-search-response_ko.md
 ```

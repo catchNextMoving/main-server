@@ -4,21 +4,24 @@
 
 백엔드 테스트는 클래스 이름이 아니라 실행 의존성을 기준으로 세 크기로 분류한다.
 
-| 크기 | JUnit 분류 | 의존성 | 현재 개수 |
-|---|---|---|---:|
-| 소형 | `medium`, `large` 태그 없음 | Spring Context, DB, Redis, Docker, 외부 실행 서버 없음 | 125 |
-| 중형 | `@Tag("medium")` | Spring Context 또는 실제 PostgreSQL, Redis, Flyway, JDBC, JPA 인프라 | 14 |
-| 대형 | `@Tag("large")` | 라이브 외부 서버, 실제 배포 환경, smoke/E2E 흐름 | 1 |
+| 크기 | JUnit 분류 | 의존성 |
+|---|---|---|
+| 소형 | `medium`, `large` 태그 없음 | Spring Context, DB, Redis, Docker, 외부 실행 서버 없음 |
+| 중형 | `@Tag("medium")` | Spring Context 또는 실제 PostgreSQL, Redis, Flyway, JDBC, JPA 인프라 |
+| 대형 | `@Tag("large")` | 라이브 외부 서버, 실제 배포 환경, smoke/E2E 흐름 |
 
 프로세스 내부에서만 실행하는 HTTP stub은 외부 관리 리소스에 의존하지 않으므로 소형으로 본다.
 `DataSource`, `JdbcTemplate`, `StringRedisTemplate`을 mock하는 테스트도 소형이다. Spring 테스트 annotation,
 직접 Flyway/DB 연결 또는 live-test 표식이 있는데 중형·대형 태그가 없으면 분류 검증이 실패한다.
 
 현재 중형 범위는 API Spring Boot repository/concurrency/context 테스트, API Flyway migration 테스트,
-Spring MVC security slice와 standalone MockMvc controller contract 테스트, Batch Spring Boot 인프라 테스트다. 현재 대형 테스트는
-`ManualDailyBatchLiveSmokeTest`다.
+Spring MVC security slice와 standalone MockMvc controller contract 테스트, Batch Spring Boot 인프라 테스트다. 대형 테스트는
+실제 일별 파이프라인, 일별 파이프라인 벤치마크, 저장된 피처 기준값 비교, 로컬 차트 이미지 fixture 전달을 검증한다.
+각 테스트에 명시된 환경변수 또는 fixture 경로를 제공해야 실행된다.
 
 ## Gradle 작업
+
+운영 프로필의 보안·JSON 로그 계약은 `:weasel-api:productionMonitoringTest`가 별도 JVM에서 실행한다. 로깅 설정은 JVM 전역 상태이므로 다른 프로필의 캐시된 Spring 컨텍스트와 격리한다. `mediumTest`와 `test`가 이 작업을 자동으로 포함한다.
 
 ```text
 .\gradlew.bat smallTest

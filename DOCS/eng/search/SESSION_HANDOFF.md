@@ -140,8 +140,8 @@ The settled retrieval policy uses fixed-window only below 48 detected candles an
 Main locations:
 
 ```text
-weasel-api/src/main/java/wcwdfu/weasel/search
-weasel-core/src/main/java/wcwdfu/weasel/search
+weasel-api/src/main/kotlin/wcwdfu/weasel/search
+weasel-core/src/main/kotlin/wcwdfu/weasel/search
 DOCS/eng/search/chart-search-pipeline.md
 DOCS/eng/search/front/frontend-search-response.md
 ```

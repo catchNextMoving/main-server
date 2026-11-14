@@ -121,6 +121,14 @@ images optional file[]
 
 The request is rejected when both `content` and `images` are empty.
 
+## Concurrent Writes and Thread Previews
+
+Chat writes for the same account acquire the user row lock before checking the limits of 40 threads and 40 user messages per thread.
+Message appends and title changes also lock the thread before reading its current state. Deletion cancels search requests before updating only the thread status,
+retaining the same `search request → thread` lock order as search workers.
+Search progress and completion update the thread preview only while that assistant message remains the latest message.
+Late search updates cannot overwrite a newer user message preview or timestamp, the message count, or the deleted status.
+
 ## Update a Thread Title
 A user can update the title of a non-deleted thread they own.
 
@@ -160,8 +168,10 @@ GET /api/v1/chat/threads?beforeLastMessageAt={epochSeconds}&beforeThreadId={id}&
 Ordering:
 
 ```text
-last_message_at desc, id desc
+date_trunc('second', last_message_at) desc, id desc
 ```
+
+The last-message timestamp is compared at the same second precision as the cursor; threads within the same second are ordered by descending ID.
 
 Main message timeline:
 

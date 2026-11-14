@@ -10,7 +10,7 @@ The earlier combined cache, transaction and concurrency 8/4 trials are in the [v
 `weasel-batch/benchmark/run.py` commits an unprocessed UTC day to the existing local development DB.
 It never copies, deletes or restores databases. This is an opt-in `large` test requiring an explicit request
 to ingest development data. It reads `DB_LOCAL_*` from the root `.env` and permits only loopback hosts.
-Set `JAVA_HOME` to Java 21 and run from the project root:
+Set `JAVA_HOME` to Java 25 and run from the project root:
 
 ```powershell
 python weasel-batch/benchmark/run.py --day YYYY-MM-DD --label baseline --workers 8

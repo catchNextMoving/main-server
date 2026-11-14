@@ -1,4 +1,4 @@
-FROM eclipse-temurin:21-jre-jammy
+FROM eclipse-temurin:25-jre-jammy
 
 RUN groupadd --gid 10001 weasel \
     && useradd --uid 10001 --gid weasel --shell /usr/sbin/nologin --create-home weasel

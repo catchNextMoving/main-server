@@ -1,5 +1,7 @@
 # Module Structure
 
+Backend sources and tests use Kotlin 2.3.21, Spring Boot 4.1.2, JDK 25, and the Gradle Kotlin DSL. Sources live in `src/main/kotlin` and tests in `src/test/kotlin`. The Spring and JPA compiler plugins support proxies and entity constructors; the Jackson Kotlin module supports JSON constructor binding.
+
 ## Purpose
 The backend is split into separate runtime applications and a shared core module.
 

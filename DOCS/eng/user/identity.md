@@ -6,26 +6,26 @@ Documents the user identity verification domain.
 Code path:
 
 ```text
-weasel-api/src/main/java/wcwdfu/weasel/user/identity
-weasel-core/src/main/java/wcwdfu/weasel/user/identity
+weasel-api/src/main/kotlin/wcwdfu/weasel/user/identity
+weasel-core/src/main/kotlin/wcwdfu/weasel/user/identity
 ```
 
 ## Main Classes
-- `domain/UserIdentityVerification.java`
+- `domain/UserIdentityVerification.kt`
   - Common identity verification record.
   - Stores `jurisdictionCode`, `verificationType`, `status`, `provider`, and `providerRef`.
-- `domain/IdentityVerificationDetailKr.java`
+- `domain/IdentityVerificationDetailKr.kt`
   - Korea-specific identity verification detail.
   - Stores `phoneE164`, `phoneHash`, `ciHash`, `diHash`, and `carrier`.
-- `service/KrIdentityVerificationService.java`
+- `service/KrIdentityVerificationService.kt`
   - API module service.
   - Handles Korean PortOne verification completion.
   - Checks existing verification by `ciHash`.
   - Grants `TRIAL_GRANT +3` only for a new identity.
-- `infra/PortOneIdentityVerificationClient.java`
+- `infra/PortOneIdentityVerificationClient.kt`
   - API module infrastructure.
   - Fetches verification results from the PortOne REST API.
-- `service/IdentityHashService.java`
+- `service/IdentityHashService.kt`
   - API module service.
   - Hashes CI, DI, and phone values with HMAC-SHA256.
 

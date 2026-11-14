@@ -9,7 +9,7 @@ on:
       - 'tools/loadtest/tests/fixture_integration.py'
       - 'tools/loadtest/tests/test_tool_ownership.py'
       - 'weasel-api/src/loadTest/**'
-      - 'weasel-api/src/test/java/wcwdfu/weasel/loadtest/**'
+      - 'weasel-api/src/test/kotlin/wcwdfu/weasel/loadtest/**'
       - '.github/workflows/search-loadtest-tools.yml'
 
 permissions:
@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
       - uses: gradle/actions/setup-gradle@v6
       - name: 별도 계정 도구와 운영 API 패키징
         run: bash ./gradlew :weasel-api:loadFixtureBootJar :weasel-api:bootJar --no-daemon

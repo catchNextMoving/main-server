@@ -6,25 +6,25 @@
 코드 위치:
 
 ```text
-weasel-core/src/main/java/wcwdfu/weasel/user/credit
-weasel-core/src/main/java/wcwdfu/weasel/user/credit/lot
+weasel-core/src/main/kotlin/wcwdfu/weasel/user/credit
+weasel-core/src/main/kotlin/wcwdfu/weasel/user/credit/lot
 ```
 
 ## 주요 클래스
-- `domain/UserCreditWallet.java`
+- `domain/UserCreditWallet.kt`
   - 사용자별 현재 토큰 잔액.
   - `tokenBalance`와 `version`을 가진다.
   - `version`은 지급/차감 동시성 제어를 위한 낙관적 락에 사용한다.
-- `domain/UserCreditLedger.java`
+- `domain/UserCreditLedger.kt`
   - 토큰 증감 이력.
   - `amount`, `balanceAfter`, `referenceType`, `referenceId`, `reasonCode`를 저장한다.
-- `domain/UserCreditLedgerType.java`
+- `domain/UserCreditLedgerType.kt`
   - `TRIAL_GRANT`
   - `SEARCH_DEBIT`
   - `PURCHASE_CREDIT`
   - `ADJUSTMENT`
   - `REFUND`
-- `lot/domain/UserCreditLot.java`
+- `lot/domain/UserCreditLot.kt`
   - 유료 단건 결제로 지급된 토큰 lot.
   - `originalAmount`, `remainingAmount`, `expiresAt`을 저장한다.
 

@@ -8,18 +8,18 @@ The current implementation is a public read API in `weasel-api`. Candle data is 
 ## Implementation Location
 
 ```text
-weasel-api/src/main/java/wcwdfu/weasel/market/api/MarketController.java
-weasel-api/src/main/java/wcwdfu/weasel/market/service/MarketDataQueryService.java
-weasel-api/src/main/java/wcwdfu/weasel/market/api/MarketApiExceptionHandler.java
-weasel-api/src/main/java/wcwdfu/weasel/market/api/response/*
+weasel-api/src/main/kotlin/wcwdfu/weasel/market/api/MarketController.kt
+weasel-api/src/main/kotlin/wcwdfu/weasel/market/service/MarketDataQueryService.kt
+weasel-api/src/main/kotlin/wcwdfu/weasel/market/api/MarketApiExceptionHandler.kt
+weasel-api/src/main/kotlin/wcwdfu/weasel/market/api/response/*
 ```
 
 Core query support:
 
 ```text
-weasel-core/src/main/java/wcwdfu/weasel/market/symbol/infra/MarketSymbolRepository.java
-weasel-core/src/main/java/wcwdfu/weasel/market/candle/infra/KlineIntervalRepository.java
-weasel-core/src/main/java/wcwdfu/weasel/market/candle/infra/KlineCandleRepository.java
+weasel-core/src/main/kotlin/wcwdfu/weasel/market/symbol/infra/MarketSymbolRepository.kt
+weasel-core/src/main/kotlin/wcwdfu/weasel/market/candle/infra/KlineIntervalRepository.kt
+weasel-core/src/main/kotlin/wcwdfu/weasel/market/candle/infra/KlineCandleRepository.kt
 ```
 
 Security:
@@ -29,6 +29,8 @@ GET /api/v1/market/**
 ```
 
 This path is allowed without authentication in `SecurityConfig`.
+
+Time parameters use Unix seconds within the finite PostgreSQL timestamp range, from `-210866803200` through `9224318015999`. Values outside that range return `400 MARKET_INVALID_REQUEST` with the parameter name and accepted bounds.
 
 ## HTTP Response Compression
 

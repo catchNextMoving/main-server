@@ -92,6 +92,9 @@ GET {BACKEND_BASE_URL}/api/v1/auth/me
 
 세션 쿠키 기반이므로 반드시 credentials 옵션을 포함해야 한다.
 
+유효한 로그인 세션이 없으면 컨트롤러가 본문 없는 `401 Unauthorized`를 반환한다.
+이 조회는 로그인 화면으로 리다이렉트하지 않으며, 프로필 변경 요청은 계속 인증이 필요하다.
+
 fetch 예시:
 
 ```ts

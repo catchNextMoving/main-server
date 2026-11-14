@@ -1,6 +1,6 @@
 # 배치 코드 블루프린트
 
-이 문서는 `weasel-batch/src/main/java/wcwdfu/weasel/batch`의 코드를 읽기 위한 지도다. 실행 명령과 데이터 정책은 [배치 구현·운영 문서](../binance-market-data-ingestion_ko.md), API 응답은 [공통 어드민 계약](../common-binance-batch-admin_ko.md)을 따른다.
+이 문서는 `weasel-batch/src/main/kotlin/wcwdfu/weasel/batch`의 코드를 읽기 위한 지도다. 실행 명령과 데이터 정책은 [배치 구현·운영 문서](../binance-market-data-ingestion_ko.md), API 응답은 [공통 어드민 계약](../common-binance-batch-admin_ko.md)을 따른다.
 
 ## 읽는 순서
 
@@ -81,7 +81,7 @@ flowchart TD
 - 카탈로그 관측은 `catalog.observation`, 저장은 `catalog.persistence`가 맡고, 일일 카탈로그·manifest·생명주기 이벤트를 묶는 트랜잭션은 `daily.preparation`이 소유한다.
 - `manual`은 공통 요청 상태만 관리한다. DB 요청을 일일·월별 입력으로 변환하는 factory는 해당 `job`이 소유하며 읽기 전용 트랜잭션 안에서 변환한다.
 - 구현 전용 타입은 해당 처리와 함께 둔다. 다른 패키지에서도 쓰이는 record는 public일 수 있으며 아래 표가 실제 범위를 표시한다.
-- [BatchPackageBoundaryTest](../../../../weasel-batch/src/test/java/wcwdfu/weasel/batch/BatchPackageBoundaryTest.java)는 선언된 import의 금지 방향을 검사한다. 런타임 호출·reflection까지 증명하는 검사는 아니다. [BatchInfrastructureConfigurationTest](../../../../weasel-batch/src/test/java/wcwdfu/weasel/batch/BatchInfrastructureConfigurationTest.java)는 11개 Job과 Step 연결을 확인한다.
+- [BatchPackageBoundaryTest](../../../../weasel-batch/src/test/kotlin/wcwdfu/weasel/batch/BatchPackageBoundaryTest.kt)는 선언된 import의 금지 방향을 검사한다. 런타임 호출·reflection까지 증명하는 검사는 아니다. [BatchInfrastructureConfigurationTest](../../../../weasel-batch/src/test/kotlin/wcwdfu/weasel/batch/BatchInfrastructureConfigurationTest.kt)는 11개 Job과 Step 연결을 확인한다.
 
 ## 진입점·공유 설정 클래스
 
@@ -89,39 +89,39 @@ flowchart TD
 
 | 클래스·소스 | 종류·접근 범위 | 책임 |
 | --- | --- | --- |
-| [BinanceJobProperties](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/config/BinanceJobProperties.java) | class · public | CLI와 binance.ingestion 접두사 설정, CSV·enum·ALL·TARGET 해석을 통일한다. |
+| [BinanceJobProperties](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/config/BinanceJobProperties.kt) | class · public | CLI와 binance.ingestion 접두사 설정, CSV·enum·ALL·TARGET 해석을 통일한다. |
 
 ### batch.binance.launch
 
 | 클래스·소스 | 종류·접근 범위 | 책임 |
 | --- | --- | --- |
-| [BinanceJobParameterFactory](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/launch/BinanceJobParameterFactory.java) | class · public | 공유 옵션을 JobParameters와 실행 구분 값으로 변환한다. |
-| [BinanceKlineIngestionJobRunner](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/launch/BinanceKlineIngestionJobRunner.java) | class · public | CLI alias로 Job을 선택하고 일일·월별 잠금, 수동 월별 요청 라우팅과 종료 코드를 처리한다. |
+| [BinanceJobParameterFactory](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/launch/BinanceJobParameterFactory.kt) | class · public | 공유 옵션을 JobParameters와 실행 구분 값으로 변환한다. |
+| [BinanceKlineIngestionJobRunner](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/launch/BinanceKlineIngestionJobRunner.kt) | class · public | CLI alias로 Job을 선택하고 일일·월별 잠금, 수동 월별 요청 라우팅과 종료 코드를 처리한다. |
 
 ### batch.binance.manual
 
 | 클래스·소스 | 종류·접근 범위 | 책임 |
 | --- | --- | --- |
-| [ManualBatchExecutionOutcome](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/manual/ManualBatchExecutionOutcome.java) | class · public | Step 지표로 경고 완료 여부를 판정하고 실행 예외 메시지를 추출한다. |
-| [ManualBatchRequestService](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/manual/ManualBatchRequestService.java) | class · public | 저장된 수동 요청을 조회하고 잠금 대기·시작·완료 상태를 별도 트랜잭션으로 갱신한다. |
+| [ManualBatchExecutionOutcome](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/manual/ManualBatchExecutionOutcome.kt) | class · public | Step 지표로 경고 완료 여부를 판정하고 실행 예외 메시지를 추출한다. |
+| [ManualBatchRequestService](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/manual/ManualBatchRequestService.kt) | class · public | 저장된 수동 요청을 조회하고 잠금 대기·시작·완료 상태를 별도 트랜잭션으로 갱신한다. |
 
 ### batch.binance.period
 
 | 클래스·소스 | 종류·접근 범위 | 책임 |
 | --- | --- | --- |
-| [BinancePeriodFilter](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/binance/period/BinancePeriodFilter.java) | record · public | 일·월 단일 대상과 범위를 검증하고 배타적 종료 경계로 변환한다. |
+| [BinancePeriodFilter](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/binance/period/BinancePeriodFilter.kt) | record · public | 일·월 단일 대상과 범위를 검증하고 배타적 종료 경계로 변환한다. |
 
 ### batch.config
 
 | 클래스·소스 | 종류·접근 범위 | 책임 |
 | --- | --- | --- |
-| [BatchJsonConfig](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/config/BatchJsonConfig.java) | class · public | 배치에서 HTTP 응답 등을 읽는 Jackson ObjectMapper를 등록한다. |
+| [BatchJsonConfig](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/config/BatchJsonConfig.kt) | class · public | 배치에서 HTTP 응답 등을 읽는 Jackson ObjectMapper를 등록한다. |
 
 ### batch
 
 | 클래스·소스 | 종류·접근 범위 | 책임 |
 | --- | --- | --- |
-| [WeaselBatchApplication](../../../../weasel-batch/src/main/java/wcwdfu/weasel/batch/WeaselBatchApplication.java) | class · public | Spring 컨텍스트와 JDBC Batch 저장소를 구성하고 Job 종료 코드를 반환한다. |
+| [WeaselBatchApplication](../../../../weasel-batch/src/main/kotlin/wcwdfu/weasel/batch/WeaselBatchApplication.kt) | class · public | Spring 컨텍스트와 JDBC Batch 저장소를 구성하고 Job 종료 코드를 반환한다. |
 
 ## 문서 유지 기준
 

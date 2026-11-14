@@ -177,6 +177,10 @@ INFO 로그와 Step execution context에는 시장별·전체 원장 심볼 수,
 ### runDailyMarketDataPipelineJob
 어제 UTC와 같은 scope의 과거 미완료 날짜를 오래된 순서로 계획한다. 처리 대상이 있으면 준비 단계에서 Binance `exchangeInfo`를 조회해 `market_symbol`과 생명주기 이벤트를 동기화하고, 대상일의 기대 파일 manifest를 고정한다. 이어서 ZIP/CHECKSUM 준비 상태를 검사하고 준비된 심볼을 독립적으로 `ingestion -> 파생봉 집계 -> fixed-window 생성`까지 처리한다. 별도 `sync-symbols`, `check-daily-source` Job은 제공하지 않는다.
 
+일일 자동·수동 파이프라인은 보충한 UTC 날짜와 겹치는 feature window를 앞뒤로 다시 계산한다. 따라서 뒤 날짜가 먼저 완료된 뒤 중간 누락일이 적재되어도 그 날짜를 가로질러 끝나는 window와 V2 sidecar가 함께 복구된다. 조회에는 interval별 최대 window에 필요한 완성 캔들 문맥만 포함하고, 교체 대상은 `window_start_time < 대상일 종료` 및 `window_end_time > 대상일 시작`을 모두 만족하는 window로 제한한다. 대상일과 겹치지 않는 이후 window는 변경하지 않는다.
+
+`3d`·`1w` 봉과 UTC 대상일의 시작이 일치하지 않아도 앞쪽 문맥을 한 봉 넉넉히 읽고, 뒤쪽은 캔들 시작 시각의 조회 상한과 종료 시각의 저장 상한을 구분한다. 동일 결과 재실행은 fixed feature와 V2 sidecar를 다시 쓰지 않는다. 이 후행 겹침 확장은 일일 파이프라인 전용이며, 독립 feature 생성 및 월별 복구는 요청 종료 시각까지만 완성된 window를 생성한다. 기존 최초 캔들보다 더 이른 이력을 추가해 stride 기준점 자체가 바뀌는 경우의 전체 재배치는 이 중간 누락일 보충 계약에 포함하지 않는다.
+
 준비 상태는 날짜 전체가 아니라 `날짜 + 시장 + 심볼`의 `5m,1h,1d` 묶음별로 판정한다. 하나의 원격 ZIP 또는 CHECKSUM이라도 발견된 확인부터 4시간 간격 횟수를 계산하며, 3회째에는 `SOURCE_NOT_READY` 경고, 6회째에는 해당 심볼만 `STALE`로 전환한다. 준비된 다른 심볼의 ingestion은 즉시 진행할 수 있다.
 
 기본 4개의 공유 worker thread를 사용하며 파일 ingestion은 한 실행에서 파일별 최대 2회 시도한다. 동일 pipeline 단계가 run 생성 시 저장한 `pipeline_failure_limit`에 도달하면 `RETRY_EXHAUSTED`로 자동 대상에서 제외한다. 기본 제한은 3이며 `--pipeline-failure-limit`으로 1~100 사이에서 설정한다. Job 전체는 PostgreSQL advisory lock으로 단일 coordinator 실행만 허용한다. 상세 정책은 `daily-binance-candle-automation_ko.md`를 기준으로 한다.

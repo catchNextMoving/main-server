@@ -8,18 +8,18 @@
 ## 구현 위치
 
 ```text
-weasel-api/src/main/java/wcwdfu/weasel/market/api/MarketController.java
-weasel-api/src/main/java/wcwdfu/weasel/market/service/MarketDataQueryService.java
-weasel-api/src/main/java/wcwdfu/weasel/market/api/MarketApiExceptionHandler.java
-weasel-api/src/main/java/wcwdfu/weasel/market/api/response/*
+weasel-api/src/main/kotlin/wcwdfu/weasel/market/api/MarketController.kt
+weasel-api/src/main/kotlin/wcwdfu/weasel/market/service/MarketDataQueryService.kt
+weasel-api/src/main/kotlin/wcwdfu/weasel/market/api/MarketApiExceptionHandler.kt
+weasel-api/src/main/kotlin/wcwdfu/weasel/market/api/response/*
 ```
 
 조회에 필요한 core 보강:
 
 ```text
-weasel-core/src/main/java/wcwdfu/weasel/market/symbol/infra/MarketSymbolRepository.java
-weasel-core/src/main/java/wcwdfu/weasel/market/candle/infra/KlineIntervalRepository.java
-weasel-core/src/main/java/wcwdfu/weasel/market/candle/infra/KlineCandleRepository.java
+weasel-core/src/main/kotlin/wcwdfu/weasel/market/symbol/infra/MarketSymbolRepository.kt
+weasel-core/src/main/kotlin/wcwdfu/weasel/market/candle/infra/KlineIntervalRepository.kt
+weasel-core/src/main/kotlin/wcwdfu/weasel/market/candle/infra/KlineCandleRepository.kt
 ```
 
 보안 설정:
@@ -29,6 +29,8 @@ GET /api/v1/market/**
 ```
 
 위 경로는 `SecurityConfig`에서 인증 없이 조회 가능하도록 허용한다.
+
+시간 파라미터는 Unix 초 단위이며 PostgreSQL의 유한 timestamp 범위인 `-210866803200`부터 `9224318015999`까지 허용한다. 범위를 벗어나면 `400 MARKET_INVALID_REQUEST`와 해당 파라미터·허용 범위를 반환한다.
 
 ## HTTP 응답 압축
 

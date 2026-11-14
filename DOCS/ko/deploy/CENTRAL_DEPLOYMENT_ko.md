@@ -16,6 +16,14 @@
 머지 후 배포 Workflow에서는 동일한 테스트를 반복하지 않고 소형·중형이 모두 성공해야 기록되는
 `ci/pull-request-test/main` 상태를 확인한다.
 
+## Kotlin 실행 계약
+
+빌드와 테스트는 JDK 25를 사용하고, Docker 이미지는 `eclipse-temurin:25-jre-jammy`에서 실행한다.
+Kotlin 표준 라이브러리와 reflection·Jackson Kotlin 모듈은 실행 JAR에 포함되므로 호스트에 Kotlin이나
+JDK를 별도로 설치하지 않는다. Gradle Kotlin DSL에서도 `releaseVersion` 속성과
+`weasel-api.jar`, `weasel-batch.jar` 파일명을 유지하며 이미지의 진입점은 `java -jar /app/application.jar`다.
+언어 전환으로 중앙 서비스 식별자, Compose 포트·볼륨, 배치 CLI 또는 운영 환경변수를 바꾸지 않는다.
+
 ## 이미지와 중앙 서비스 식별자
 
 | 중앙 서비스 | GHCR 이미지 |
