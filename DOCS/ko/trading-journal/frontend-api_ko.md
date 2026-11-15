@@ -10,6 +10,18 @@
 
 ## 연결과 동기화
 
+연결 응답과 모든 `Sync` 응답(동기화 시작·과거 수집 재시도·상태 폴링)은 숫자 `storedFills`, `storedFinancialEvents`를 제공한다. 각각 현재 연결에 보관된 전체 체결 수와 선물 income 원장·실제 Wallet 입출금의 합계다. 기간·심볼·숨김·중요 필터와 무관하며 자료가 없으면 0이다. 연결 해제 후에도 남은 자료를 포함하고, 중복 수집·보존 정리·삭제 결과를 반영한다. 과거 완료 작업을 조회해도 현재 보관량을 반환한다. 이번 작업의 `imported*` 건수와 구분하며 `limits.maxFills`, `limits.maxLedgerEvents`는 그대로 유지한다.
+
+## 기간별 매매 통계
+
+`GET /summary`는 기존 손익·누적 시계열과 함께 `tradeStatistics: { total, longTrades, shortTrades }`를 반환한다. 각 그룹은 숫자 `tradeCount`, `winningTradeCount`, `losingTradeCount`, `breakevenTradeCount`, `incompleteFinancialTradeCount`와 `winRate`를 가진다. `winRate`는 `winningTradeCount / tradeCount * 100`을 소수 둘째 자리까지 반올림한 0~100 숫자이며 거래가 없으면 `null`이다. 본전도 분모에 포함한다.
+
+통계는 `[from,to)`에 최종 청산된 `CLOSED` 포지션 1개를 1회로 센다. 열린 포지션은 제외하고, 숨김·중요 거래와 기간 이전에 개설한 포지션의 기간 내 청산은 포함한다. 목록의 심볼·방향·결과 필터와 독립적이며 실제 `direction`으로 롱·숏을 분류하므로 `positionSide=BOTH`도 올바른 그룹에 포함된다. 수수료·펀딩이 반영된 `netPnl` 부호로 승·패·본전을 판정하고, 다른 자산 수수료를 반영하지 못한 건수는 `incompleteFinancialTradeCount`로 제공한다. 전체는 롱+숏, 거래 수는 승+패+본전과 같다. 날짜 생략·epoch milliseconds·보관기간 제한은 기존 summary 계약을 따른다.
+
+V53이 기존 자료를 집계하고 원본 변경과 같은 트랜잭션에서 보관 건수·UTC 일별 통계를 유지한다. 통계 조회는 완전한 UTC 날짜의 집계와 양끝 부분 날짜의 원본을 조합하며 summary 전체를 동일한 읽기 스냅샷으로 조회한다. 기존 금융 합계·누적 시계열은 원본 조회 방식을 유지한다.
+
+## 연결과 동기화 상세
+
 - `POST /connection`: `{"apiKey":"...","apiSecret":"..."}`로 연결한다.
 - 쓰기 권한이 켜져 있으면 연결과 동기화 시작을 거절한다: `422 BINANCE_API_KEY_UNSAFE_PERMISSIONS`, `details.enabledPermissions`에는 Binance의 활성 권한 필드명 배열이 담긴다. 프론트는 "바이낸스에서 거래/출금/자금 이동 권한을 끈 뒤 다시 등록하거나 동기화하세요"를 안내한다. 검사 대상은 `enableWithdrawals`, `enableSpotAndMarginTrading`, `enableFutures`, `enableMargin`, `enableInternalTransfer`, `permitsUniversalTransfer`, `enableVanillaOptions`, `enableFixApiTrade`, `enablePortfolioMarginTrading`이다. 핵심 권한 필드가 누락된 응답은 `BINANCE_API_KEY_PERMISSIONS_INVALID`로 거절한다.
 - 이미 다른 캐넥트 계정에 연결된 바이낸스 계정이면 `409 TRADING_BINANCE_ACCOUNT_ALREADY_CONNECTED`와 `details={}`를 반환한다. 기존 연결의 식별값을 확인할 수 없으면 중복 여부를 추측하지 않고 `503 TRADING_BINANCE_ACCOUNT_VERIFICATION_UNAVAILABLE`로 등록을 중단한다.

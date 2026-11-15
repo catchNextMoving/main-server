@@ -73,6 +73,10 @@ V17~V19를 `repair`하고 구형 V20~V26 이력 7행을 제거했다. 캔들 및
 
 V38은 검색 접수 등급 migration이다. `chart_search_request.account_tier`에 검색 접수 당시 이용 등급을 저장한다.
 기존 검색 기록과 이전 서버의 요청은 `FREE`를 기본값으로 사용하고, `FREE` / `PAID`만 허용한다.
-배포 준비 스키마에는 V52가 포함된다. V40은 검색엔진 레지스트리, V41은 Binance USD-M 거래일지 additive schema, V42는 사용자별 active 거래일지 sync를 하나로 제한하는 부분 unique index다. 거래일지 migration은 기존 `user_account`, `market_symbol`, `kline_candle` 경계만 사용하고 검색 feature·embedding·sidecar 객체와 FK 또는 런타임 의존성을 두지 않는다. 기존 적용 migration은 수정하지 않는다.
+공통 스키마에는 V53까지 포함된다. V40은 검색엔진 레지스트리, V41은 Binance USD-M 거래일지 additive schema, V42는 사용자별 active 거래일지 sync를 하나로 제한하는 부분 unique index다. 거래일지 migration은 기존 `user_account`, `market_symbol`, `kline_candle` 경계만 사용하고 검색 feature·embedding·sidecar 객체와 FK 또는 런타임 의존성을 두지 않는다. 기존 적용 migration은 수정하지 않는다.
 
 V52는 Python 지원 길이 12~144의 빈 V2 가격 사이드카·함수와 준비 단위 56개를 추가한다. 과거 데이터 복사와 HNSW 생성은 일반 기동에서 수행하지 않으며 DB 쓰기·소유권을 가진 운영 계정의 별도 작업이다. 적용 순서·권한·기존 실험 데이터 수용은 [검색 V2 운영](../search/search-v2-operations_ko.md)을 따른다.
+
+V53은 매매일지 보관 건수·UTC 일별 매매·금융 집계 테이블을 생성하고 기존 원본을 집계한 뒤 문장 단위 트리거로 유지한다. 초기 집계 동안 원본 쓰기를 잠그므로 동기화가 없는 시간에 적용한다. API의 보관 건수와 청산 매매 통계는 이 집계를 읽고, 기존 금융 합계·누적 시계열은 원본 조회를 유지한다.
+
+개발 DB에 실험용 `V52__add_trading_journal_read_aggregates.sql`이 이미 적용된 경우, 이력·스키마를 백업하고 해당 SQL과 V53의 체크섬 및 실제 집계 객체를 대조한 뒤 그 이력의 버전·파일명만 V53으로 정렬한다. 기존 집계 SQL을 재실행하거나 V2의 체크섬으로 덮어쓰지 않는다. 비어 있는 V52는 일회성 `outOfOrder=true`로 실제 적용하고, 이후 기본 설정의 Flyway 검증을 통과해야 한다. 이 절차는 해당 실험 이력이 있는 개발 DB에만 해당하며 일반 신규 설치는 V52, V53 순서로 실행한다.

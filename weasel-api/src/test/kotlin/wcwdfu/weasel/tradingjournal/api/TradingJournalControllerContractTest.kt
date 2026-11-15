@@ -43,6 +43,42 @@ import java.util.*
 @Tag("medium")
 class TradingJournalControllerContractTest {
     @Test
+    fun syncStartAndSummarySerializeStoredCountsAndNumericStatistics() {
+        val users = Mockito.mock(UserAccountService::class.java)
+        val user = Mockito.mock(UserAccount::class.java)
+        org.mockito.kotlin.whenever(user.id).thenReturn(7L)
+        org.mockito.kotlin.whenever(users.getByGoogleSubOrThrow(org.mockito.kotlin.anyOrNull<String>())).thenReturn(user)
+        val query = Mockito.mock(TradingJournalQueryService::class.java)
+        val sync = Mockito.mock(TradingJournalSyncService::class.java)
+        val syncId = UUID.randomUUID()
+        val now = Instant.parse("2026-01-01T00:00:00Z")
+        org.mockito.kotlin.whenever(sync.start(org.mockito.kotlin.eq(7L), org.mockito.kotlin.any())).thenReturn(syncId)
+        org.mockito.kotlin.whenever(sync.retryHistory(org.mockito.kotlin.eq(7L), org.mockito.kotlin.any())).thenReturn(syncId)
+        org.mockito.kotlin.whenever(query.job(7L, syncId)).thenReturn(Sync(syncId, "INCREMENTAL", "QUEUED", now, now,
+            0, 0, 0, 0, null, mutableListOf(), 0, 0, mutableListOf(), now, null, null, null, 1200, 2300))
+        val total = TradePerformance(3, 1, 1, 1, BigDecimal("33.33"), 1)
+        val empty = TradePerformance(0, 0, 0, 0, null, 0)
+        org.mockito.kotlin.whenever(query.summary(7L, null, null)).thenReturn(Summary(now, now, BigDecimal.ZERO,
+            BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, mutableListOf(),
+            TradeStatistics(total, total, empty)))
+        val mvc = MockMvcBuilders.standaloneSetup(TradingJournalController(users,
+            Mockito.mock(TradingJournalRepository::class.java), sync, query))
+            .setControllerAdvice(TradingJournalApiExceptionHandler()).setCustomArgumentResolvers(OAuth2PrincipalResolver()).build()
+        for (endpoint in listOf("/sync", "/sync/history")) {
+            mvc.perform(MockMvcRequestBuilders.post("/api/v1/trading-journal$endpoint"))
+                .andExpect(MockMvcResultMatchers.status().isAccepted())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.storedFills").value(1200))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.storedFinancialEvents").value(2300))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.importedFills").value(0))
+        }
+        mvc.perform(MockMvcRequestBuilders.get("/api/v1/trading-journal/summary"))
+            .andExpect(MockMvcResultMatchers.status().isOk())
+            .andExpect(MockMvcResultMatchers.jsonPath("$.tradeStatistics.total.tradeCount").value(3))
+            .andExpect(MockMvcResultMatchers.jsonPath("$.tradeStatistics.total.winRate").value(33.33))
+            .andExpect(MockMvcResultMatchers.jsonPath("$.tradeStatistics.shortTrades.winRate").value(Matchers.nullValue()))
+    }
+
+    @Test
     @kotlin.Throws(Exception::class)
     fun rateLimitedAdmissionReturnsRetryTimeInsteadOfPermissionError() {
         val users: UserAccountService = Mockito.mock<UserAccountService>(UserAccountService::class.java)
@@ -109,7 +145,7 @@ class TradingJournalControllerContractTest {
                 now,
                 now,
                 null,
-                retryAt
+                retryAt, 1234L, 5678L
             )
         )
         val mvc = MockMvcBuilders.standaloneSetup(
@@ -160,14 +196,14 @@ class TradingJournalControllerContractTest {
                 now,
                 now,
                 now,
-                retryAt
+                retryAt, 1234L, 5678L
             )
         )
         org.mockito.kotlin.whenever(query.connection(7L)).thenReturn(
             TradingJournalResponses.Connection(
                 "BINANCE", "USD_M_FUTURES", "fingerprint", "ACTIVE", now, now, null, historyId,
                 "PAID", JournalLimits(6, 150000, 300000), syncId,
-                HistoryBackfill(historyId, "WAITING_QUOTA", 10, retryAt)
+                HistoryBackfill(historyId, "WAITING_QUOTA", 10, retryAt), 1234L, 5678L
             )
         )
         val mvc = MockMvcBuilders.standaloneSetup(
@@ -182,10 +218,14 @@ class TradingJournalControllerContractTest {
         mvc.perform(MockMvcRequestBuilders.get("/api/v1/trading-journal/sync/" + syncId))
             .andExpect(MockMvcResultMatchers.status().isOk())
             .andExpect(MockMvcResultMatchers.jsonPath("$.status").value("PARTIALLY_COMPLETED"))
+            .andExpect(MockMvcResultMatchers.jsonPath("$.storedFills").value(1234))
+            .andExpect(MockMvcResultMatchers.jsonPath("$.storedFinancialEvents").value(5678))
             .andExpect(MockMvcResultMatchers.jsonPath("$.completedAt").value(now.toString()))
             .andExpect(MockMvcResultMatchers.jsonPath("$.retryAt").value(retryAt.toString()))
         mvc.perform(MockMvcRequestBuilders.get("/api/v1/trading-journal/connection"))
             .andExpect(MockMvcResultMatchers.status().isOk())
+            .andExpect(MockMvcResultMatchers.jsonPath("$.storedFills").value(1234))
+            .andExpect(MockMvcResultMatchers.jsonPath("$.storedFinancialEvents").value(5678))
             .andExpect(MockMvcResultMatchers.jsonPath("$.activeSyncId").isEmpty())
             .andExpect(MockMvcResultMatchers.jsonPath("$.lastSyncId").value(syncId.toString()))
             .andExpect(MockMvcResultMatchers.jsonPath("$.historyBackfill.syncId").value(historyId.toString()))
