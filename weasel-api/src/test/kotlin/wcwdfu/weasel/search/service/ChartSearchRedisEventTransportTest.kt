@@ -32,8 +32,8 @@ class ChartSearchRedisEventTransportTest {
             33L,
             44L,
             "RUNNING",
-            "SEARCHING",
-            java.util.Map.of<String, Any?>("status", "RUNNING"),
+            "INPUT_PATTERN_READY",
+            mutableMapOf("status" to "RUNNING", "inputPattern" to mapOf("extractionMethod" to "database_with_image_tail")),
             null
         )
         val envelope = ChartSearchRedisEventEnvelope(55L, 22L, event)

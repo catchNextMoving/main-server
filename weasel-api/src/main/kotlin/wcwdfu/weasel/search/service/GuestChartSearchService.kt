@@ -19,7 +19,7 @@ import wcwdfu.weasel.chat.storage.StoredChatAttachmentContent
 import wcwdfu.weasel.search.api.response.GuestChartSearchResponse
 import wcwdfu.weasel.search.config.GuestSearchProperties
 import wcwdfu.weasel.search.domain.ChartSearchErrorCode
-import wcwdfu.weasel.search.infra.*
+import wcwdfu.weasel.search.domain.ChartSearchInputPattern
 import java.time.Duration
 
 @Service
@@ -60,7 +60,7 @@ class GuestChartSearchService(
             val results = engine.resultsOnce(resultsRequest, remaining(deadline)!!)
             validateResponse(request.requestId, results!!)
             if ("needs_clarification" == results.status) {
-                val response = needsInput(results, results.missingFields)
+                val response = needsInput(results, results.missingFields, input.inputPattern)
                 refund = false
                 return response
             }
@@ -123,15 +123,15 @@ class GuestChartSearchService(
 
     private fun needsInput(
         response: SearchEngineSearchResponse,
-        missing: MutableList<String>?
+        missing: MutableList<String>?,
+        pattern: ChartSearchInputPattern? = response.inputPattern
     ): GuestChartSearchResponse {
         val replacement = response.warnings != null && response.warnings.stream()
             .anyMatch { warning: SearchEngineSearchResponse.Warning? -> warning != null && ChartSearchClarificationContract.IMAGE_REPLACEMENT_REQUIRED == warning.code }
         val errorCode =
             if (replacement) "IMAGE_REPLACEMENT_REQUIRED" else ChartSearchClarificationContract.SEARCH_NEEDS_INPUT
-        val pattern = if (replacement) null else response.inputPattern
         return GuestChartSearchResponse(
-            response.requestId, "NEEDS_INPUT", pattern, null, errorCode,
+            response.requestId, "NEEDS_INPUT", if (replacement) null else pattern, null, errorCode,
             if (replacement) mutableListOf<String>("image") else ChartSearchClarificationContract.normalizeMissingFields(
                 missing
             ),

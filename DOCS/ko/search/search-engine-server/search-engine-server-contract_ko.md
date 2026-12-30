@@ -352,8 +352,11 @@ prompt_text      user prompt text or null
 symbol           known symbol or null
 interval         known candle interval or null
 date_range       known query date range or null
+sourceChart      optional metadata for the input chart
 search_options   search profile, filters, ranking weights
 ```
+
+회원 요청의 `contentJson.sourceChart`에 원본 차트 정보가 있으면 `symbol`, `exchange`, `interval`, `instrumentType`, `productForm` 등을 같은 객체에 담아 보낸다. `sourceType`, `assetClass`, `visibleTimeTicks`, `dateRangeIsInferred`가 미지정이면 검색 서버가 기본값을 적용할 수 있도록 해당 키를 생략한다. 거래소를 모르면 임의로 채우지 않는다. `search_options.filters.market_types`는 검색 후보 시장을 제한하는 조건이며 빈 배열이면 제한이 없다.
 
 `search_options.window_size`는 프론트/사용자가 명시한 경우에만 전달한다. 메인서버가 임의 기본값을 채워 보내면 검색엔진 서버의 `needs_clarification` 판단을 우회할 수 있으므로, 생략된 값은 검색엔진 서버가 검증 단계에서 직접 처리한다.
 

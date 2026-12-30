@@ -1,10 +1,11 @@
 package wcwdfu.weasel.search.domain
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
+import com.fasterxml.jackson.annotation.JsonInclude
 
 @JsonIgnoreProperties(ignoreUnknown = false)
 class ChartSearchSourceChart(
-    val sourceType: String?,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val sourceType: String?,
     assetClass: String?,
     val instrumentName: String?,
     val symbol: String?,
@@ -15,8 +16,8 @@ class ChartSearchSourceChart(
     val productForm: String?,
     val chartType: String?,
     val confidence: Double?,
-    val visibleTimeTicks: MutableList<String>?,
-    val dateRangeIsInferred: Boolean?
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val visibleTimeTicks: MutableList<String>?,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val dateRangeIsInferred: Boolean?
 ) {
     override fun equals(other: Any?): Boolean = this === other || other is ChartSearchSourceChart && this.sourceType == other.sourceType && this.assetClass == other.assetClass && this.instrumentName == other.instrumentName && this.symbol == other.symbol && this.exchange == other.exchange && this.interval == other.interval && this.dateRange == other.dateRange && this.instrumentType == other.instrumentType && this.productForm == other.productForm && this.chartType == other.chartType && this.confidence == other.confidence && this.visibleTimeTicks == other.visibleTimeTicks && this.dateRangeIsInferred == other.dateRangeIsInferred
 
@@ -67,6 +68,7 @@ class ChartSearchSourceChart(
         dateRangeIsInferred
     )
 
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
     val assetClass: String?
 
     init {
