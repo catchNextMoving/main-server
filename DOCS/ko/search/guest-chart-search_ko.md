@@ -37,17 +37,25 @@ Secure는 기존 세션 쿠키 설정을 따른다(운영 true, local false). �
 APNG와 여러 파일은 거절한다. 기본 파일 상한은 8 MiB, 픽셀 상한은 16,000,000이다.
 
 현재 API는 이미지 전용이다. 프롬프트, 검색 엔진 선택, resultLimit, 이전 검색 컨텍스트를 받지 않는다.
+Spring은 `/input-pattern`에 `symbol`, `interval`, `sourceChart`를 보내지 않으며 후보 시장 필터 `market_types`는 빈 배열로 보낸다. 이미지에서 종목·거래소·시장을 식별하고 DB 조회 여부를 결정하는 곳은 검색 서버다.
 서버가 등록된 기본 검색 엔진과 FREE tier를 선택하고, fixed_window/l2, 결과 20개,
 EXACT_TIMEFRAME, ANY_SYMBOL, ANY_ASSET_CLASS, instrument/product scope ANY를 적용한다.
 가중치 및 결과 변환은 기존 회원 검색의 기본 계약을 공유한다.
 
 ### 최종 응답
 
+검색 결과가 없을 때의 예시다. 입력 패턴의 일부 필드만 표시했다.
+
 ```json
 {
   "requestId": "guest-<UUID>",
   "status": "NOT_FOUND",
-  "inputPattern": null,
+  "inputPattern": {
+    "symbol": "MAGMAUSDT",
+    "exchange": null,
+    "timeframe": "1d",
+    "extractionMethod": "image_fallback"
+  },
   "resultSet": {
     "status": "not_found",
     "resultCount": 0,
@@ -61,15 +69,15 @@ EXACT_TIMEFRAME, ANY_SYMBOL, ANY_ASSET_CLASS, instrument/product scope ANY를 �
 ```
 
 - `SUCCEEDED`: 결과가 존재한다. `inputPattern`과 `resultSet`은 기존 검색의 표시 계약을 재사용한다.
-- `NOT_FOUND`: 검색은 완료했으나 결과가 없다. 실제 응답에는 분석된 inputPattern이 포함될 수 있다.
+- `NOT_FOUND`: 검색은 완료했으나 결과가 없다. 분석된 `inputPattern`은 유지한다.
 - `NEEDS_INPUT`: 현재 이미지로 검색을 완료할 수 없다. 이미지 교체가 필요하면
   `errorCode=IMAGE_REPLACEMENT_REQUIRED`, `missingFields=["image"]`, `inputPattern=null`이다.
-  메타데이터 부족은 `errorCode=SEARCH_NEEDS_INPUT`과 정규화된 missingFields를 반환한다.
+  메타데이터 부족은 `errorCode=SEARCH_NEEDS_INPUT`과 정규화된 missingFields를 반환한다. `/results`에서 메타데이터를 추가로 요청하면 앞 단계에서 받은 `inputPattern`을 유지한다.
   별도의 이어하기 API는 없다. 더 명확한 이미지로 다시 검색한다.
 
 warnings는 `[{"code":"..."}]`이며 엔진 내부 진단 문구는 노출하지 않는다.
 requestId는 로그 상관관계용 문자열이다. 회원 검색의 숫자 ID 또는 조회 가능한 영구 ID로 취급하지 않는다.
-searchContext와 effective options hash는 서버 내부에서만 사용한다.
+`inputPattern.extractionMethod`는 검색 서버가 반환한 `database`, `database_with_image_tail`, `image_fallback` 중 하나다. Spring은 이 값을 그대로 전달한다. searchContext와 effective options hash는 서버 내부에서만 사용한다.
 
 ### 오류 응답
 
