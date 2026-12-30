@@ -31,6 +31,34 @@ import java.time.Instant
 
 class SearchEngineSearchRequestTest {
     @Test
+    fun partialSourceChartKeepsKnownFieldsAndLeavesEngineDefaultsUnset() {
+        val source = mapOf("symbol" to "MAGMAUSDT", "interval" to "1d", "exchange" to "  ")
+        val payload = SearchEngineSearchRequest.from(request(mutableMapOf("sourceChart" to source)))
+        val json = OBJECT_MAPPER.valueToTree<JsonNode>(payload)
+        val chart = json.path("sourceChart")
+
+        Assertions.assertThat(chart.path("symbol").asString()).isEqualTo("MAGMAUSDT")
+        Assertions.assertThat(chart.path("interval").asString()).isEqualTo("1d")
+        Assertions.assertThat(chart.path("exchange").isNull).isTrue()
+        Assertions.assertThat(chart.propertyNames())
+            .doesNotContain("sourceType", "assetClass", "visibleTimeTicks", "dateRangeIsInferred")
+        Assertions.assertThat(json.at("/search_options/filters/market_types").toString()).isEqualTo("[]")
+    }
+
+    @Test
+    fun keepsKnownSourceIdentitySeparateFromCandidateMarketFilter() {
+        val source = mapOf("symbol" to "MAGMAUSDT", "exchange" to "BINANCE", "instrumentType" to "perpetual_future")
+        val request = request(mutableMapOf("sourceChart" to source))
+        ReflectionTestUtils.setField(request, "marketScope", ChartSearchMarketScope.SPOT_ONLY)
+        val payload = SearchEngineSearchRequest.from(request)
+
+        Assertions.assertThat(payload.sourceChart!!.symbol).isEqualTo("MAGMAUSDT")
+        Assertions.assertThat(payload.sourceChart.exchange).isEqualTo("BINANCE")
+        Assertions.assertThat(payload.sourceChart.instrumentType).isEqualTo("perpetual_future")
+        Assertions.assertThat(payload.searchOptions!!.filters!!.marketTypes).containsExactly("SPOT")
+    }
+
+    @Test
     fun excludesBlankAndNonStringSymbolsBeforeSendingSearchRequest() {
         val settings = mutableMapOf<String, Any?>(
             "search_options" to mutableMapOf<String, Any?>(
