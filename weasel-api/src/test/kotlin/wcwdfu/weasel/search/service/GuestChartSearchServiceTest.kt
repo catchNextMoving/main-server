@@ -10,6 +10,9 @@ import org.assertj.core.api.Assertions
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import tools.jackson.databind.json.JsonMapper
 import org.mockito.Mockito
 import org.springframework.http.HttpStatus
@@ -40,9 +43,11 @@ class GuestChartSearchServiceTest {
     private val service = GuestChartSearchService(admission, properties, engine, availability)
     private val identity = GuestSearchIdentity.Identity("cookie", "ip")
     private val permit = GuestSearchAdmissionPolicy.Permit("guest-test", identity)
-    private val pattern = ChartSearchInputPattern(
+    private val pattern = inputPattern("image_fallback")
+
+    private fun inputPattern(method: String) = ChartSearchInputPattern(
         "crypto", "binance", "BTCUSDT", "BINANCE",
-        "1h", "spot", "BINANCE", 3, 0.9, "image", mutableListOf<Any?>(1, 2, 3)
+        "1h", "spot", "BINANCE", 3, 0.9, method, mutableListOf<Any?>(1, 2, 3)
     )
 
     @Test
@@ -70,11 +75,27 @@ class GuestChartSearchServiceTest {
         org.mockito.kotlin.whenever(availability.defaultEngineId()).thenReturn("v1")
     }
 
-    @Test
-    @kotlin.Throws(Exception::class)
-    fun passesOriginalImageAndEffectiveOptionsWithoutChatOrAccountReferences() {
+    @ParameterizedTest
+    @CsvSource(
+        "database,db_ohlcv",
+        "database_with_image_tail,db_ohlcv_with_image_tail",
+        "image_fallback,image_extracted"
+    )
+    fun passesOriginalImageAndEffectiveOptionsWithoutChatOrAccountReferences(method: String, querySource: String) {
+        val mapper = JsonMapper.builder().findAndAddModules().build()
         val options = SearchEngineSearchRequest.forGuest("guest-test", "v1").searchOptions
-        val context = java.util.Map.of<String, Any?>("effectiveSearchOptionsHash", "hash", "opaque", "keep")
+        val input = mapper.readValue(
+            """{
+                "status":"ok","request_id":"guest-test",
+                "input_pattern":{
+                    "symbol":"MAGMAUSDT","timeframe":"1d","assetClass":"crypto","market":"unknown",
+                    "pointCount":0,"points":[],"extractionMethod":"$method",
+                    "sourceChart":{"symbol":"MAGMAUSDT","interval":"1d","exchange":null}
+                },
+                "search_context":{"querySource":"$querySource","market_type":null,"effectiveSearchOptionsHash":"hash"}
+            }""",
+            SearchEngineSearchResponse::class.java
+        ).copy(effectiveSearchOptions = options, effectiveSearchOptionsHash = "hash")
         org.mockito.kotlin.whenever(
             engine.inputPatternOnce(
                 org.mockito.kotlin.anyOrNull<SearchEngineSearchRequest>(),
@@ -82,24 +103,7 @@ class GuestChartSearchServiceTest {
                 org.mockito.kotlin.anyOrNull<StoredChatAttachmentContent>(),
                 org.mockito.kotlin.anyOrNull<Duration>()
             )
-        ).thenReturn(
-            SearchEngineSearchResponse(
-                "ok",
-                "guest-test",
-                null,
-                null,
-                pattern,
-                null,
-                context,
-                options,
-                "hash",
-                null,
-                null,
-                mutableListOf<SearchEngineSearchResponse.Warning>(),
-                mutableListOf<String>(),
-                mutableListOf<SearchEngineSearchResponse.Result>()
-            )
-        )
+        ).thenReturn(input)
         org.mockito.kotlin.whenever(
             engine.resultsOnce(
                 org.mockito.kotlin.anyOrNull<SearchEngineResultsRequest>(),
@@ -123,7 +127,9 @@ class GuestChartSearchServiceTest {
         val result = service.search(identity, file)
 
         Assertions.assertThat(result.status).isEqualTo("SUCCEEDED")
-        Assertions.assertThat<ChartSearchInputPattern?>(result.inputPattern).isEqualTo(pattern)
+        val output = mapper.readTree(mapper.writeValueAsString(result))
+        Assertions.assertThat(output.at("/inputPattern/extractionMethod").asString()).isEqualTo(method)
+        Assertions.assertThat(output.has("searchContext")).isFalse()
         val request =
             org.mockito.kotlin.argumentCaptor<SearchEngineSearchRequest>()
         val content = org.mockito.kotlin.argumentCaptor<StoredChatAttachmentContent>()
@@ -139,16 +145,47 @@ class GuestChartSearchServiceTest {
         Assertions.assertThat(request.lastValue.threadId).isNull()
         Assertions.assertThat(request.lastValue.userMessageId).isNull()
         Assertions.assertThat(request.lastValue.imageRef).isNull()
+        val initial = mapper.readTree(mapper.writeValueAsString(request.lastValue))
+        Assertions.assertThat(initial.propertyNames()).doesNotContain("symbol", "interval", "sourceChart", "exchange", "market_type")
+        Assertions.assertThat(initial.at("/search_options/filters/market_types").toString()).isEqualTo("[]")
         Assertions.assertThat(request.lastValue.searchOptions!!.topK).isEqualTo(20)
         Assertions.assertThat(request.lastValue.searchOptions!!.filters!!.timeframeMode).isEqualTo("EXACT_TIMEFRAME")
         val resultsRequest =
             org.mockito.kotlin.argumentCaptor<SearchEngineResultsRequest>()
         Mockito.verify<SearchEngineClient>(engine)
             .resultsOnce(resultsRequest.capture(), org.mockito.kotlin.anyOrNull<Duration>())
-        Assertions.assertThat<String?, Any?>(resultsRequest.lastValue.searchContext).isSameAs(context)
+        val forwarded = mapper.readTree(mapper.writeValueAsString(resultsRequest.lastValue))
+        Assertions.assertThat(forwarded.path("input_pattern")).isEqualTo(output.path("inputPattern"))
+        Assertions.assertThat(forwarded.at("/input_pattern/sourceChart/symbol").asString()).isEqualTo("MAGMAUSDT")
+        Assertions.assertThat(forwarded.at("/input_pattern/sourceChart/exchange").isNull).isTrue()
+        Assertions.assertThat(forwarded.at("/search_context/querySource").asString()).isEqualTo(querySource)
+        Assertions.assertThat(forwarded.at("/search_context/market_type").isNull).isTrue()
+        Assertions.assertThat(resultsRequest.lastValue.searchContext).isSameAs(input.searchContext)
         Assertions.assertThat<ChartSearchEffectiveOptions?>(resultsRequest.lastValue.searchOptions).isSameAs(options)
         Assertions.assertThat(timeout.lastValue).isPositive().isLessThanOrEqualTo(properties.timeout())
         Mockito.verify<GuestSearchAdmissionPolicy>(admission).finish(permit, false)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["database", "database_with_image_tail", "image_fallback"])
+    fun resultsClarificationKeepsTheExtractedPatternUnlessTheImageMustBeReplaced(method: String) {
+        val extracted = inputPattern(method)
+        org.mockito.kotlin.whenever(engine.inputPatternOnce(
+            org.mockito.kotlin.any(), org.mockito.kotlin.any(), org.mockito.kotlin.any(), org.mockito.kotlin.any()
+        )).thenReturn(response("ok", extracted, null))
+        val clarification = response("needs_clarification", null, null).copy(missingFields = mutableListOf("symbol"))
+        org.mockito.kotlin.whenever(engine.resultsOnce(org.mockito.kotlin.any(), org.mockito.kotlin.any()))
+            .thenReturn(clarification, clarification.copy(
+                warnings = listOf(SearchEngineSearchResponse.Warning("image_replacement_required", null))
+            ))
+
+        val result = service.search(identity, image())
+        Assertions.assertThat(result.status).isEqualTo("NEEDS_INPUT")
+        Assertions.assertThat(result.inputPattern).isEqualTo(extracted)
+        Assertions.assertThat(result.missingFields).containsExactly("symbol")
+        val replacement = service.search(identity, image())
+        Assertions.assertThat(replacement.errorCode).isEqualTo("IMAGE_REPLACEMENT_REQUIRED")
+        Assertions.assertThat(replacement.inputPattern).isNull()
     }
 
     @Test
@@ -174,7 +211,9 @@ class GuestChartSearchServiceTest {
                 java.util.Map.of<String, Any?>("resultCount", 0, "results", mutableListOf<Any>())
             )
         )
-        Assertions.assertThat(service.search(identity, image()).status).isEqualTo("NOT_FOUND")
+        val result = service.search(identity, image())
+        Assertions.assertThat(result.status).isEqualTo("NOT_FOUND")
+        Assertions.assertThat(result.inputPattern).isEqualTo(pattern)
         Mockito.verify<GuestSearchAdmissionPolicy>(admission).finish(permit, false)
     }
 

@@ -29,7 +29,6 @@ import wcwdfu.weasel.search.infra.SearchEngineSearchResponse
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.assertj.core.api.Assertions
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable
-import org.assertj.core.api.ThrowingConsumer
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -409,8 +408,14 @@ class ChartSearchJobServiceTest {
     }
 
     @ParameterizedTest
-    @CsvSource("jpg,image/jpeg", "png,image/png")
-    fun completeWithSearchEngineShouldUseAnalysisImageAndMarkItDeleted(extension: String, mimeType: String?) {
+    @CsvSource(
+        "jpg,image/jpeg,database,db_ohlcv",
+        "png,image/png,database_with_image_tail,db_ohlcv_with_image_tail",
+        "jpg,image/jpeg,image_fallback,image_extracted"
+    )
+    fun forwardsPatternSourceAndCleansUpTheAnalysisImage(
+        extension: String, mimeType: String, method: String, querySource: String
+    ) {
         val request = runningRequestWithAnalysisImage()
         val filename = "analysis." + extension
         val storageKey = "analysis-images/test/" + filename
@@ -439,7 +444,7 @@ class ChartSearchJobServiceTest {
                 org.mockito.kotlin.same<StoredChatAttachmentContent>(analysisContent)
             )
         )
-            .thenReturn(inputPatternResponse())
+            .thenReturn(inputPatternResponse(method = method, querySource = querySource))
         org.mockito.kotlin.whenever(searchEngineClient.results(org.mockito.kotlin.anyOrNull<SearchEngineResultsRequest>()))
             .thenReturn(resultsResponse())
         org.mockito.kotlin.whenever(resultSetRepository.findBySearchRequestId(100L)).thenReturn(
@@ -459,31 +464,24 @@ class ChartSearchJobServiceTest {
         Assertions.assertThat<ChartSearchRequestStatus?>(request.status)
             .isEqualTo(ChartSearchRequestStatus.SUCCEEDED)
         Assertions.assertThat<String?, Any?>(request.analysisImageJson).containsKey("deletedAt")
-        Assertions.assertThat(request.inputPatternJson!!.extractionMethod)
-            .isEqualTo("database_with_image_tail")
+        Assertions.assertThat(request.inputPatternJson!!.extractionMethod).isEqualTo(method)
         Assertions.assertThat<String?, Any?>(request.searchContextJson)
-            .containsEntry("querySource", "db_ohlcv_with_image_tail")
+            .containsEntry("querySource", querySource)
             .containsEntry("contextSchemaVersion", "search-context-v1")
             .containsEntry("effectiveSearchOptionsHash", "effective-options-hash")
         Assertions.assertThat<ChartSearchEffectiveOptions?>(request.effectiveSearchOptionsJson)
             .isEqualTo(effectiveSearchOptions())
         Assertions.assertThat(request.effectiveSearchOptionsHash).isEqualTo("effective-options-hash")
-        Assertions.assertThat<String?, Any?>(request.assistantMessage!!.contentJson)
-            .extractingByKey("inputPattern")
-            .isInstanceOfSatisfying<ChartSearchInputPattern?>(
-                ChartSearchInputPattern::class.java,
-                Consumer { pattern: ChartSearchInputPattern ->
-                    Assertions.assertThat(pattern.extractionMethod).isEqualTo("database_with_image_tail")
-                }
-            )
+        val mapper = JsonMapper.builder().findAndAddModules().build()
+        val content = mapper.readTree(mapper.writeValueAsString(request.assistantMessage!!.contentJson))
+        Assertions.assertThat(content.at("/inputPattern/extractionMethod").asString()).isEqualTo(method)
 
         val resultsRequestCaptor =
             org.mockito.kotlin.argumentCaptor<SearchEngineResultsRequest>()
         Mockito.verify<SearchEngineClient>(searchEngineClient).results(resultsRequestCaptor.capture())
-        Assertions.assertThat(resultsRequestCaptor.lastValue.inputPattern!!.extractionMethod)
-            .isEqualTo("database_with_image_tail")
+        Assertions.assertThat(resultsRequestCaptor.lastValue.inputPattern!!.extractionMethod).isEqualTo(method)
         Assertions.assertThat<String?, Any?>(resultsRequestCaptor.lastValue.searchContext)
-            .containsEntry("querySource", "db_ohlcv_with_image_tail")
+            .containsEntry("querySource", querySource)
         Assertions.assertThat<ChartSearchEffectiveOptions?>(resultsRequestCaptor.lastValue.searchOptions)
             .isEqualTo(effectiveSearchOptions())
 
@@ -491,17 +489,11 @@ class ChartSearchJobServiceTest {
             org.mockito.kotlin.argumentCaptor<ChartSearchStreamEvent>()
         Mockito.verify<ChartSearchStreamService>(streamService, Mockito.atLeastOnce())
             .publish(org.mockito.kotlin.eq(1L), org.mockito.kotlin.eq(10L), eventCaptor.capture())
-        Assertions.assertThat<ChartSearchStreamEvent?>(eventCaptor.allValues)
-            .anySatisfy(ThrowingConsumer { event: ChartSearchStreamEvent ->
-                Assertions.assertThat<String?, Any?>(event.assistantContentJson)
-                    .extractingByKey("inputPattern")
-                    .isInstanceOfSatisfying<ChartSearchInputPattern?>(
-                        ChartSearchInputPattern::class.java,
-                        Consumer { pattern: ChartSearchInputPattern ->
-                            Assertions.assertThat(pattern.extractionMethod).isEqualTo("database_with_image_tail")
-                        }
-                    )
-            })
+        Assertions.assertThat(eventCaptor.allValues.map { it.stage }).containsExactly("INPUT_PATTERN_READY", "COMPLETED")
+        for (event in eventCaptor.allValues) {
+            val json = mapper.readTree(mapper.writeValueAsString(event))
+            Assertions.assertThat(json.at("/assistantContentJson/inputPattern/extractionMethod").asString()).isEqualTo(method)
+        }
     }
 
     @Test
@@ -1146,19 +1138,23 @@ class ChartSearchJobServiceTest {
         )
     }
 
-    private fun inputPatternResponse(contextHash: String = "effective-options-hash"): SearchEngineSearchResponse {
+    private fun inputPatternResponse(
+        contextHash: String = "effective-options-hash",
+        method: String = "database_with_image_tail",
+        querySource: String = "db_ohlcv_with_image_tail"
+    ): SearchEngineSearchResponse {
         return SearchEngineSearchResponse(
             "ok",
             "100",
             "fixed_window",
-            "db_ohlcv_with_image_tail",
-            inputPattern(),
+            querySource,
+            inputPattern(method),
             null,
             java.util.Map.of<String, Any?>(
                 "featureVersion", "chart-window-v1",
                 "contextSchemaVersion", "search-context-v1",
                 "effectiveSearchOptionsHash", contextHash,
-                "querySource", "db_ohlcv_with_image_tail"
+                "querySource", querySource
             ),
             effectiveSearchOptions(),
             "effective-options-hash",
@@ -1279,7 +1275,7 @@ class ChartSearchJobServiceTest {
         )
     }
 
-    private fun inputPattern(): ChartSearchInputPattern {
+    private fun inputPattern(method: String): ChartSearchInputPattern {
         return ChartSearchInputPattern(
             "crypto",
             "BINANCE_USDT_FUTURES",
@@ -1291,7 +1287,7 @@ class ChartSearchJobServiceTest {
             "binance",
             1,
             1.0,
-            "database_with_image_tail",
+            method,
             java.util.List.of<Any>(java.util.Map.of("x", 0, "y", 0.22)),
             null
         )
